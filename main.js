@@ -1,5 +1,5 @@
 // ============================================================================
-// خزانة علوم العترة | جليس الكليني — المحرك البحثي والقارئ الأسطوري (V12 Pro)
+// خزانة علوم العترة | صُحُف المطهَّرين — المحرك البحثي والقارئ الأسطوري (V12 Pro)
 // الجزء الأول (1 من 2): إعدادات النظام، الفهارس، التطبيع اللغوي، والرفوف الذكية
 // ============================================================================
 
@@ -127,6 +127,15 @@ function escapeHtml(value) {
         .replace(/'/g, "&#39;");
 }
 
+function escapeJsAttr(value) {
+    return escapeHtml(
+        String(value ?? "")
+            .replace(/\\/g, "\\\\")
+            .replace(/'/g, "\\'")
+            .replace(/\r?\n/g, " ")
+    );
+}
+
 function handleCoverError(img) {
     if (!img || !img.parentElement) return;
     img.onerror = null;
@@ -226,14 +235,16 @@ const GUIDE_TEXT = {
     '#academicCiteBtn': 'التوثيق الأكاديمي: استخرج توثيقاً علمياً جاهزاً للنسخ (حوزوي، APA، MLA).',
     '#downloadPdfBtn': 'تصدير PDF: تنزيل أو طباعة الكتاب بصيغة PDF.',
     '#bookmarkBtn': 'الإشارة المرجعية: احفظ موضع القراءة للعودة إليه لاحقاً.',
+    'button[onclick*="openInBookSearch"]': 'بحث داخل هذا الكتاب: ابحث عن أي كلمة أو جملة داخل صفحات الكتاب المفتوح.',
     '#openTocBtn': 'فهرس الأبواب: انتقل بسرعة بين فصول وأبواب الكتاب.',
+    'button[onclick*="openSettings"]': 'أدوات وإعدادات القراءة: التوثيق الأكاديمي، المقارنة، PDF، وضع التركيز، وحجم الخط والخلفية.',
     '#inlineJumpInput': 'الانتقال المباشر: اكتب رقم الصفحة للقفز إليها فوراً.'
 };
 
 function getVisibleGuideTargets(viewId) {
     const root = document.getElementById(viewId) || document;
     const selectors = viewId === 'readerView'
-        ? ['#pinCompareBtn', '#academicCiteBtn', '#downloadPdfBtn', '#bookmarkBtn', 'button[onclick*="openInBookSearch"]', '#openTocBtn', 'button[onclick*="openSettings"]', '#inlineJumpInput']
+        ? ['button[onclick*="openInBookSearch"]', '#openTocBtn', 'button[onclick*="openSettings"]', '#bookmarkBtn', '#inlineJumpInput']
         : ['#navHomeBtn', '#navCatalogBtn', '#navSearchBtn', '#navTagsBtn', '#navAppearanceBtn'];
     return selectors.map(selector => {
         try {
@@ -281,6 +292,12 @@ function positionGuideBubble() {
     bubble.style.setProperty('--guide-tail-left', afterX + 'px');
 }
 
+let guidePulseTimer = null;
+function clearGuideFocusHighlights() {
+    clearTimeout(guidePulseTimer);
+    document.querySelectorAll('.guide-focus-pulse').forEach(el => el.classList.remove('guide-focus-pulse'));
+}
+
 function positionGuideArrow(target) {
     let arrow = document.getElementById('guideArrow');
     if (!arrow) {
@@ -288,35 +305,51 @@ function positionGuideArrow(target) {
         arrow.id = 'guideArrow';
         document.body.appendChild(arrow);
     }
+    const bubble = document.getElementById('guideSpeechBubble');
     const guide = document.getElementById('floatingGuide');
-    if (!guide || !target) { arrow.style.display = 'none'; return; }
-    const a = guide.getBoundingClientRect(), b = target.getBoundingClientRect();
-    const x1 = a.left + a.width / 2, y1 = a.top + a.height / 2;
-    const x2 = b.left + b.width / 2, y2 = b.top + b.height / 2;
-    const dx = x2 - x1, dy = y2 - y1;
-    const len = Math.max(20, Math.hypot(dx, dy));
+    const sourceEl = (bubble && getComputedStyle(bubble).display !== 'none') ? bubble : guide;
+    if (!sourceEl || !target) { arrow.style.display = 'none'; return; }
+
+    const a = sourceEl.getBoundingClientRect();
+    const b = target.getBoundingClientRect();
+    const bx = b.left + b.width / 2;
+    const by = b.top + b.height / 2;
+
+    // نقطة انطلاق السهم من أقرب حافة في فقاعة المرشد حتى لا يمر فوق النص
+    const x1 = Math.max(a.left + 12, Math.min(a.right - 12, bx));
+    const y1 = by < a.top ? a.top : (by > a.bottom ? a.bottom : (a.top + a.height / 2));
+
+    const dxFull = bx - x1;
+    const dyFull = by - y1;
+    const dist = Math.hypot(dxFull, dyFull);
+    if (dist < 18) { arrow.style.display = 'none'; return; }
+
+    const endOffset = Math.min(Math.max(b.width, b.height) / 2 + 8, dist - 10);
+    const len = Math.max(12, dist - endOffset);
+
     arrow.style.left = x1 + 'px';
     arrow.style.top = y1 + 'px';
     arrow.style.width = len + 'px';
-    arrow.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    arrow.style.transform = `rotate(${Math.atan2(dyFull, dxFull)}rad)`;
     arrow.style.display = 'block';
 }
 
 function guideFocusTarget() {
     const viewId = document.querySelector('.stage-view.active')?.id || 'homeView';
     const steps = currentGuideSteps(viewId);
+    clearGuideFocusHighlights();
     if (!steps.length) { positionGuideArrow(null); return; }
     if (guideStep >= steps.length) guideStep = 0;
     const target = steps[guideStep].el;
+    hideGuideBubble();
     updateGuideContext(viewId);
     positionGuideBubble();
     const isFixed = !!target.closest('.glass-modal, .reader-bottom-bar, .glass-bottom-nav, .reader-top-bar');
     if (!isFixed) target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
     setTimeout(() => { positionGuideBubble(); positionGuideArrow(target); }, isFixed ? 40 : 300);
-    target.classList.remove('guide-focus-pulse');
     void target.offsetWidth;
     target.classList.add('guide-focus-pulse');
-    setTimeout(() => target.classList.remove('guide-focus-pulse'), 2300);
+    guidePulseTimer = setTimeout(() => target.classList.remove('guide-focus-pulse'), 2300);
 }
 
 function toggleGuideBubble() {
@@ -337,6 +370,7 @@ function hideGuideBubble() {
     const b = document.getElementById('guideSpeechBubble');
     if (b) b.style.display = 'none';
     document.getElementById('guideArrow')?.style.setProperty('display', 'none');
+    clearGuideFocusHighlights();
 }
 
 function advanceGuide() {
@@ -422,7 +456,7 @@ function initGuideWhenReady() {
     initGuideDrag();
     updateGuideContext();
 }
-document.addEventListener('DOMContentLoaded', initGuideWhenReady, { once: true });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initGuideWhenReady, { once: true }); else initGuideWhenReady();
 window.addEventListener('resize', () => {
     const b = document.getElementById('guideSpeechBubble');
     if (b && getComputedStyle(b).display !== 'none') guideFocusTarget();
@@ -457,7 +491,7 @@ function showView(viewId, pushHistory = true) {
 
     if (viewId === 'homeView') {
         setTimeout(() => {
-            window.scrollTo({ top: savedScrollPosition, behavior: 'instant' });
+            window.scrollTo(0, savedScrollPosition);
         }, 40);
     }
 }
@@ -507,6 +541,7 @@ window.addEventListener('popstate', (event) => {
         }
     }
     if (modalClosed) return;
+    hideGuideBubble();
 
     const targetView = event.state?.view || 'homeView';
     showView(targetView, false);
@@ -670,9 +705,10 @@ function getGroupName(book, bookId) {
     }
     if (normTitle.includes("الاصول السته عشر") || normTitle.includes("الاصول ١٦") || lowerId.includes("osol16") || lowerId.includes("usul16")) return "الأصول الستة عشر";
     if (normTitle.includes("مناقب الامام امير") || normTitle.includes("مناقب امير المومنين") || lowerId.startsWith("mnqb_amr") || lowerId.startsWith("mnqb_amir")) return "مناقب الإمام أمير المؤمنين (عليه السلام)";
-    if (lowerId.startsWith("kafi") || lowerId.startsWith("rawda") || lowerId.startsWith("rwdh") ||
+    const isKafiyaBook = normTitle.includes("الكافيه") || normTitle.includes("كافيه") || lowerId.includes("kafiya") || lowerId.includes("kafya");
+    if (!isKafiyaBook && (lowerId.startsWith("kafi") || lowerId.startsWith("rawda") || lowerId.startsWith("rwdh") ||
        (normTitle.includes("الكافي") && !normTitle.includes("مراه")) ||
-       (normTitle.includes("الروضه") && !normTitle.includes("الواعظين") && !normTitle.includes("الجنان") && !normTitle.includes("الشهداء") && !normTitle.includes("الانوار"))) {
+       (normTitle.includes("الروضه") && !normTitle.includes("الواعظين") && !normTitle.includes("الجنان") && !normTitle.includes("الشهداء") && !normTitle.includes("الانوار")))) {
         return "الكافي الشريف";
     }
     if (lowerId.startsWith("bhr") || normTitle.includes("بحار الانوار")) return "بحار الأنوار";
@@ -751,7 +787,7 @@ function getBookCategory(book) {
         return "الحديث والرواية";
     }
 
-    if (combined.includes("الكافي") || combined.includes("من لا يحضره") || combined.includes("تهذيب الاحكام") || combined.includes("الاستبصار")) return "الكتب الأربعة";
+    if ((!combined.includes("الكافيه") && !combined.includes("كافيه") && combined.includes("الكافي")) || combined.includes("من لا يحضره") || combined.includes("تهذيب الاحكام") || combined.includes("الاستبصار")) return "الكتب الأربعة";
     if (combined.includes("غيبه") || combined.includes("الزام الناصب") || combined.includes("المهدي") || combined.includes("الايقاظ من الهجعه") || combined.includes("النجم الثاقب") || combined.includes("توقيعات") || combined.includes("الرجعه") || combined.includes("الملاحم والفتن")) return "كتب الغيبة";
     if (combined.includes("تفسير") || combined.includes("قران") || combined.includes("عياشي") || combined.includes("برهان") || combined.includes("الميزان") || combined.includes("الثقلين") || combined.includes("فرات الكوفي") || combined.includes("القمي") || combined.includes("اسباب النزول") || combined.includes("عين العبره") || combined.includes("عيون الغرر") || combined.includes("تاويل الايات") || combined.includes("تاويل ما نزل") || combined.includes("مراه الانوار") || combined.includes("المحكم والمتشابه")) return "تفسير أهل البيت";
     if (combined.includes("شبهات") || combined.includes("رد") || combined.includes("مناظرات") || combined.includes("مراجعات") || combined.includes("نقض") || combined.includes("بهجه النظر") || combined.includes("غايه المرام") || combined.includes("حجه الخصام")) return "رد الشبهات";
@@ -974,7 +1010,7 @@ function processAndRenderBooks(data) {
         card.dataset.groupTitle = normalizeArabicText(groupTitle);
         card.dataset.category = groupCategory;
         card.innerHTML = `
-            <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeHtml(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
+            <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
             ${coverHtml}
             <div class="book-info">
                 <h4 class="text-white">${escapeHtml(groupTitle)}</h4>
@@ -1012,7 +1048,7 @@ function renderHomeCategoryPills(categoriesCount) {
     ];
     categoryOrder.forEach(cat => {
         if (!categoriesCount[cat]) return;
-        html += `<button class="filter-pill ${currentHomeCategoryFilter === cat ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('${escapeHtml(cat)}')">${escapeHtml(cat)} (${categoriesCount[cat]})</button>`;
+        html += `<button class="filter-pill ${currentHomeCategoryFilter === cat ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('${escapeJsAttr(cat)}')">${escapeHtml(cat)} (${categoriesCount[cat]})</button>`;
     });
     host.innerHTML = html;
 }
@@ -1064,7 +1100,9 @@ function setupHeroSlider(count) {
         currentIndex = (currentIndex + 1) % count;
         const slide = track.children[currentIndex];
         if (slide) {
-            track.scrollTo({ left: slide.offsetLeft, behavior: 'smooth' });
+            const isRtl = getComputedStyle(track).direction === 'rtl';
+            const targetLeft = isRtl ? -(currentIndex * track.clientWidth) : (currentIndex * track.clientWidth);
+            track.scrollTo({ left: targetLeft, behavior: 'smooth' });
         }
     }, 4500);
 }
@@ -1121,7 +1159,7 @@ function renderCatalogAccordion() {
             <div class="catalog-accordion-header tactile-btn" onclick="toggleAccordionBody('${accordionId}')">
                 <h4><i class="fas fa-bookmark text-gold"></i> ${escapeHtml(catName)} <span class="results-badge" style="font-size: 10px; margin-right: 6px;">${items.length} كتاب</span></h4>
                 <div class="catalog-category-actions">
-                    <button class="tactile-btn search-action-chip" onclick="searchInSpecificCategory('${escapeHtml(catName)}', event)" title="بحث شامل في كتب هذا القسم فقط">
+                    <button class="tactile-btn search-action-chip" onclick="searchInSpecificCategory('${escapeJsAttr(catName)}', event)" title="بحث شامل في كتب هذا القسم فقط">
                         <i class="fas fa-magnifying-glass"></i> بحث في القسم
                     </button>
                     <i class="fas fa-chevron-down text-gold" id="icon_${accordionId}" style="transition: transform 0.3s;"></i>
@@ -1155,7 +1193,7 @@ function renderCatalogAccordion() {
             card.className = "book-card tactile-btn";
             card.dataset.bookTitle = normalizeArabicText(groupTitle);
             card.innerHTML = `
-                <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeHtml(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
+                <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
                 ${coverHtml}
                 <div class="book-info">
                     <h4 class="text-white">${escapeHtml(groupTitle)}</h4>
@@ -1276,7 +1314,7 @@ function closeVolumesModal() {
     if (modal) modal.style.display = 'none';
 }
 // ============================================================================
-// خزانة علوم العترة | جليس الكليني — المحرك البحثي والقارئ الأسطوري (V12 Pro)
+// خزانة علوم العترة | صُحُف المطهَّرين — المحرك البحثي والقارئ الأسطوري (V12 Pro)
 // الجزء الثاني (2 من 2): القارئ، المقارنة، التوثيق، البحث الفائق، وطبقة IndexedDB
 // ============================================================================
 
@@ -1385,7 +1423,7 @@ function cleanPageWatermarkHtml(rawHtml) {
         }
     });
     let cleaned = tempDiv.innerHTML;
-    cleaned = cleaned.replace(/مكتبة\s*الامام\s*السجاد:\s*جليس\s*الكليني\s*-\s*https:\/\/t\.me\/Jali4s/gi, '');
+    cleaned = cleaned.replace(/مكتبة\s*ال[اإ]مام\s*السجاد:\s*(?:جليس\s*الكليني|صُحُف\s*المطهَّرين|صحف\s*المطهرين)\s*-\s*https:\/\/t\.me\/Jali4s/gi, '');
     cleaned = cleaned.replace(/مكتبة\s*جليس\s*-\s*https:\/\/t\.me\/Jali4s/gi, '');
     cleaned = cleaned.replace(/<div[^>]*border-top[^>]*dashed[^>]*>\s*<\/div>/gi, '');
     return cleaned;
@@ -1400,7 +1438,7 @@ function renderCurrentPage() {
 
     if (!contentDiv) return;
     if (currentBookPages.length === 0) {
-        contentDiv.innerHTML = '<div style="text-align:center; color:#888;">لا توجد صفحات متاحة.</div>';
+        contentDiv.innerHTML = '<div style="text-align:center; color:var(--text-muted);">لا توجد صفحات متاحة.</div>';
         return;
     }
 
@@ -1410,7 +1448,7 @@ function renderCurrentPage() {
     const watermarkHtml = `
         <div style="margin-top: 40px; padding-top: 15px; border-top: 1px dashed rgba(150, 150, 150, 0.3); text-align: center; font-size: 13px; font-weight: 500; font-family: 'Cairo', sans-serif; direction: rtl; clear: both; user-select: none; opacity: 0.9;">
             <span style="color: var(--text-muted);">مكتبة الإمام السجاد: </span>
-            <a href="https://t.me/Jali4s" target="_blank" rel="noopener" style="color: var(--gold-main); font-weight: 700;">جليس الكليني - https://t.me/Jali4s</a>
+            <a href="https://t.me/Jali4s" target="_blank" rel="noopener" style="color: var(--gold-main); font-weight: 700;">صُحُف المطهَّرين - https://t.me/Jali4s</a>
         </div>
     `;
     rawHtml += watermarkHtml;
@@ -1423,7 +1461,7 @@ function renderCurrentPage() {
     }
     currentDeepLinkQuote = "";
 
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo(0, 0);
 
     let displayPage = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
     const pagenEl = contentDiv.querySelector('.pagen');
@@ -1650,7 +1688,7 @@ function openCitationModal(fromSelection = false) {
         },
         {
             name: "نمط التوثيق العالمي (APA Style)",
-            text: `${author !== "مؤلف المتن" ? author : groupTitle}. ${book.title || groupTitle}${hasVol ? ` (مج. ${volNum})` : ''}، ص. ${pageNum}. خزانة علوم العترة - جليس الكليني.`
+            text: `${author !== "مؤلف المتن" ? author : groupTitle}. ${book.title || groupTitle}${hasVol ? ` (مج. ${volNum})` : ''}، ص. ${pageNum}. خزانة علوم العترة - صُحُف المطهَّرين.`
         },
         {
             name: "توثيق مختصر مع الرابط المباشر للموضع",
@@ -1901,13 +1939,13 @@ function renderTagsView(filterTag = 'all') {
                     <i class="fas fa-book-bookmark text-gold"></i> ${escapeHtml(item.bookTitle)} (صـ ${escapeHtml(item.pageNum)})
                 </div>
                 <div class="tagged-actions">
-                    <button class="tactile-btn mini-action-btn" title="انتقال للموضع في الكتاب" onclick="jumpToTaggedSnippet('${escapeHtml(item.bookId)}', '${escapeHtml(item.bookTitle)}', ${Number(item.pageIndex || item.pageNum) || 1})">
+                    <button class="tactile-btn mini-action-btn" title="انتقال للموضع في الكتاب" onclick="jumpToTaggedSnippet('${escapeJsAttr(item.bookId)}', '${escapeJsAttr(item.bookTitle)}', ${Number(item.pageIndex || item.pageNum) || 1})">
                         <i class="fas fa-arrow-up-right-from-square"></i>
                     </button>
-                    <button class="tactile-btn mini-action-btn" title="مشاركة" onclick="shareTaggedSnippet('${escapeHtml(item.id)}')">
+                    <button class="tactile-btn mini-action-btn" title="مشاركة" onclick="shareTaggedSnippet('${escapeJsAttr(item.id)}')">
                         <i class="fas fa-share-nodes"></i>
                     </button>
-                    <button class="tactile-btn mini-action-btn" title="حذف" style="color:#ff5252;" onclick="deleteTaggedSnippet('${escapeHtml(item.id)}')">
+                    <button class="tactile-btn mini-action-btn" title="حذف" style="color:#ff5252;" onclick="deleteTaggedSnippet('${escapeJsAttr(item.id)}')">
                         <i class="fas fa-trash-can"></i>
                     </button>
                 </div>
@@ -1924,9 +1962,8 @@ async function jumpToTaggedSnippet(bookId, bookTitle, pageIndexOrNum) {
         window.open(book.pdf_url, '_blank');
         return;
     }
-    await loadAndOpenBook(bookId, bookTitle || book.title, book.toc, book.total_pages);
-    currentPageIndex = parseInt(pageIndexOrNum, 10) || 1;
-    renderCurrentPage();
+    const target = parseInt(pageIndexOrNum, 10) || 1;
+    await loadAndOpenBook(bookId, bookTitle || book.title, book.toc, book.total_pages, target);
 }
 
 function shareTaggedSnippet(itemId) {
@@ -1960,7 +1997,7 @@ function exportTaggedSnippetsAsReport() {
         showToast("لا توجد شواهد موسومة لتصديرها", "fa-triangle-exclamation");
         return;
     }
-    let txt = "=== تقرير الشواهد الموسومة — خزانة علوم العترة (جليس الكليني) ===\n\n";
+    let txt = "=== تقرير الشواهد الموسومة — خزانة علوم العترة (صُحُف المطهَّرين) ===\n\n";
     items.forEach((item, idx) => {
         txt += `${idx + 1}. [${item.tagName}] (${item.date || ''})\n«${item.text}»\nالمصدر: ${item.bookTitle} — ص ${item.pageNum}\n----------------------------------------\n`;
     });
@@ -2043,9 +2080,9 @@ function renderBookmarksList() {
             <div style="flex:1; overflow:hidden;">
                 <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
                     <span class="toc-item-page">صفحة ${escapeHtml(b.pageNum)}</span>
-                    <span style="font-size:10px; color:#888;">${escapeHtml(b.date || '')}</span>
+                    <span style="font-size:10px; color:var(--text-muted);">${escapeHtml(b.date || '')}</span>
                 </div>
-                <p style="font-size:11px; color:#aaa; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(b.preview)}</p>
+                <p style="font-size:11px; color:var(--text-muted); margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(b.preview)}</p>
             </div>
             <button style="background:none; border:none; color:#ff5252; margin-right:8px; cursor:pointer;" onclick="deleteBookmark(${bIdx}, event)"><i class="fas fa-trash-can"></i></button>
         `;
@@ -2241,7 +2278,18 @@ function applyAppearance(data, save = true) {
     setCssVar('--text-white', d.text);
     setCssVar('--text-muted', muted);
     setCssVar('--text-gold', mixHex(d.accent, d.text, 0.22));
-    setCssVar('--appearance-brightness', (Number(d.brightness) || 100) / 100);
+    const brVal = Math.max(75, Math.min(125, Number(d.brightness) || 100));
+    setCssVar('--appearance-brightness', brVal / 100);
+    const brOverlay = document.getElementById('brightnessOverlay');
+    if (brOverlay) {
+        if (brVal < 100) {
+            brOverlay.style.background = `rgba(0, 0, 0, ${((100 - brVal) / 100 * 0.72).toFixed(3)})`;
+        } else if (brVal > 100) {
+            brOverlay.style.background = `rgba(255, 255, 255, ${((brVal - 100) / 100 * 0.22).toFixed(3)})`;
+        } else {
+            brOverlay.style.background = 'transparent';
+        }
+    }
 
     const badge = document.getElementById('appearanceContrastBadge');
     if (badge) {
@@ -2408,7 +2456,7 @@ function executeInBookSearch(val) {
                         <span style="color:var(--gold-main); font-size:12px; font-weight:bold;">صفحة ${escapeHtml(page.page_number)}</span>
                         ${chap ? `<span style="font-size:10px; color:var(--text-muted); max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(chap)}</span>` : ''}
                     </div>
-                    <p style="font-size:12.5px; color:#ddd; margin:4px 0 0; line-height:1.65; font-family:'Amiri',serif;">${snippet}</p>
+                    <p style="font-size:12.5px; color:var(--text-white); margin:4px 0 0; line-height:1.65; font-family:'Amiri',serif;">${snippet}</p>
                 </div>
             `;
             attachTactilePhysics(item);
@@ -2527,7 +2575,7 @@ async function downloadBookAsPDF() {
         <body>
             <section class="cover">
                 <h1>${safeTitle}</h1>
-                <p>تم التصدير من خزانة علوم العترة — جليس الكليني</p>
+                <p>تم التصدير من خزانة علوم العترة — صُحُف المطهَّرين</p>
             </section>`;
 
     currentBookPages.forEach((page, index) => {
@@ -2537,7 +2585,7 @@ async function downloadBookAsPDF() {
             <section class="page">
                 <div>${content}</div>
                 <div class="page-num">صـ ${pageNumber}</div>
-                <div class="watermark">جليس الكليني | Jali4s</div>
+                <div class="watermark">صُحُف المطهَّرين | Jali4s</div>
             </section>`;
     });
 
@@ -2639,7 +2687,7 @@ function renderContinueReading() {
             <h4>${escapeHtml(group)}</h4>
             <p>وصلت إلى الموضع <b>${page}</b> من ${total} · (${pct}%)</p>
             <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <button class="v2-primary-btn tactile-btn" onclick="resumeRecentBook('${escapeHtml(item.id)}', event)">متابعة المطالعة <i class="fas fa-arrow-left"></i></button>
+            <button class="v2-primary-btn tactile-btn" onclick="resumeRecentBook('${escapeJsAttr(item.id)}', event)">متابعة المطالعة <i class="fas fa-arrow-left"></i></button>
         </div>`;
     attachTactilePhysics(card.querySelector('.v2-primary-btn'));
 }
@@ -2766,7 +2814,7 @@ async function shareSelectedQuote() {
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageNum = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
     const deepLink = buildDeepLink(currentPageIndex, selectedText);
-    const quoteFormatted = `«${selectedText}»\n\n📖 ${currentBookTitle} — صـ ${pageNum}\n🔗 فتح الموضع مباشرة: ${deepLink}\n✦ جليس الكليني | Jali4s`;
+    const quoteFormatted = `«${selectedText}»\n\n📖 ${currentBookTitle} — صـ ${pageNum}\n🔗 فتح الموضع مباشرة: ${deepLink}\n✦ صُحُف المطهَّرين | Jali4s`;
 
     try {
         if (navigator.share) {
@@ -2846,7 +2894,7 @@ function copyCurrentCitation() {
     const text = (tmp.textContent || '').trim();
     if (!text) return;
     const pageNum = pageData.page_number || currentPageIndex;
-    const citation = `${text}\n\n📖 المصدر: ${currentBookTitle} — صـ ${pageNum}\n✦ خزانة علوم العترة | جليس الكليني`;
+    const citation = `${text}\n\n📖 المصدر: ${currentBookTitle} — صـ ${pageNum}\n✦ خزانة علوم العترة | صُحُف المطهَّرين`;
     navigator.clipboard?.writeText(citation)
         .then(() => showToast('تم نسخ نص الصفحة مع المصدر', 'fa-copy'))
         .catch(() => showToast('تعذر النسخ التلقائي', 'fa-triangle-exclamation'));
@@ -2959,10 +3007,10 @@ function renderPersonalLibrary() {
         const row = document.createElement('div');
         row.className = 'v2-library-row';
         if (currentPersonalLibraryTab === 'quotes') {
-            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-quote-right"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml(item.text.slice(0, 150))}${item.text.length > 150 ? '…' : ''}» · صـ ${escapeHtml(item.pageNum)}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedQuote('${escapeHtml(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
+            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-quote-right"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml(item.text.slice(0, 150))}${item.text.length > 150 ? '…' : ''}» · صـ ${escapeHtml(item.pageNum)}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedQuote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
             row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageIndex || item.pageNum); };
         } else if (currentPersonalLibraryTab === 'notes') {
-            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-note-sticky"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')} · صـ ${escapeHtml(item.pageNum)}</b><span>${escapeHtml(item.note.slice(0, 150))}${item.note.length > 150 ? '…' : ''}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedNote('${escapeHtml(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
+            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-note-sticky"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')} · صـ ${escapeHtml(item.pageNum)}</b><span>${escapeHtml(item.note.slice(0, 150))}${item.note.length > 150 ? '…' : ''}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedNote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
             row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageIndex || item.pageNum); };
         } else if (currentPersonalLibraryTab === 'tags') {
             row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-tag"></i></div><div class="v2-library-row-main"><b>[${escapeHtml(item.tagName || 'وسم')}] ${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml((item.text || '').slice(0, 120))}» · صـ ${escapeHtml(item.pageNum)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
@@ -3036,7 +3084,7 @@ function exportResearchReportText() {
         return;
     }
     let out = "========================================================\n";
-    out += "   المسودة البحثية المستخرجة — خزانة علوم العترة (جليس الكليني)\n";
+    out += "   المسودة البحثية المستخرجة — خزانة علوم العترة (صُحُف المطهَّرين)\n";
     out += "========================================================\n\n";
 
     if (quotes.length) {
@@ -3128,7 +3176,7 @@ function renderSearchFilterPills(groups) {
 
     Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ar')).forEach(gName => {
         const active = currentSearchScope === 'group:' + gName ? 'active' : '';
-        html += `<button class="filter-pill ${active} tactile-btn" onclick="setSearchScope('group:${escapeHtml(gName)}', this)"><i class="fas fa-book"></i> ${escapeHtml(gName)}</button>`;
+        html += `<button class="filter-pill ${active} tactile-btn" onclick="setSearchScope('group:${escapeJsAttr(gName)}', this)"><i class="fas fa-book"></i> ${escapeHtml(gName)}</button>`;
     });
 
     container.innerHTML = html;
@@ -3426,7 +3474,7 @@ async function executeGlobalSearch(requestId = searchRequestId) {
                 </div>
                 <div class="topic-cluster-items">
                     ${cluster.entries.map(e => `
-                        <div class="topic-branch-item tactile-btn" onclick="loadAndOpenBook('${escapeHtml(e.bookId)}', '${escapeHtml(e.bookTitle)}', null, null, ${Number(e.pageNum) || 1}, '${escapeHtml(effectiveQuery)}')">
+                        <div class="topic-branch-item tactile-btn" onclick="loadAndOpenBook('${escapeJsAttr(e.bookId)}', '${escapeJsAttr(e.bookTitle)}', null, null, ${Number(e.pageNum) || 1}, '${escapeJsAttr(effectiveQuery)}')">
                             <div style="min-width:0; flex:1;">
                                 <div style="font-size:12px; font-weight:700; color:var(--text-white);">${highlightArabicText(escapeHtml(e.chapterTitle), effectiveQuery)}</div>
                                 <div style="font-size:10px; color:var(--gold-main); margin-top:2px;"><i class="fas fa-book"></i> ${escapeHtml(e.bookTitle)}</div>
@@ -3601,10 +3649,10 @@ function renderSearchDistributionBar(query) {
     });
 
     const entries = Object.entries(countsByGroup).sort((a, b) => b[1] - a[1]);
-    let html = `<button class="dist-book-chip ${currentSearchBookFilter === 'all' ? 'active' : ''}" onclick="filterResultsByBook('all', '${escapeHtml(query)}')">كل النتائج <b>${lastSearchResultsCache.length}</b></button>`;
+    let html = `<button class="dist-book-chip ${currentSearchBookFilter === 'all' ? 'active' : ''}" onclick="filterResultsByBook('all', '${escapeJsAttr(query)}')">كل النتائج <b>${lastSearchResultsCache.length}</b></button>`;
     entries.forEach(([gName, cnt]) => {
         const active = currentSearchBookFilter === gName ? 'active' : '';
-        html += `<button class="dist-book-chip ${active}" onclick="filterResultsByBook('${escapeHtml(gName)}', '${escapeHtml(query)}')">${escapeHtml(gName)} <b>${cnt}</b></button>`;
+        html += `<button class="dist-book-chip ${active}" onclick="filterResultsByBook('${escapeJsAttr(gName)}', '${escapeJsAttr(query)}')">${escapeHtml(gName)} <b>${cnt}</b></button>`;
     });
 
     distBar.innerHTML = html;
@@ -3707,10 +3755,10 @@ function createResultCardNode(item, query) {
                     <span>${escapeHtml(item.group)}</span>
                 </div>
                 <div class="search-result-actions">
-                    <button class="search-action-chip" onclick="openQuickPreviewModal('${escapeHtml(item.bookId)}', ${Number(item.pageNum) || 1}, '${escapeHtml(query)}', event)">
+                    <button class="search-action-chip" onclick="openQuickPreviewModal('${escapeJsAttr(item.bookId)}', ${Number(item.pageNum) || 1}, '${escapeJsAttr(query)}', event)">
                         <i class="fas fa-eye"></i> معاينة السياق
                     </button>
-                    <button class="search-action-chip" onclick="loadAndOpenBook('${escapeHtml(item.bookId)}', '${escapeHtml(item.bookTitle)}', null, ${bookTotal(item.bookId)}, ${Number(item.pageNum) || 1}, '${escapeHtml(query)}')">
+                    <button class="search-action-chip" onclick="loadAndOpenBook('${escapeJsAttr(item.bookId)}', '${escapeJsAttr(item.bookTitle)}', null, ${bookTotal(item.bookId)}, ${Number(item.pageNum) || 1}, '${escapeJsAttr(query)}')">
                         <i class="fas fa-book-open"></i> فتح الباب
                     </button>
                 </div>
@@ -3736,13 +3784,13 @@ function createResultCardNode(item, query) {
             ${item.chapterTitle ? `<div class="search-chapter-badge"><i class="fas fa-sitemap"></i> ${highlightArabicText(escapeHtml(item.chapterTitle), query)}</div>` : ''}
             <p class="search-snippet">${item.snippet}</p>
             <div class="search-result-actions">
-                <button class="search-action-chip" onclick="openQuickPreviewModal('${escapeHtml(item.bookId)}', ${Number(item.pageNum) || 1}, '${escapeHtml(query)}', event)">
+                <button class="search-action-chip" onclick="openQuickPreviewModal('${escapeJsAttr(item.bookId)}', ${Number(item.pageNum) || 1}, '${escapeJsAttr(query)}', event)">
                     <i class="fas fa-eye"></i> معاينة سريعة
                 </button>
-                <button class="search-action-chip" onclick="quickSaveSearchResultSnippet('${escapeHtml(item.bookId)}', ${Number(item.pageNum) || 1}, event)">
+                <button class="search-action-chip" onclick="quickSaveSearchResultSnippet('${escapeJsAttr(item.bookId)}', ${Number(item.pageNum) || 1}, event)">
                     <i class="fas fa-bookmark"></i> حفظ شاهد
                 </button>
-                <button class="search-action-chip" onclick="loadAndOpenBook('${escapeHtml(item.bookId)}', '${escapeHtml(item.bookTitle)}', null, ${bookTotal(item.bookId)}, ${Number(item.pageNum) || 1}, '${escapeHtml(query)}')">
+                <button class="search-action-chip" onclick="loadAndOpenBook('${escapeJsAttr(item.bookId)}', '${escapeJsAttr(item.bookTitle)}', null, ${bookTotal(item.bookId)}, ${Number(item.pageNum) || 1}, '${escapeJsAttr(query)}')">
                     <i class="fas fa-arrow-up-right-from-square"></i> فتح الموضع
                 </button>
             </div>
@@ -3835,7 +3883,7 @@ function copyPreviewModalCitation() {
     tmp.innerHTML = cleanPageWatermarkHtml(pageObj.content || '');
     const text = (tmp.textContent || '').trim();
     const pNum = pageObj.page_number || (currentPreviewState.pageIndex + 1);
-    const out = `«${text}»\n\n📖 المصدر: ${currentPreviewState.bookTitle} — صـ ${pNum}\n✦ خزانة علوم العترة | جليس الكليني`;
+    const out = `«${text}»\n\n📖 المصدر: ${currentPreviewState.bookTitle} — صـ ${pNum}\n✦ خزانة علوم العترة | صُحُف المطهَّرين`;
     navigator.clipboard?.writeText(out).then(() => showToast('تم نسخ الصفحة مع توثيقها الكامل', 'fa-copy'));
 }
 
@@ -4010,6 +4058,28 @@ document.addEventListener('click', function (e) {
 });
 
 // ==================== التهيئة والاختصارات وطبقة الأداء V12 ====================
+
+// ==================== طي وفتح خيارات البحث المتقدمة وإغلاق النوافذ بالضغط خارجها ====================
+function toggleAdvancedSearchOptions() {
+    const panel = document.getElementById('advancedSearchPanel');
+    const chevron = document.getElementById('advSearchChevron');
+    if (!panel) return;
+    const isHidden = panel.style.display === 'none' || !panel.style.display;
+    panel.style.display = isHidden ? 'block' : 'none';
+    if (chevron) chevron.className = isHidden ? 'fas fa-chevron-up' : 'fas fa-chevron-down';
+}
+
+document.addEventListener('click', (e) => {
+    const modal = e.target;
+    if (modal && modal.classList && modal.classList.contains('glass-modal')) {
+        if (modal.id === 'customConfirmModal') {
+            closeConfirmModal(false);
+        } else {
+            modal.style.display = 'none';
+        }
+    }
+});
+
 document.querySelectorAll('.tactile-btn').forEach(btn => attachTactilePhysics(btn));
 initDailyHadithSystem();
 

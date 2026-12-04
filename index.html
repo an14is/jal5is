@@ -5,23 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#030705">
     <meta name="color-scheme" content="dark">
-    <meta name="description" content="خزانة علوم العترة من جليس الكليني: منصة بحثية ومكتبة رقمية متطورة للكتب والمتون والروايات ومصادر حديث أهل البيت عليهم السلام.">
+    <meta name="description" content="خزانة علوم العترة من صُحُف المطهَّرين: منصة بحثية ومكتبة رقمية متطورة للكتب والمتون والروايات ومصادر حديث أهل البيت عليهم السلام.">
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <link rel="canonical" href="https://jalisalkulayni-maker.github.io/jal5is/">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="خزانة علوم العترة | جليس الكليني – المنصة البحثية">
+    <meta property="og:title" content="خزانة علوم العترة | صُحُف المطهَّرين – المنصة البحثية">
     <meta property="og:description" content="مكتبة رقمية ومنصة تحقيق وبحث متقدم في الكتب والمتون والروايات ومصادر حديث أهل البيت عليهم السلام.">
     <meta property="og:url" content="https://jalisalkulayni-maker.github.io/jal5is/">
-    <meta property="og:site_name" content="جليس الكليني">
+    <meta property="og:site_name" content="صُحُف المطهَّرين">
     <meta property="og:locale" content="ar_IQ">
     <meta name="twitter:card" content="summary_large_image">
-    <title>خزانة علوم العترة | جليس الكليني – المنصة البحثية للمتون والروايات</title>
+    <title>خزانة علوم العترة | صُحُف المطهَّرين – المنصة البحثية للمتون والروايات</title>
     <script type="application/ld+json">
     {
       "@context":"https://schema.org",
       "@type":"WebSite",
-      "name":"خزانة علوم العترة | جليس الكليني",
+      "name":"خزانة علوم العترة | صُحُف المطهَّرين",
       "url":"https://jalisalkulayni-maker.github.io/jal5is/",
       "inLanguage":"ar",
       "potentialAction":{
@@ -43,6 +43,7 @@
     <div class="bg-orb orb-2"></div>
     <div class="bg-orb orb-3"></div>
     <div class="noise-overlay"></div>
+    <div id="brightnessOverlay" class="brightness-overlay" aria-hidden="true"></div>
 
     <!-- الإشعار الملكي العائم -->
     <div id="royalToast" class="royal-toast">
@@ -56,7 +57,7 @@
     <main id="homeView" class="stage-view active">
         <header class="royal-header">
             <div class="header-brand-wrap">
-                <div class="tag-gold">✦ جليس الكليني · الإصدار البحثي</div>
+                <div class="tag-gold">✦ صُحُف المطهَّرين · الإصدار البحثي</div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <h1 class="main-title">خزانة علوم العترة</h1>
                     <div class="v10-library-status" title="إحصائيات الخزانة">
@@ -66,9 +67,6 @@
                 </div>
             </div>
             <div class="header-actions-v2">
-                <button class="tactile-btn icon-btn" onclick="openLibraryCommandCenter()" title="مركز أدوات الباحث (Ctrl+K)" aria-label="مركز الأدوات">
-                    <i class="fas fa-compass-drafting text-gold"></i>
-                </button>
                 <button class="tactile-btn icon-btn" onclick="openPersonalLibrary()" title="مكتبتي وحقيبة البحث" aria-label="مكتبتي">
                     <i class="fas fa-briefcase text-gold"></i>
                 </button>
@@ -78,30 +76,12 @@
             </div>
         </header>
 
-        <!-- شريط الوصول البحثي السريع -->
+        <!-- شريط البحث السريع المبسط -->
         <section class="quick-research-strip">
             <div class="quick-search-trigger glass-box tactile-btn" onclick="openSearch()">
                 <i class="fas fa-magnifying-glass text-gold"></i>
-                <span>ابحث في المتون، الأبواب المتناظرة، أو خصص مجموعة كتب للبحث...</span>
+                <span>ابحث في الكتب والأبواب والمتون...</span>
                 <kbd>/</kbd>
-            </div>
-            <div class="quick-stats-pills">
-                <button class="quick-stat-chip tactile-btn" onclick="switchTab('catalog')">
-                    <i class="fas fa-layer-group text-gold"></i>
-                    <span>الأقسام الموضوعية</span>
-                </button>
-                <button class="quick-stat-chip tactile-btn" onclick="openSearchWithMode('topics')">
-                    <i class="fas fa-sitemap text-gold"></i>
-                    <span>مستكشف الأبواب</span>
-                </button>
-                <button class="quick-stat-chip tactile-btn" onclick="openCustomBooksScopeModal(true)">
-                    <i class="fas fa-list-check text-gold"></i>
-                    <span>بحث في كتب مختارة</span>
-                </button>
-                <button class="quick-stat-chip tactile-btn" onclick="openPersonalLibrary('quotes')">
-                    <i class="fas fa-quote-right text-gold"></i>
-                    <span>شواهدي المحفوظة</span>
-                </button>
             </div>
         </section>
 
@@ -132,7 +112,7 @@
                         <i class="fas fa-feather-pointed text-gold"></i> المصدر: جاري التوثيق...
                     </span>
                     <a href="https://t.me/Jali4s" target="_blank" rel="noopener" class="telegram-pill-link">
-                        قناة جليس الكليني <i class="fab fa-telegram-plane"></i>
+                        قناة صُحُف المطهَّرين <i class="fab fa-telegram-plane"></i>
                     </a>
                 </div>
             </div>
@@ -259,13 +239,9 @@
                 <div class="reader-progress-line"><span id="readerProgressFill"></span></div>
             </div>
             <div class="reader-top-actions">
-                <button id="pinCompareBtn" class="tactile-btn icon-btn-flat" onclick="togglePinCurrentPageForComparison()" title="تثبيت الصفحة للمقارنة المرجعية"><i class="fas fa-columns"></i></button>
-                <button id="academicCiteBtn" class="tactile-btn icon-btn-flat" onclick="openCitationModal()" title="التوثيق الأكاديمي والاقتباس"><i class="fas fa-graduation-cap text-gold"></i></button>
-                <button id="downloadPdfBtn" class="tactile-btn icon-btn-flat pdf-download-btn" onclick="downloadBookAsPDF()" title="تنزيل الكتاب PDF" aria-label="تنزيل الكتاب PDF"><i class="fas fa-file-pdf"></i></button>
-                <button id="bookmarkBtn" class="tactile-btn icon-btn-flat" onclick="toggleBookmark()" title="حفظ إشارة مرجعية"><i class="far fa-bookmark"></i></button>
-                <button class="tactile-btn icon-btn-flat" onclick="openInBookSearch()" title="بحث داخل هذا الكتاب"><i class="fas fa-magnifying-glass text-gold"></i></button>
-                <button class="tactile-btn icon-btn-flat" id="openTocBtn" onclick="openTocModal()" title="الفهرس والإشارات"><i class="fas fa-list-ul"></i></button>
-                <button class="tactile-btn icon-btn-flat" onclick="openSettings()" title="إعدادات القراءة والخط"><i class="fas fa-sliders"></i></button>
+                <button class="tactile-btn icon-btn-flat" onclick="openInBookSearch()" title="بحث داخل هذا الكتاب" aria-label="بحث داخل الكتاب"><i class="fas fa-magnifying-glass text-gold"></i></button>
+                <button class="tactile-btn icon-btn-flat" id="openTocBtn" onclick="openTocModal()" title="الفهرس والإشارات" aria-label="الفهرس"><i class="fas fa-list-ul"></i></button>
+                <button class="tactile-btn icon-btn-flat" onclick="openSettings()" title="أدوات وإعدادات القراءة" aria-label="أدوات وإعدادات القراءة"><i class="fas fa-sliders"></i></button>
             </div>
         </header>
 
@@ -317,9 +293,7 @@
                 </div>
 
                 <div class="reader-quick-tools">
-                    <button class="tactile-btn mini-action-btn" onclick="copyCurrentCitation()" title="نسخ الصفحة مع المصدر"><i class="fas fa-copy"></i></button>
-                    <button class="tactile-btn mini-action-btn" onclick="shareCurrentPage()" title="مشاركة رابط الصفحة"><i class="fas fa-share-nodes"></i></button>
-                    <button class="tactile-btn mini-action-btn" onclick="toggleZenMode()" title="وضع التركيز (ملء الشاشة)"><i class="fas fa-expand"></i></button>
+                    <button id="bookmarkBtn" class="tactile-btn mini-action-btn" onclick="toggleBookmark()" title="حفظ إشارة مرجعية" aria-label="حفظ إشارة مرجعية"><i class="far fa-bookmark"></i></button>
                 </div>
 
                 <div class="direct-jump-wrap">
@@ -363,20 +337,11 @@
                 </button>
             </div>
 
-            <!-- شريط فلترة الباب الموضوعي (للبحث عن نص داخل باب معين أو عدة أبواب بنفس الموضوع) -->
-            <div class="chapter-scope-bar glass-box">
-                <i class="fas fa-sitemap text-gold" style="font-size: 12px;"></i>
-                <input type="text" id="chapterTopicFilterInput" class="chapter-scope-input" placeholder="شرط الباب الموضوعي (اختياري): مثلاً اكتب «التوحيد» أو «الصلاة» لحصر البحث داخل أبواب هذا الموضوع..." oninput="handleSearchInput(document.getElementById('searchInput').value)">
-                <button id="clearChapterScopeBtn" class="search-clear-btn" onclick="clearChapterTopicFilter()" style="display: none;" title="إلغاء شرط الباب">
-                    <i class="fas fa-times"></i>
-                </button>
-            </div>
-
             <!-- اللوحة الذكية للاقتراحات وعمليات البحث الأخيرة -->
             <div id="searchSmartPanel" class="search-smart-panel" style="display:none;"></div>
 
-            <!-- 1. تحديد هدف البحث (عناوين وأبواب | نصوص وصفحات | مستكشف الأبواب المتناظرة) -->
-            <div class="search-mode-selector search-target-grid" style="margin-bottom: 6px;">
+            <!-- 1. تحديد هدف البحث -->
+            <div class="search-mode-selector search-target-grid" style="margin-bottom: 8px;">
                 <button id="searchTargetTocBtn" class="search-mode-btn active tactile-btn" onclick="setSearchTargetMode('toc')">
                     <i class="fas fa-list-ul"></i> الكتب والأبواب
                 </button>
@@ -388,28 +353,39 @@
                 </button>
             </div>
 
-            <!-- 2. خيارات خوارزمية المطابقة اللغوية -->
-            <div class="search-mode-selector search-match-grid" style="margin-bottom: 8px;">
-                <button id="searchMatchTypeExact" class="search-mode-btn active tactile-btn" onclick="setSearchMatchType('exact')" title="البحث عن الجملة كما هي بالضبط">
-                    <i class="fas fa-quote-right"></i> تطابق تام
+            <!-- شريط مختصر لخيارات البحث المتقدمة وتخصيص الكتب -->
+            <div class="search-scope-header" style="margin-bottom: 8px;">
+                <button id="toggleAdvancedSearchBtn" class="custom-scope-trigger tactile-btn" onclick="toggleAdvancedSearchOptions()">
+                    <i class="fas fa-sliders"></i> خيارات متقدمة <i id="advSearchChevron" class="fas fa-chevron-down" style="font-size:9px; margin-right:3px;"></i>
                 </button>
-                <button id="searchMatchTypeAll" class="search-mode-btn tactile-btn" onclick="setSearchMatchType('all')" title="وجود جميع الكلمات المكتوبة في نفس الصفحة أو الباب بأي ترتيب">
-                    <i class="fas fa-layer-group"></i> كل الكلمات
-                </button>
-                <button id="searchMatchTypeAny" class="search-mode-btn tactile-btn" onclick="setSearchMatchType('any')" title="وجود أي كلمة من الكلمات المكتوبة">
-                    <i class="fas fa-filter"></i> أي كلمة
-                </button>
-                <button id="searchMatchTypeSmart" class="search-mode-btn tactile-btn" onclick="setSearchMatchType('smart')" title="بحث عربي مرن يتجاوز اللواصق (الـ، والـ، بالـ، للـ) والضمائر">
-                    <i class="fas fa-wand-magic-sparkles"></i> جذور مرنة
+                <button class="custom-scope-trigger tactile-btn" onclick="openCustomBooksScopeModal()">
+                    <i class="fas fa-check-double"></i> الكتب: <b id="customScopeCountBadge">الكل</b>
                 </button>
             </div>
 
-            <!-- 3. شريط نطاق البحث (كل المكتبة / مجموعة كتب مخصصة / أقسام / كتب) -->
-            <div class="search-scope-header">
-                <span class="scope-label"><i class="fas fa-bullseye text-gold"></i> نطاق البحث:</span>
-                <button class="custom-scope-trigger tactile-btn" onclick="openCustomBooksScopeModal()">
-                    <i class="fas fa-check-double"></i> تحديد مجموعة كتب (<b id="customScopeCountBadge">الكل</b>)
-                </button>
+            <!-- خيارات البحث المتقدمة (مطوية افتراضياً لتبسيط الواجهة) -->
+            <div id="advancedSearchPanel" style="display: none; margin-bottom: 8px;">
+                <div class="chapter-scope-bar glass-box">
+                    <i class="fas fa-sitemap text-gold" style="font-size: 12px;"></i>
+                    <input type="text" id="chapterTopicFilterInput" class="chapter-scope-input" placeholder="شرط الباب الموضوعي (اختياري): مثلاً «التوحيد» أو «الصلاة»..." oninput="handleSearchInput(document.getElementById('searchInput').value)">
+                    <button id="clearChapterScopeBtn" class="search-clear-btn" onclick="clearChapterTopicFilter()" style="display: none;" title="إلغاء شرط الباب">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="search-mode-selector search-match-grid">
+                    <button id="searchMatchTypeExact" class="search-mode-btn active tactile-btn" onclick="setSearchMatchType('exact')" title="البحث عن الجملة كما هي بالضبط">
+                        <i class="fas fa-quote-right"></i> تطابق تام
+                    </button>
+                    <button id="searchMatchTypeAll" class="search-mode-btn tactile-btn" onclick="setSearchMatchType('all')" title="وجود جميع الكلمات المكتوبة بأي ترتيب">
+                        <i class="fas fa-layer-group"></i> كل الكلمات
+                    </button>
+                    <button id="searchMatchTypeAny" class="search-mode-btn tactile-btn" onclick="setSearchMatchType('any')" title="وجود أي كلمة من الكلمات المكتوبة">
+                        <i class="fas fa-filter"></i> أي كلمة
+                    </button>
+                    <button id="searchMatchTypeSmart" class="search-mode-btn tactile-btn" onclick="setSearchMatchType('smart')" title="بحث عربي مرن يتجاوز اللواصق والضمائر">
+                        <i class="fas fa-wand-magic-sparkles"></i> جذور مرنة
+                    </button>
+                </div>
             </div>
             <div class="search-filters-scroll" id="searchFilterPills"></div>
 
@@ -675,12 +651,21 @@
         </div>
     </div>
 
-    <!-- نافذة إعدادات القراءة والخطوط داخل القارئ -->
+    <!-- نافذة إعدادات وأدوات القراءة الموحّدة داخل القارئ -->
     <div id="settingsModal" class="glass-modal">
-        <div class="modal-content glass-box" style="max-width: 460px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-                <h3 class="text-gold" style="font-size: 16px;"><i class="fas fa-sliders"></i> إعدادات القراءة والورقة</h3>
+        <div class="modal-content glass-box" style="max-width: 460px; max-height: 86dvh; overflow-y: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <h3 class="text-gold" style="font-size: 16px;"><i class="fas fa-sliders"></i> أدوات وإعدادات القراءة</h3>
                 <i class="fas fa-times text-muted tactile-btn" onclick="closeSettings()" style="font-size: 18px; cursor: pointer;"></i>
+            </div>
+
+            <div class="reader-tools-sheet-grid" style="margin-bottom: 14px;">
+                <button id="pinCompareBtn" class="tactile-btn reader-tool-tile" onclick="closeSettings(); togglePinCurrentPageForComparison()"><i class="fas fa-columns text-gold"></i><span>تثبيت للمقارنة</span></button>
+                <button id="academicCiteBtn" class="tactile-btn reader-tool-tile" onclick="closeSettings(); openCitationModal()"><i class="fas fa-graduation-cap text-gold"></i><span>توثيق أكاديمي</span></button>
+                <button id="downloadPdfBtn" class="tactile-btn reader-tool-tile" onclick="closeSettings(); downloadBookAsPDF()"><i class="fas fa-file-pdf text-gold"></i><span>تنزيل PDF</span></button>
+                <button class="tactile-btn reader-tool-tile" onclick="closeSettings(); toggleZenMode()"><i class="fas fa-expand text-gold"></i><span>وضع التركيز</span></button>
+                <button class="tactile-btn reader-tool-tile" onclick="closeSettings(); copyCurrentCitation()"><i class="fas fa-copy text-gold"></i><span>نسخ الصفحة</span></button>
+                <button class="tactile-btn reader-tool-tile" onclick="closeSettings(); shareCurrentPage()"><i class="fas fa-share-nodes text-gold"></i><span>مشاركة الرابط</span></button>
             </div>
             
             <div style="margin-bottom: 14px;">

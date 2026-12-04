@@ -2495,18 +2495,38 @@ body.comparison-open .reader-paper-section {
     margin-bottom: 4px;
     font-weight: 800;
 }
+.guide-actions-row {
+    margin-top: 9px;
+    display: flex;
+    gap: 6px;
+}
 .guide-next-btn {
-    margin-top: 8px;
-    width: 100%;
-    min-height: 28px;
+    flex: 1;
+    min-height: 30px;
     border: 1px solid var(--gold-border);
     border-radius: 8px;
     background: var(--gold-dim);
     color: var(--gold-bright);
     font-family: var(--font-cairo);
     font-weight: 800;
-    font-size: 10px;
+    font-size: 10.5px;
     cursor: pointer;
+}
+.guide-prev-btn {
+    min-width: 62px;
+    min-height: 30px;
+    border: 1px solid var(--surface-border);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-muted);
+    font-family: var(--font-cairo);
+    font-weight: 700;
+    font-size: 10.5px;
+    cursor: pointer;
+}
+.guide-prev-btn:hover {
+    border-color: var(--gold-border);
+    color: var(--gold-bright);
 }
 #guideArrow {
     position: fixed;

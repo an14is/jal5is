@@ -221,38 +221,50 @@ function attachTactilePhysics(btn) {
     btn.addEventListener('touchcancel', () => btn.classList.remove('pressed'), { passive: true });
 }
 
-// ==================== المرشد العائم الذكي ====================
-const GUIDE_STORAGE_KEY = 'library_guide_position_v3';
+// ==================== المرشد العائم الذكي (نسخة مطوّرة ومستقرة) ====================
+const GUIDE_STORAGE_KEY = 'library_guide_position_v4';
 let guideDragState = null;
 let guideStep = 0;
+let guidePulseTimer = null;
+
 const GUIDE_TEXT = {
-    '#navHomeBtn': 'الرواق: العودة إلى الصفحة الرئيسية واستئناف القراءة.',
-    '#navCatalogBtn': 'التصنيفات: تصفح الخزانة مبوبة حسب العلوم الموضوعية.',
-    '#navSearchBtn': 'البحث العلمي: ابحث في كتاب، مجموعة كتب، أو داخل باب موضوعي معين.',
+    '#navHomeBtn': 'الرواق: الصفحة الرئيسية للوصول السريع للكتب ومتابعة آخر قراءة.',
+    '#navCatalogBtn': 'التصنيفات: تصفح جميع الكتب مبوبة حسب العلوم والمواضيع.',
+    '#navSearchBtn': 'البحث العلمي: ابحث في العناوين أو نصوص الصفحات أو تناظر الأبواب.',
     '#navTagsBtn': 'الوسوم: استعرض الشواهد والنصوص التي قمت بتصنيفها.',
-    '#navAppearanceBtn': 'استوديو الألوان: غيّر ثيم الواجهة الداكنة والألوان بتناسق.',
-    '#pinCompareBtn': 'المقارنة المرجعية: ثبّت هذه الصفحة في الأعلى لمقارنتها بصفحة أو كتاب آخر.',
-    '#academicCiteBtn': 'التوثيق الأكاديمي: استخرج توثيقاً علمياً جاهزاً للنسخ (حوزوي، APA، MLA).',
-    '#downloadPdfBtn': 'تصدير PDF: تنزيل أو طباعة الكتاب بصيغة PDF.',
-    '#bookmarkBtn': 'الإشارة المرجعية: احفظ موضع القراءة للعودة إليه لاحقاً.',
-    'button[onclick*="openInBookSearch"]': 'بحث داخل هذا الكتاب: ابحث عن أي كلمة أو جملة داخل صفحات الكتاب المفتوح.',
-    '#openTocBtn': 'فهرس الأبواب: انتقل بسرعة بين فصول وأبواب الكتاب.',
-    'button[onclick*="openSettings"]': 'أدوات وإعدادات القراءة: التوثيق الأكاديمي، المقارنة، PDF، وضع التركيز، وحجم الخط والخلفية.',
-    '#inlineJumpInput': 'الانتقال المباشر: اكتب رقم الصفحة للقفز إليها فوراً.'
+    '#navAppearanceBtn': 'الألوان: غيّر ثيم الواجهة (داكن، زمردي، ورقي...) والسطوع بتناسق.',
+    '.quick-search-trigger': 'شريط البحث السريع: اضغط هنا للبحث الفوري في كامل الخزانة.',
+    'button[onclick*="openPersonalLibrary"]': 'مكتبتي: سجل قراءاتك، المفضلة، الشواهد، والتعليقات البحثية.',
+    'button[onclick*="openInBookSearch"]': 'بحث داخل الكتاب: ابحث عن أي كلمة أو عبارة داخل صفحات هذا الكتاب.',
+    '#openTocBtn': 'فهرس الأبواب: انتقل بسرعة إلى أي باب أو فصل أو إشارة مرجعية.',
+    'button[onclick*="openSettings"]': 'أدوات وإعدادات القراءة: المقارنة، التوثيق الأكاديمي، PDF، التركيز، وحجم الخط والخلفية.',
+    '#bookmarkBtn': 'الإشارة المرجعية: احفظ هذه الصفحة للعودة إليها لاحقاً بضغطة واحدة.',
+    '#inlineJumpInput': 'الانتقال المباشر: اكتب رقم الصفحة واضغط انتقال للقفز إليها فوراً.',
+    '#searchInput': 'خانة البحث: اكتب الكلمة أو الجملة التي تريد البحث عنها في الخزانة.',
+    '#toggleAdvancedSearchBtn': 'خيارات متقدمة: لحصر البحث داخل باب موضوعي معين أو اختيار «جذور مرنة» و«كل الكلمات».',
+    '#catalogFilterInput': 'تصفية الفهرس: اكتب اسم أي كتاب أو قسم للوصول إليه فوراً.'
 };
 
 function getVisibleGuideTargets(viewId) {
     const root = document.getElementById(viewId) || document;
-    const selectors = viewId === 'readerView'
-        ? ['button[onclick*="openInBookSearch"]', '#openTocBtn', 'button[onclick*="openSettings"]', '#bookmarkBtn', '#inlineJumpInput']
-        : ['#navHomeBtn', '#navCatalogBtn', '#navSearchBtn', '#navTagsBtn', '#navAppearanceBtn'];
+    let selectors = ['#navHomeBtn', '#navCatalogBtn', '#navSearchBtn', '#navTagsBtn', '#navAppearanceBtn'];
+    if (viewId === 'readerView') {
+        selectors = ['button[onclick*="openInBookSearch"]', '#openTocBtn', 'button[onclick*="openSettings"]', '#bookmarkBtn', '#inlineJumpInput'];
+    } else if (viewId === 'homeView') {
+        selectors = ['.quick-search-trigger', 'button[onclick*="openPersonalLibrary"]', '#navCatalogBtn', '#navSearchBtn', '#navAppearanceBtn'];
+    } else if (viewId === 'searchView') {
+        selectors = ['#searchInput', '#toggleAdvancedSearchBtn', '#navHomeBtn'];
+    } else if (viewId === 'catalogView') {
+        selectors = ['#catalogFilterInput', '#navSearchBtn', '#navHomeBtn'];
+    }
+
     return selectors.map(selector => {
         try {
-            const el = document.querySelector(selector);
+            const el = root.querySelector(selector) || document.querySelector(selector);
             if (!el || (!root.contains(el) && !el.closest('.glass-bottom-nav'))) return null;
             const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
             if (r.width < 2 || r.height < 2 || cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return null;
-            let text = GUIDE_TEXT[selector] || el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent?.trim() || 'أداة بحثية متاحة في هذه الشاشة.';
+            const text = GUIDE_TEXT[selector] || el.getAttribute('aria-label') || el.getAttribute('title') || 'أداة متاحة في هذه الشاشة.';
             return { el, selector, text: text.replace(/\s+/g, ' ').trim() };
         } catch (e) { return null; }
     }).filter(Boolean);
@@ -262,40 +274,56 @@ function currentGuideSteps(viewId = document.querySelector('.stage-view.active')
     return getVisibleGuideTargets(viewId);
 }
 
+function clearGuideFocusHighlights() {
+    clearTimeout(guidePulseTimer);
+    document.querySelectorAll('.guide-focus-pulse').forEach(el => el.classList.remove('guide-focus-pulse'));
+}
+
 function updateGuideContext(viewId = document.querySelector('.stage-view.active')?.id || 'homeView') {
     const steps = currentGuideSteps(viewId);
     if (guideStep >= steps.length) guideStep = 0;
+    if (guideStep < 0) guideStep = Math.max(0, steps.length - 1);
     const item = steps[guideStep];
     const text = document.getElementById('guideSpeechText');
     const counter = document.getElementById('guideStepCounter');
-    if (text) text.textContent = item?.text || 'اضغط على المرشد وسأدلك على أدوات البحث والقراءة في هذه الصفحة.';
+    if (text) text.textContent = item?.text || 'اضغط على المرشد وسأدلك على أدوات القراءة والبحث في هذه الشاشة.';
     if (counter) counter.textContent = steps.length ? `خطوة ${guideStep + 1} من ${steps.length}` : '';
 }
 
-function positionGuideBubble() {
+function positionGuideBubble(target = null) {
     const guide = document.getElementById('floatingGuide');
     const bubble = document.getElementById('guideSpeechBubble');
     if (!guide || !bubble) return;
-    const r = guide.getBoundingClientRect();
-    const bw = Math.min(285, innerWidth - 16);
-    const bh = Math.min(bubble.scrollHeight || 160, Math.floor(innerHeight * 0.48));
+
+    const bw = Math.min(285, window.innerWidth - 20);
     bubble.style.width = bw + 'px';
-    let left = r.left + r.width - bw, top = r.top - bh - 12;
-    if (top < 8) top = r.bottom + 12;
-    if (top + bh > innerHeight - 8) top = Math.max(8, innerHeight - bh - 8);
-    left = Math.max(8, Math.min(innerWidth - bw - 8, left));
+    const bh = Math.min(bubble.scrollHeight || 155, Math.floor(window.innerHeight * 0.45));
+
+    let left, top;
+    if (target) {
+        const tr = target.getBoundingClientRect();
+        const targetCenterX = tr.left + tr.width / 2;
+        left = targetCenterX - bw / 2;
+        // ضع الفقاعة تحت الأداة إذا كانت الأداة في النصف العلوي، وفوقها إذا كانت في النصف السفلي
+        if (tr.top < window.innerHeight * 0.48) {
+            top = tr.bottom + 18;
+        } else {
+            top = tr.top - bh - 18;
+        }
+    } else {
+        const r = guide.getBoundingClientRect();
+        left = r.left + r.width - bw;
+        top = r.top - bh - 14;
+        if (top < 12) top = r.bottom + 14;
+    }
+
+    left = Math.max(10, Math.min(window.innerWidth - bw - 10, left));
+    top = Math.max(12, Math.min(window.innerHeight - bh - 12, top));
+
     bubble.style.left = left + 'px';
     bubble.style.top = top + 'px';
     bubble.style.right = 'auto';
     bubble.style.bottom = 'auto';
-    const afterX = Math.max(12, Math.min(bw - 22, r.left + r.width / 2 - left - 5));
-    bubble.style.setProperty('--guide-tail-left', afterX + 'px');
-}
-
-let guidePulseTimer = null;
-function clearGuideFocusHighlights() {
-    clearTimeout(guidePulseTimer);
-    document.querySelectorAll('.guide-focus-pulse').forEach(el => el.classList.remove('guide-focus-pulse'));
 }
 
 function positionGuideArrow(target) {
@@ -306,26 +334,26 @@ function positionGuideArrow(target) {
         document.body.appendChild(arrow);
     }
     const bubble = document.getElementById('guideSpeechBubble');
-    const guide = document.getElementById('floatingGuide');
-    const sourceEl = (bubble && getComputedStyle(bubble).display !== 'none') ? bubble : guide;
-    if (!sourceEl || !target) { arrow.style.display = 'none'; return; }
+    if (!bubble || getComputedStyle(bubble).display === 'none' || !target) {
+        arrow.style.display = 'none';
+        return;
+    }
 
-    const a = sourceEl.getBoundingClientRect();
+    const a = bubble.getBoundingClientRect();
     const b = target.getBoundingClientRect();
     const bx = b.left + b.width / 2;
     const by = b.top + b.height / 2;
 
-    // نقطة انطلاق السهم من أقرب حافة في فقاعة المرشد حتى لا يمر فوق النص
-    const x1 = Math.max(a.left + 12, Math.min(a.right - 12, bx));
+    const x1 = Math.max(a.left + 16, Math.min(a.right - 16, bx));
     const y1 = by < a.top ? a.top : (by > a.bottom ? a.bottom : (a.top + a.height / 2));
 
     const dxFull = bx - x1;
     const dyFull = by - y1;
     const dist = Math.hypot(dxFull, dyFull);
-    if (dist < 18) { arrow.style.display = 'none'; return; }
+    if (dist < 14) { arrow.style.display = 'none'; return; }
 
-    const endOffset = Math.min(Math.max(b.width, b.height) / 2 + 8, dist - 10);
-    const len = Math.max(12, dist - endOffset);
+    const endOffset = Math.min(Math.max(b.width, b.height) / 2 + 6, dist - 8);
+    const len = Math.max(10, dist - endOffset);
 
     arrow.style.left = x1 + 'px';
     arrow.style.top = y1 + 'px';
@@ -340,16 +368,23 @@ function guideFocusTarget() {
     clearGuideFocusHighlights();
     if (!steps.length) { positionGuideArrow(null); return; }
     if (guideStep >= steps.length) guideStep = 0;
+    if (guideStep < 0) guideStep = steps.length - 1;
+
     const target = steps[guideStep].el;
-    hideGuideBubble();
     updateGuideContext(viewId);
-    positionGuideBubble();
     const isFixed = !!target.closest('.glass-modal, .reader-bottom-bar, .glass-bottom-nav, .reader-top-bar');
-    if (!isFixed) target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-    setTimeout(() => { positionGuideBubble(); positionGuideArrow(target); }, isFixed ? 40 : 300);
+    if (!isFixed) target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+
+    setTimeout(() => {
+        const bubble = document.getElementById('guideSpeechBubble');
+        if (!bubble || getComputedStyle(bubble).display === 'none') return;
+        positionGuideBubble(target);
+        positionGuideArrow(target);
+    }, isFixed ? 35 : 260);
+
     void target.offsetWidth;
     target.classList.add('guide-focus-pulse');
-    guidePulseTimer = setTimeout(() => target.classList.remove('guide-focus-pulse'), 2300);
+    guidePulseTimer = setTimeout(() => target.classList.remove('guide-focus-pulse'), 2800);
 }
 
 function toggleGuideBubble() {
@@ -360,7 +395,7 @@ function toggleGuideBubble() {
         bubble.style.display = 'block';
         guideStep = 0;
         updateGuideContext();
-        setTimeout(guideFocusTarget, 40);
+        setTimeout(guideFocusTarget, 30);
     } else {
         hideGuideBubble();
     }
@@ -373,11 +408,21 @@ function hideGuideBubble() {
     clearGuideFocusHighlights();
 }
 
-function advanceGuide() {
+function advanceGuide(delta = 1) {
     const steps = currentGuideSteps();
     if (!steps.length) return;
-    guideStep = (guideStep + 1) % steps.length;
+    guideStep = (guideStep + delta + steps.length) % steps.length;
     guideFocusTarget();
+}
+
+function clampGuideIntoViewport() {
+    const guide = document.getElementById('floatingGuide');
+    if (!guide || guide.style.left === '' || guide.style.top === '') return;
+    const w = guide.offsetWidth || 46, h = guide.offsetHeight || 46;
+    const x = parseFloat(guide.style.left) || 8;
+    const y = parseFloat(guide.style.top) || 80;
+    guide.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, x)) + 'px';
+    guide.style.top = Math.max(6, Math.min(window.innerHeight - h - 6, y)) + 'px';
 }
 
 function initGuideDrag() {
@@ -385,11 +430,12 @@ function initGuideDrag() {
     const handle = guide?.querySelector('.guide-avatar');
     if (!guide || !handle || guide.dataset.dragReady === '1') return;
     guide.dataset.dragReady = '1';
+
     try {
         const saved = JSON.parse(localStorage.getItem(GUIDE_STORAGE_KEY) || 'null');
         if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
-            guide.style.left = Math.max(4, Math.min(innerWidth - (guide.offsetWidth || 44) - 4, saved.x)) + 'px';
-            guide.style.top = Math.max(4, Math.min(innerHeight - (guide.offsetHeight || 44) - 4, saved.y)) + 'px';
+            guide.style.left = Math.max(6, Math.min(window.innerWidth - (guide.offsetWidth || 46) - 6, saved.x)) + 'px';
+            guide.style.top = Math.max(6, Math.min(window.innerHeight - (guide.offsetHeight || 46) - 6, saved.y)) + 'px';
             guide.style.right = 'auto';
             guide.style.bottom = 'auto';
         }
@@ -406,15 +452,12 @@ function initGuideDrag() {
     const move = e => {
         if (!guideDragState) return;
         const dx = e.clientX - guideDragState.startX, dy = e.clientY - guideDragState.startY;
-        if (Math.abs(dx) + Math.abs(dy) > 5) guideDragState.moved = true;
-        const w = guide.offsetWidth || 44, h = guide.offsetHeight || 44;
-        guide.style.left = Math.max(4, Math.min(innerWidth - w - 4, guideDragState.baseLeft + dx)) + 'px';
-        guide.style.top = Math.max(4, Math.min(innerHeight - h - 4, guideDragState.baseTop + dy)) + 'px';
+        if (Math.abs(dx) + Math.abs(dy) > 6) guideDragState.moved = true;
+        const w = guide.offsetWidth || 46, h = guide.offsetHeight || 46;
+        guide.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, guideDragState.baseLeft + dx)) + 'px';
+        guide.style.top = Math.max(6, Math.min(window.innerHeight - h - 6, guideDragState.baseTop + dy)) + 'px';
         guide.style.right = 'auto';
         guide.style.bottom = 'auto';
-        if (getComputedStyle(document.getElementById('guideSpeechBubble') || document.body).display !== 'none') positionGuideBubble();
-        const t = currentGuideSteps()[guideStep]?.el;
-        if (t) positionGuideArrow(t);
         e.preventDefault();
     };
     const up = () => {
@@ -431,6 +474,7 @@ function initGuideDrag() {
             setTimeout(() => handle.dataset.suppressClick = '0', 220);
         }
     };
+
     handle.addEventListener('pointerdown', down);
     window.addEventListener('pointermove', move, { passive: false });
     window.addEventListener('pointerup', up);
@@ -443,12 +487,37 @@ function initGuideDrag() {
         }
         toggleGuideBubble();
     });
-    const next = document.createElement('button');
-    next.className = 'guide-next-btn';
-    next.type = 'button';
-    next.textContent = 'الأداة التالية ⬅';
-    next.addEventListener('click', advanceGuide);
-    guide.querySelector('.guide-speech-bubble')?.appendChild(next);
+
+    const bubble = guide.querySelector('.guide-speech-bubble');
+    if (bubble && !bubble.querySelector('.guide-actions-row')) {
+        const actions = document.createElement('div');
+        actions.className = 'guide-actions-row';
+
+        const prev = document.createElement('button');
+        prev.className = 'guide-prev-btn';
+        prev.type = 'button';
+        prev.textContent = '➡ السابق';
+        prev.addEventListener('click', () => advanceGuide(-1));
+
+        const next = document.createElement('button');
+        next.className = 'guide-next-btn';
+        next.type = 'button';
+        next.textContent = 'الأداة التالية ⬅';
+        next.addEventListener('click', () => advanceGuide(1));
+
+        actions.appendChild(prev);
+        actions.appendChild(next);
+        bubble.appendChild(actions);
+    }
+
+    // إغلاق المرشد تلقائياً عند الضغط خارج الفقاعة والأيقونة
+    document.addEventListener('click', (e) => {
+        const b = document.getElementById('guideSpeechBubble');
+        if (!b || getComputedStyle(b).display === 'none') return;
+        if (e.target.closest('#floatingGuide')) return;
+        hideGuideBubble();
+    });
+
     updateGuideContext();
 }
 
@@ -456,8 +525,11 @@ function initGuideWhenReady() {
     initGuideDrag();
     updateGuideContext();
 }
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initGuideWhenReady, { once: true }); else initGuideWhenReady();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initGuideWhenReady, { once: true });
+else initGuideWhenReady();
+
 window.addEventListener('resize', () => {
+    clampGuideIntoViewport();
     const b = document.getElementById('guideSpeechBubble');
     if (b && getComputedStyle(b).display !== 'none') guideFocusTarget();
 });
@@ -662,9 +734,15 @@ const compoundMap = {
     "الخامس": 5, "الرابع": 4, "الثالث": 3, "الثاني": 2, "الأول": 1, "الاول": 1
 };
 
+function toWesternDigits(str) {
+    return String(str ?? "")
+        .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+        .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
+}
+
 function getVolumeNumber(vol) {
     if (vol.pdf_url) return 1;
-    let cleanTitle = (vol.title || "").replace(/[\u064B-\u065F\u0670ـ]/g, "");
+    let cleanTitle = toWesternDigits((vol.title || "").replace(/[\u064B-\u065F\u0670ـ]/g, ""));
     let norm = normalizeArabicText(cleanTitle);
     let lowerId = (vol.id || "").toLowerCase();
 
@@ -674,17 +752,22 @@ function getVolumeNumber(vol) {
     if (cleanTitle.includes("مخطوط") || cleanTitle.includes("نسخة")) return 1;
 
     if (vol.volume) {
-        let cleanVol = String(vol.volume).replace(/\D/g, '');
+        let cleanVol = toWesternDigits(String(vol.volume)).replace(/\D/g, '');
         if (cleanVol && !isNaN(parseInt(cleanVol, 10))) return parseInt(cleanVol, 10);
-    }
-
-    let idMatch = (vol.id || "").match(/_(\d+)/);
-    if (idMatch && !isNaN(parseInt(idMatch[1], 10))) {
-        return parseInt(idMatch[1], 10);
     }
 
     for (let [word, num] of Object.entries(compoundMap)) {
         if (cleanTitle.includes(word)) return num;
+    }
+
+    let volPrefixMatch = cleanTitle.match(/(?:الجزء|المجلد|جزء|مجلد|ج|م)\s*[-:ـ\.]*\s*(\d+)/i);
+    if (volPrefixMatch && !isNaN(parseInt(volPrefixMatch[1], 10))) {
+        return parseInt(volPrefixMatch[1], 10);
+    }
+
+    let idMatch = toWesternDigits(vol.id || "").match(/(?:_|-)(\d+)(?:$|_|-)/);
+    if (idMatch && !isNaN(parseInt(idMatch[1], 10))) {
+        return parseInt(idMatch[1], 10);
     }
 
     let textMatch = cleanTitle.match(/\d+/);
@@ -697,22 +780,47 @@ function getVolumeNumber(vol) {
 
 function getGroupName(book, bookId) {
     let lowerId = (bookId || "").toLowerCase();
-    let rawTitle = (book?.title || "").trim();
+    let rawTitle = toWesternDigits((book?.title || "").trim());
     let normTitle = normalizeArabicText(rawTitle);
 
     if (book?.pdf_url || lowerId.includes("mkh") || normTitle.includes("مخطوط") || normTitle.includes("نسخه خطيه") || normTitle.includes("وثيقه")) {
         return rawTitle || bookId;
     }
-    if (normTitle.includes("الاصول السته عشر") || normTitle.includes("الاصول ١٦") || lowerId.includes("osol16") || lowerId.includes("usul16")) return "الأصول الستة عشر";
+    if (normTitle.includes("الاصول السته عشر") || normTitle.includes("الاصول 16") || lowerId.includes("osol16") || lowerId.includes("usul16")) return "الأصول الستة عشر";
     if (normTitle.includes("مناقب الامام امير") || normTitle.includes("مناقب امير المومنين") || lowerId.startsWith("mnqb_amr") || lowerId.startsWith("mnqb_amir")) return "مناقب الإمام أمير المؤمنين (عليه السلام)";
+
+    // كتاب الوافي للفيض الكاشاني (تجميع جميع أجزائه الـ 26 في مجلد واحد)
+    if (lowerId.startsWith("wafi") || lowerId.startsWith("alwafi") || lowerId.startsWith("al_wafi") ||
+       normTitle === "الوافي" || normTitle.startsWith("الوافي ") || normTitle.startsWith("الوافي-") ||
+       normTitle.startsWith("كتاب الوافي") || normTitle.includes("الوافي للفيض") ||
+       (normTitle.includes("الوافي") && !normTitle.includes("الشافي") && !normTitle.includes("قوافي"))) {
+        return "الوافي";
+    }
+
     const isKafiyaBook = normTitle.includes("الكافيه") || normTitle.includes("كافيه") || lowerId.includes("kafiya") || lowerId.includes("kafya");
     if (!isKafiyaBook && (lowerId.startsWith("kafi") || lowerId.startsWith("rawda") || lowerId.startsWith("rwdh") ||
-       (normTitle.includes("الكافي") && !normTitle.includes("مراه")) ||
-       (normTitle.includes("الروضه") && !normTitle.includes("الواعظين") && !normTitle.includes("الجنان") && !normTitle.includes("الشهداء") && !normTitle.includes("الانوار")))) {
+       (normTitle.includes("الكافي") && !normTitle.includes("مراه") && !normTitle.includes("شرح اصول")) ||
+       (normTitle.includes("الروضه") && !normTitle.includes("الواعظين") && !normTitle.includes("الجنان") && !normTitle.includes("الشهداء") && !normTitle.includes("الانوار") && !normTitle.includes("المتقين")))) {
         return "الكافي الشريف";
     }
     if (lowerId.startsWith("bhr") || normTitle.includes("بحار الانوار")) return "بحار الأنوار";
     if (lowerId.startsWith("mrat") || lowerId.startsWith("mra") || normTitle.includes("مراه العقول")) return "مرآة العقول في شرح أخبار آل الرسول";
+    if (normTitle.includes("شرح اصول الكافي")) return "شرح أصول الكافي";
+    if (normTitle.includes("روضه المتقين")) return "روضة المتقين في شرح من لا يحضره الفقيه";
+    if (normTitle.includes("ملاذ الاخيار")) return "ملاذ الأخيار في فهم تهذيب الأخبار";
+    if (normTitle.includes("تفسير الصافي") || normTitle.includes("الصافي في تفسير")) return "تفسير الصافي";
+    if (normTitle.includes("مجمع البيان")) return "مجمع البيان في تفسير القرآن";
+    if (normTitle.includes("تفسير فرات")) return "تفسير فرات الكوفي";
+    if (normTitle.includes("عوالم العلوم")) return "عوالم العلوم والمعارف";
+    if (normTitle.includes("جواهر الكلام")) return "جواهر الكلام في شرح شرائع الإسلام";
+    if (normTitle.includes("جامع احاديث الشيعه")) return "جامع أحاديث الشيعة";
+    if (normTitle.includes("حليه الابرار")) return "حلية الأبرار في أحوال محمد وآله الأطهار";
+    if (normTitle.includes("مدينه المعاجز")) return "مدينة المعاجز";
+    if (normTitle.includes("عيون اخبار الرضا")) return "عيون أخبار الرضا (عليه السلام)";
+    if (normTitle.includes("علل الشرايع") || normTitle.includes("علل الشرائع")) return "علل الشرائع";
+    if (normTitle.includes("ادب الطف")) return "أدب الطف أو شعراء الحسين (عليه السلام)";
+    if (normTitle.includes("مناقب ال ابي طالب")) return "مناقب آل أبي طالب";
+    if (normTitle.includes("الغدير")) return "الغدير في الكتاب والسنة والأدب";
     if (lowerId.startsWith("iqbal") || lowerId.startsWith("liqbal") || normTitle.includes("اقبال الاعمال") || normTitle.includes("الاقبال بالاعمال")) return "الإقبال بالأعمال الحسنة";
     if (lowerId.startsWith("mtehjd") || normTitle.includes("المتهجد")) return "مصباح المتهجد وسلاح المتعبد";
     if (lowerId.startsWith("mhj") || normTitle.includes("مهج الدعوات")) return "مهج الدعوات ومنهج العبادات";
@@ -755,16 +863,20 @@ function getGroupName(book, bookId) {
 
     if (book?.series && book.series.trim() !== "") return book.series.trim();
 
+    // استخراج اسم السلسلة بدقة باستخدام حدود كلمات عربية صحيحة (بدلاً من \b غير العاملة مع العربية)
     let clean = rawTitle
         .replace(/[\u064B-\u065F\u0670ـ]/g, "")
-        .replace(/[-–—_:\/,\.،؛\(\)]/g, ' ');
+        .replace(/[-–—_:\/,\.،؛\(\)\[\]]/g, ' ');
+
+    const sepStart = '(?:^|\\s)';
+    const sepEnd = '(?=$|\\s)';
 
     for (let w of Object.keys(compoundMap).sort((a, b) => b.length - a.length)) {
-        clean = clean.replace(new RegExp(`\\b${w}\\b`, 'gi'), '');
+        clean = clean.replace(new RegExp(`${sepStart}(?:الجزء|المجلد|جزء|مجلد|ج|م)?\\s*${w}${sepEnd}`, 'gi'), ' ');
     }
 
     clean = clean
-        .replace(/\b(?:الجزء|المجلد|جزء|مجلد|ج|م|vol|v)\b\s*\d*/gi, '')
+        .replace(new RegExp(`${sepStart}(?:الجزء|المجلد|جزء|مجلد|ج|م|vol|v)\\s*\\d*${sepEnd}`, 'gi'), ' ')
         .replace(/\s+\d+\s*$/g, '')
         .replace(/\s+/g, ' ')
         .trim();
@@ -1305,8 +1417,21 @@ function openVolumesModal(seriesTitle, volumesList) {
         container.appendChild(item);
     });
 
+    const filterWrap = document.getElementById('volumesFilterWrap');
+    const filterInput = document.getElementById('volumesFilterInput');
+    if (filterWrap) filterWrap.style.display = volumesList.length > 6 ? 'flex' : 'none';
+    if (filterInput) filterInput.value = '';
+
     const modal = document.getElementById('volumesModal');
     if (modal) modal.style.display = 'flex';
+}
+
+function filterVolumesList(query = '') {
+    const norm = normalizeArabicText(toWesternDigits(query));
+    document.querySelectorAll('#volumesListContainer .toc-item').forEach(el => {
+        const txt = normalizeArabicText(toWesternDigits(el.textContent || ''));
+        el.style.display = (!norm || txt.includes(norm)) ? '' : 'none';
+    });
 }
 
 function closeVolumesModal() {
@@ -1358,6 +1483,7 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     currentDeepLinkQuote = highlightQuery || "";
     const titleEl = document.getElementById('readerTitle');
     if (titleEl) titleEl.innerText = currentBookTitle;
+    document.title = `${currentBookTitle} | صُحُف المطهَّرين`;
     rememberRecentBook(bookId, currentBookTitle, bookTotal(bookId));
 
     const contentDiv = document.getElementById('pageContent');
@@ -1565,6 +1691,7 @@ function slidePageChanged(val) {
 
 function closeReader() {
     currentActiveSearchHighlight = "";
+    document.title = 'صُحُف المطهَّرين | خزانة علوم العترة – المكتبة الرقمية البحثية';
     if (isZenModeActive) toggleZenMode(false);
     if (history.state && history.state.view === 'readerView') {
         history.back();
@@ -2384,6 +2511,7 @@ function adjustFontSize(delta) {
         content.style.fontSize = newSize + 'px';
         const display = document.getElementById('fontSizeDisplay');
         if (display) display.innerText = newSize;
+        try { localStorage.setItem('reader_font_size', String(newSize)); } catch (e) {}
     }
 }
 
@@ -2395,6 +2523,7 @@ function adjustLineHeight(delta) {
         content.style.lineHeight = String(newLh);
         const display = document.getElementById('lineHeightDisplay');
         if (display) display.innerText = newLh;
+        try { localStorage.setItem('reader_line_height', String(newLh)); } catch (e) {}
     }
 }
 
@@ -2404,7 +2533,64 @@ function changeFontFamily(font) {
     if (font === 'Amiri') content.style.fontFamily = "'Amiri', serif";
     else if (font === 'Naskh') content.style.fontFamily = "'Noto Naskh Arabic', 'Amiri', serif";
     else content.style.fontFamily = "'Cairo', sans-serif";
+    try { localStorage.setItem('reader_font_family', font); } catch (e) {}
 }
+
+(function restoreReaderTypography() {
+    const applySaved = () => {
+        const content = document.getElementById('pageContent');
+        if (!content) return;
+        try {
+            const fs = parseInt(localStorage.getItem('reader_font_size') || '', 10);
+            if (fs >= 12 && fs <= 38) {
+                content.style.fontSize = fs + 'px';
+                const d = document.getElementById('fontSizeDisplay');
+                if (d) d.innerText = fs;
+            }
+            const lh = parseFloat(localStorage.getItem('reader_line_height') || '');
+            if (lh >= 1.4 && lh <= 3.0) {
+                content.style.lineHeight = String(lh);
+                const d = document.getElementById('lineHeightDisplay');
+                if (d) d.innerText = lh;
+            }
+            const ff = localStorage.getItem('reader_font_family');
+            if (ff) changeFontFamily(ff);
+        } catch (e) {}
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applySaved, { once: true });
+    else applySaved();
+})();
+
+// دعم السحب الأفقي لتقليب الصفحات بسلاسة على الجوال (مع حماية تحديد النص)
+(function initReaderTouchSwipe() {
+    let sx = 0, sy = 0, st = 0;
+    const area = () => document.getElementById('readerTapArea');
+    const bind = () => {
+        const el = area();
+        if (!el || el.dataset.swipeReady === '1') return;
+        el.dataset.swipeReady = '1';
+        el.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) return;
+            sx = e.touches[0].clientX;
+            sy = e.touches[0].clientY;
+            st = Date.now();
+        }, { passive: true });
+        el.addEventListener('touchend', (e) => {
+            if (!st || !e.changedTouches.length) return;
+            if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+            const dx = e.changedTouches[0].clientX - sx;
+            const dy = e.changedTouches[0].clientY - sy;
+            const dt = Date.now() - st;
+            st = 0;
+            if (dt < 550 && Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+                if (dx > 0) nextPage();
+                else prevPage();
+            }
+        }, { passive: true });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+    else bind();
+})();
 
 // ==================== البحث الداخلي في الكتاب المفتوح ====================
 function openInBookSearch() {

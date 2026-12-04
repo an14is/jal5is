@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://jalisalkulayni-maker.github.io/jal5is/sitemap.xml
+Sitemap: https://an14is.github.io/jal5is/sitemap.xml

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#090B0E">
+    <title>استوديو العترة</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="studio.css">
+</head>
+<body>
+    <main class="studio-app">
+        <header class="app-toolbar">
+            <div class="toolbar-actions">
+                <button class="icon-button" id="undoButton" aria-label="تراجع" title="تراجع"><i class="fa-solid fa-rotate-right"></i></button>
+                <button class="icon-button" id="redoButton" aria-label="إعادة" title="إعادة"><i class="fa-solid fa-rotate-left"></i></button>
+                <button class="icon-button reset-button" id="resetButton" aria-label="إعادة الضبط" title="إعادة الضبط"><i class="fa-solid fa-arrow-rotate-left"></i></button>
+            </div>
+            <div class="app-title"><span class="title-mark">✦</span><span>استوديو العترة</span></div>
+            <div class="toolbar-end">
+                <button class="export-button" id="openExport"><i class="fa-solid fa-arrow-up-from-bracket"></i><span>تصدير HD</span></button>
+                <button class="icon-button back-button" id="backButton" aria-label="العودة إلى القراءة" title="العودة"><i class="fa-solid fa-arrow-right"></i></button>
+            </div>
+        </header>
+
+        <section class="canvas-stage" aria-label="معاينة بطاقة الحديث">
+            <div class="stage-grid"></div>
+            <div class="dimension-pill" id="dimensionPill">4:5 • 1080×1350 px</div>
+            <button class="auto-balance" id="autoBalance"><i class="fa-solid fa-wand-magic-sparkles"></i> موازنة ذكية</button>
+            <canvas id="artwork" aria-label="معاينة تصميم الحديث"></canvas>
+        </section>
+
+        <section class="inspector" aria-label="أدوات التصميم">
+            <nav class="tab-dock" aria-label="لوحات الاستوديو">
+                <button class="tab-button active" data-tab="themes"><i class="fa-solid fa-layer-group"></i><span>القوالب</span></button>
+                <button class="tab-button" data-tab="type"><i class="fa-solid fa-font"></i><span>الخط</span></button>
+                <button class="tab-button" data-tab="frame"><i class="fa-regular fa-square"></i><span>الإطار</span></button>
+                <button class="tab-button" data-tab="size"><i class="fa-solid fa-expand"></i><span>الأبعاد</span></button>
+                <button class="tab-button" data-tab="brand"><i class="fa-solid fa-star"></i><span>الهوية</span></button>
+            </nav>
+            <div class="inspector-scroll">
+                <section class="tool-panel active" data-panel="themes">
+                    <div class="panel-heading"><div><span class="eyebrow">COLOR GRADING</span><h2>اختر طابع البطاقة</h2></div><span class="panel-count">٠١ / ٠٥</span></div>
+                    <div class="theme-list">
+                        <button class="theme-card selected" data-theme="obsidian"><span class="theme-thumb thumb-obsidian"><i>✦</i></span><span>أوبسيديان ومعمارية النور</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="ivory"><span class="theme-thumb thumb-ivory"><i>⌒</i></span><span>العاج الملكي وظل القوس</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="emerald"><span class="theme-thumb thumb-emerald"><i>✧</i></span><span>الزمرد المقدّس</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="lapis"><span class="theme-thumb thumb-lapis"><i>✦</i></span><span>اللازورد الملكي</span><i class="fa-solid fa-check check-mark"></i></button>
+                    </div>
+                    <div class="toggle-row"><div><strong>الضوء المعماري</strong><small>أشعة وظلال مستوحاة من الأقواس</small></div><label class="switch"><input id="lightToggle" type="checkbox" checked><span></span></label></div>
+                    <div class="toggle-row"><div><strong>ملمس الحجر والورق</strong><small>حبيبات هادئة بطابع متحفي</small></div><label class="switch"><input id="grainToggle" type="checkbox" checked><span></span></label></div>
+                </section>
+
+                <section class="tool-panel" data-panel="type">
+                    <div class="panel-heading"><div><span class="eyebrow">TYPE & COPY</span><h2>الخط والنص</h2></div></div>
+                    <label class="field-label" for="fontFamily">عائلة الخط</label>
+                    <select id="fontFamily"><option value="Amiri">Amiri — أميري</option><option value="Scheherazade New">Scheherazade New — شهرزاد</option><option value="Noto Naskh Arabic">Noto Naskh Arabic — نسخ</option><option value="Aref Ruqaa">Aref Ruqaa — رقعة</option></select>
+                    <div class="range-row"><label for="fontSize">حجم الخط <output id="fontSizeValue">40</output></label><input id="fontSize" type="range" min="24" max="68" value="40"></div>
+                    <div class="range-row"><label for="lineHeight">ارتفاع السطر <output id="lineHeightValue">1.8</output></label><input id="lineHeight" type="range" min="14" max="24" value="18"></div>
+                    <div class="segmented" aria-label="محاذاة النص"><button class="selected" data-align="center">توسيط</button><button data-align="right">يمين</button></div>
+                    <details class="text-editor"><summary>تحرير نص الحديث <i class="fa-solid fa-chevron-down"></i></summary><textarea id="hadithEditor" rows="5" aria-label="نص الحديث"></textarea></details>
+                </section>
+
+                <section class="tool-panel" data-panel="frame">
+                    <div class="panel-heading"><div><span class="eyebrow">FRAME & GLASS</span><h2>الإطار والزجاج</h2></div></div>
+                    <div class="toggle-row"><div><strong>لوح زجاجي عائم</strong><small>خلفية شفافة للنص</small></div><label class="switch"><input id="glassToggle" type="checkbox" checked><span></span></label></div>
+                    <div class="range-row"><label for="glassOpacity">عتامة الزجاج <output id="glassOpacityValue">76%</output></label><input id="glassOpacity" type="range" min="20" max="96" value="76"></div>
+                    <div class="range-row"><label for="padding">الحشو الداخلي <output id="paddingValue">54</output></label><input id="padding" type="range" min="24" max="96" value="54"></div>
+                    <label class="field-label" for="frameStyle">نمط الإطار</label>
+                    <select id="frameStyle"><option value="geometric">مزدوج هندسي</option><option value="thin">خط رفيع</option><option value="none">بدون إطار</option></select>
+                </section>
+
+                <section class="tool-panel" data-panel="size">
+                    <div class="panel-heading"><div><span class="eyebrow">CANVAS & OUTPUT</span><h2>الأبعاد والتصدير</h2></div></div>
+                    <label class="field-label" for="aspectRatio">نسبة أبعاد اللوحة</label>
+                    <select id="aspectRatio"><option value="portrait">4:5 إنستغرام</option><option value="story">9:16 ستوري</option><option value="square">1:1 مربع</option><option value="wide">16:9 عريض</option></select>
+                    <div class="quality-choice"><span>جودة التصدير</span><div class="segmented"><button class="selected" data-quality="1">1080p HD</button><button data-quality="2">2160p 2K</button></div></div>
+                    <p class="hint">تُحفظ البطاقة كاملة دون قص، مع وضوح عالٍ للشاشات والطباعة.</p>
+                </section>
+
+                <section class="tool-panel" data-panel="brand">
+                    <div class="panel-heading"><div><span class="eyebrow">SOURCE & SIGNATURE</span><h2>الهوية والمصدر</h2></div></div>
+                    <div class="toggle-row"><div><strong>نجمة خزانة علوم العترة</strong><small>شارة ثمانية الرؤوس أعلى البطاقة</small></div><label class="switch"><input id="emblemToggle" type="checkbox" checked><span></span></label></div>
+                    <div class="toggle-row"><div><strong>شريط المصدر</strong><small>الكتاب • الباب • الصفحة</small></div><label class="switch"><input id="sourceToggle" type="checkbox" checked><span></span></label></div>
+                    <input class="source-editor" id="sourceText" type="text" aria-label="المصدر" placeholder="الكتاب • الباب • ص">
+                    <div class="toggle-row"><div><strong>الختم السفلي</strong><small>pathElya | Jali4s</small></div><label class="switch"><input id="stampToggle" type="checkbox" checked><span></span></label></div>
+                    <div class="range-row"><label for="stampOpacity">وضوح الختم <output id="stampOpacityValue">58%</output></label><input id="stampOpacity" type="range" min="15" max="100" value="58"></div>
+                    <button class="favorite-button" id="saveFavorite"><i class="fa-regular fa-star"></i> حفظ النمط المفضل</button>
+                </section>
+            </div>
+        </section>
+    </main>
+
+    <dialog class="export-sheet" id="exportSheet">
+        <form method="dialog" class="sheet-head"><div><span class="eyebrow">YOUR DESIGN, READY</span><h2>تصدير البطاقة</h2></div><button class="icon-button" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button></form>
+        <button class="export-option" id="downloadPng"><i class="fa-regular fa-image"></i><span><strong>تنزيل PNG بدقة 2K</strong><small>صورة كاملة عالية الوضوح</small></span><i class="fa-solid fa-chevron-left"></i></button>
+        <button class="export-option" id="shareDesign"><i class="fa-solid fa-arrow-up-from-bracket"></i><span><strong>مشاركة البطاقة</strong><small>مشاركة مباشرة من جهازك</small></span><i class="fa-solid fa-chevron-left"></i></button>
+        <button class="export-option" id="copyCitation"><i class="fa-regular fa-copy"></i><span><strong>نسخ النص والتوثيق</strong><small>الحديث مع بيانات المصدر</small></span><i class="fa-solid fa-chevron-left"></i></button>
+        <p class="export-status" id="exportStatus" aria-live="polite"></p>
+    </dialog>
+    <script src="studio.js"></script>
+</body>
+</html>

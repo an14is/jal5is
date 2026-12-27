@@ -1566,16 +1566,25 @@ function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
         button.setAttribute('aria-label', 'إنشاء بطاقة لهذا النص');
         button.addEventListener('click', event => {
             event.stopPropagation();
-            const studio = window.HadithCardStudio;
-            if (typeof studio?.open !== 'function') return;
             const cleanBlock = block.cloneNode(true);
             cleanBlock.querySelectorAll('.hadith-card-trigger').forEach(trigger => trigger.remove());
-            studio.open({
-                text: cleanBlock.textContent.trim(),
-                bookTitle,
-                chapterTitle,
-                pageNumber
-            });
+            const text = cleanBlock.textContent
+                .replace(/[（(]\s*[0-9٠-٩۰-۹]+\s*[）)]/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+            try {
+                localStorage.setItem('jal5is_studio_payload', JSON.stringify({
+                    text,
+                    bookTitle,
+                    chapterTitle,
+                    pageNumber,
+                    returnUrl: window.location.href
+                }));
+            } catch (error) {
+                showToast('تعذر حفظ نص الحديث لفتح الاستوديو', 'fa-triangle-exclamation');
+                return;
+            }
+            window.location.href = './studio.html';
         });
         block.appendChild(button);
     });

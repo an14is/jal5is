@@ -1549,6 +1549,38 @@ function cleanPageWatermarkHtml(rawHtml) {
     return cleaned;
 }
 
+function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
+    if (!contentDiv) return;
+    const blocks = Array.from(contentDiv.querySelectorAll('p, blockquote, li, .hadith, .hadith-text, .paragraph'));
+    blocks.forEach(block => {
+        if (block.dataset.cardStudioReady === '1' ||
+            block.closest('.fnote, .footnote, .hawamish, .margin, .note') ||
+            blocks.some(other => other !== block && block.contains(other) && other.textContent.trim().length > 30)) return;
+        const text = block.textContent.trim();
+        if (text.length < 30) return;
+        block.dataset.cardStudioReady = '1';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'hadith-card-trigger';
+        button.textContent = 'بطاقة';
+        button.setAttribute('aria-label', 'إنشاء بطاقة لهذا النص');
+        button.addEventListener('click', event => {
+            event.stopPropagation();
+            const studio = window.HadithCardStudio;
+            if (typeof studio?.open !== 'function') return;
+            const cleanBlock = block.cloneNode(true);
+            cleanBlock.querySelectorAll('.hadith-card-trigger').forEach(trigger => trigger.remove());
+            studio.open({
+                text: cleanBlock.textContent.trim(),
+                bookTitle,
+                chapterTitle,
+                pageNumber
+            });
+        });
+        block.appendChild(button);
+    });
+}
+
 function renderCurrentPage() {
     const contentDiv = document.getElementById('pageContent');
     const rangeSlider = document.getElementById('pageRangeSlider');
@@ -1590,10 +1622,9 @@ function renderCurrentPage() {
         if (match) displayPage = match[0];
     }
 
-    if (chapterSub) {
-        const chap = getCurrentChapterForPage(displayPage);
-        chapterSub.textContent = chap ? `باب: ${chap}` : "";
-    }
+    const chapterTitle = getCurrentChapterForPage(displayPage);
+    if (chapterSub) chapterSub.textContent = chapterTitle ? `باب: ${chapterTitle}` : "";
+    addHadithCardButtons(contentDiv, currentBookTitle, chapterTitle, displayPage);
 
     syncReaderUrl(currentPageIndex, true);
 

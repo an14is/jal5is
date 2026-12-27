@@ -5,30 +5,24 @@
 
 const MANIFEST_FILES = [
     "./manifest.json",
-    "./manifest_2.json",
-    "./manifest_3.json",
-    "./manifest_4.json",
-    "./manifest_5.json",
-    "./manifest_6.json",
-    "./data/manifest.json",
-    "./data/manifest_2.json",
-    "./data2/manifest.json",
-    "./data2/manifest_2.json",
-    "./data3/manifest.json",
-    "./data3/manifest_2.json",
-    "./data3/manifest_3.json",
-    "./data4/manifest.json",
-    "./data4/manifest_2.json",
-    "./data4/manifest_4.json",
-    "./data5/manifest.json",
-    "./data5/manifest_2.json",
-    "./data5/manifest_5.json",
-    "./data6/manifest.json",
-    "./data6/manifest_6.json",
-    "./books/manifest.json"
+    "./data/manifests/root/manifest_2.json",
+    "./data/manifests/data/manifest_2.json",
+    "./data/manifests/data3/manifest.json",
+    "./data/manifests/data3/manifest_3.json",
+    "./data/manifests/data4/manifest_4.json",
+    "./data/manifests/data5/manifest_5.json",
+    "./data/manifests/data6/manifest_6.json"
 ];
 
-const SEARCH_FOLDERS = ["./data6/", "./data5/", "./data4/", "./data3/", "./data2/", "./data/", "./books/", "./"];
+const SEARCH_FOLDERS = [
+    "./data/books/data6/",
+    "./data/books/data5/",
+    "./data/books/data4/",
+    "./data/books/data3/",
+    "./data/books/data/",
+    "./books/",
+    "./data/books/root/"
+];
 const CLOUD_FALLBACK_URL = "https://cdn.jsdelivr.net/gh/jalisalkulayni-maker/-@main/";
 
 let allBooksManifest = {};

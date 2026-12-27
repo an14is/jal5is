@@ -9,10 +9,10 @@
     const sourceDefault = [payload.bookTitle, payload.chapterTitle, payload.pageNumber ? `ص ${payload.pageNumber}` : '']
         .filter(Boolean).join(' • ');
     const defaults = {
-        theme: 'obsidian', light: true, grain: true, font: 'Amiri', fontSize: 40,
+        theme: 'obsidian', light: true, grain: true, font: 'Amiri', fontSize: 64,
         lineHeight: 1.8, align: 'center', text: payload.text || 'قال أمير المؤمنين عليّ بن أبي طالب عليه السلام:\n«العِلْمُ وِرَاثَةٌ كَرِيمَةٌ، وَالأَدَبُ حُلَلٌ مُجَدَّدَةٌ، وَالفِكْرُ مِرْآةٌ صَافِيَةٌ».\n\nمن وصايا أمير المؤمنين عليه السلام في العلم والأدب.',
         glass: true, glassOpacity: 76, padding: 54, frame: 'geometric', ratio: 'portrait',
-        quality: 1, emblem: true, source: true, sourceText: sourceDefault, stamp: true, stampOpacity: 58
+        quality: 1, emblem: true, source: true, sourceText: sourceDefault, stamp: true, stampOpacity: 82
     };
     let state = { ...defaults };
     let undoStack = [];
@@ -155,48 +155,87 @@
         const maxPanelWidth = width - marginX * 2;
         const sidePadding = Math.min(state.padding, maxPanelWidth * .12);
         const textMaxWidth = Math.max(180, maxPanelWidth - sidePadding * 2);
+        const { isnad, matn } = splitOpeningIsnad(state.text);
         let fontSize = Number(state.fontSize);
-        let lines;
+        let isnadLines;
+        let matnLines;
+        let isnadFontSize;
+        let isnadLineSpacing;
         let lineSpacing;
+        let textGap;
         let panelHeight;
         const availableHeight = usableBottom - usableTop;
         const minimumSize = 12;
         do {
+            isnadFontSize = fontSize * .76;
+            ctx.font = `${isnadFontSize}px "${state.font}", serif`;
+            isnadLines = isnad ? wrappedLines(isnad, textMaxWidth, ctx.font) : [];
             ctx.font = `${fontSize}px "${state.font}", serif`;
-            lines = wrappedLines(state.text, textMaxWidth, ctx.font);
+            matnLines = wrappedLines(matn, textMaxWidth, ctx.font);
             lineSpacing = Math.max(fontSize * 1.25, fontSize * Number(state.lineHeight));
-            panelHeight = lines.length * lineSpacing + sidePadding * 2;
+            isnadLineSpacing = isnadFontSize * 1.55;
+            textGap = isnadLines.length ? fontSize * .32 : 0;
+            panelHeight = isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing + sidePadding * 2;
             if (panelHeight <= availableHeight || fontSize <= minimumSize) break;
             fontSize -= 1;
         } while (fontSize > minimumSize);
 
         const panelWidth = maxPanelWidth;
         if (panelHeight > availableHeight) {
-            lineSpacing = Math.min(lineSpacing, (availableHeight - sidePadding * 2) / lines.length);
+            const contentLines = isnadLines.length + matnLines.length;
+            lineSpacing = Math.min(lineSpacing, (availableHeight - sidePadding * 2) / contentLines);
             fontSize = Math.min(fontSize, lineSpacing / Number(state.lineHeight));
+            isnadFontSize = fontSize * .76;
+            isnadLineSpacing = isnadFontSize * 1.55;
+            textGap = isnadLines.length ? fontSize * .32 : 0;
             ctx.font = `${fontSize}px "${state.font}", serif`;
-            panelHeight = availableHeight;
+            panelHeight = Math.min(availableHeight,
+                isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing + sidePadding * 2);
         }
         const panelX = (width - panelWidth) / 2;
         const panelY = (usableTop + usableBottom - panelHeight) / 2;
         drawHeader(width, headerY, theme);
         drawGlass(panelX, panelY, panelWidth, panelHeight, theme);
-        drawFrame(panelX, panelY, panelWidth, panelHeight, theme);
+        drawFrame(width, height, theme);
 
-        const fullTextHeight = lines.length * lineSpacing;
+        const fullTextHeight = isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing;
         const textTop = panelY + (panelHeight - fullTextHeight) / 2 + fontSize * .82;
-        ctx.font = `${fontSize}px "${state.font}", serif`;
-        ctx.fillStyle = theme.text;
         ctx.textBaseline = 'alphabetic';
         ctx.textAlign = state.align;
         ctx.direction = 'rtl';
         const textX = state.align === 'right' ? width - marginX - sidePadding : width / 2;
-        lines.forEach((line, index) => {
-            if (line) ctx.fillText(line, textX, textTop + index * lineSpacing, textMaxWidth);
+        if (isnadLines.length) {
+            ctx.font = `${isnadFontSize}px "${state.font}", serif`;
+            ctx.fillStyle = state.theme === 'ivory' ? '#8F6F3E' : '#DFC285';
+            isnadLines.forEach((line, index) => {
+                if (line) ctx.fillText(line, textX, textTop + index * isnadLineSpacing, textMaxWidth);
+            });
+        }
+        ctx.font = `${fontSize}px "${state.font}", serif`;
+        ctx.fillStyle = state.theme === 'ivory' ? theme.text : '#FAF6EE';
+        const matnTop = textTop + isnadLines.length * isnadLineSpacing + textGap;
+        matnLines.forEach((line, index) => {
+            if (line) ctx.fillText(line, textX, matnTop + index * lineSpacing, textMaxWidth);
         });
-        drawSource(width, sourceY, theme);
+        drawSource(width, height, sourceY, theme);
         drawStamp(width, height, theme);
         document.getElementById('dimensionPill').textContent = `${width * scale}×${height * scale} px • ${state.ratio === 'portrait' ? '4:5' : state.ratio === 'story' ? '9:16' : state.ratio === 'square' ? '1:1' : '16:9'}`;
+    }
+
+    function splitOpeningIsnad(text) {
+        const value = String(text || '').trim();
+        const qaal = /(?:قَالَ|قال)(?:\s*[:：])?/u.exec(value);
+        if (qaal && qaal.index > 0 && /^(?:عَنْ|عن|حَدَّثَنَا|حدثنا|أَخْبَرَنَا|أخبرنا|رُوِيَ|روي)/u.test(value)) {
+            const end = qaal.index + qaal[0].length;
+            const isnad = value.slice(0, end).trim();
+            const matn = value.slice(end).replace(/^[\s،؛:—-]+/, '').trim();
+            if (matn) return { isnad, matn };
+        }
+        const honorific = /^(.*?\(ع\))\s*([\s\S]+)$/u.exec(value);
+        if (honorific && /^(?:عَنْ|عن)/u.test(honorific[1])) {
+            return { isnad: honorific[1].trim(), matn: honorific[2].trim() };
+        }
+        return { isnad: '', matn: value };
     }
 
     function paintAtmosphere(width, height, theme) {
@@ -209,30 +248,51 @@
         if (state.light) {
             ctx.save();
             if (state.theme === 'ivory') {
-                ctx.fillStyle = 'rgba(146,111,58,.075)';
+                const archShade = ctx.createLinearGradient(0, height * .04, 0, height * .64);
+                archShade.addColorStop(0, 'rgba(115,84,43,.055)');
+                archShade.addColorStop(.55, 'rgba(115,84,43,.035)');
+                archShade.addColorStop(1, 'rgba(115,84,43,0)');
+                const archFade = ctx.createRadialGradient(width / 2, height * .12, width * .08, width / 2, height * .12, width * .49);
+                archFade.addColorStop(0, 'rgba(115,84,43,0)');
+                archFade.addColorStop(.55, 'rgba(115,84,43,.06)');
+                archFade.addColorStop(1, 'rgba(115,84,43,0)');
+                ctx.save();
+                ctx.filter = `blur(${width * .018}px)`;
                 ctx.beginPath();
-                ctx.moveTo(width * .42, 0); ctx.lineTo(width * .64, 0);
-                ctx.lineTo(width * .94, height); ctx.lineTo(width * .68, height);
-                ctx.closePath(); ctx.fill();
-                ctx.strokeStyle = 'rgba(143,111,62,.10)';
-                ctx.lineWidth = width * .006;
-                ctx.beginPath();
-                ctx.moveTo(width * .35, height * .08); ctx.quadraticCurveTo(width * .5, -height * .06, width * .65, height * .08);
-                ctx.lineTo(width * .65, height * .62); ctx.stroke();
+                ctx.moveTo(width * .2, height * .58);
+                ctx.quadraticCurveTo(width * .21, height * .02, width * .5, height * .025);
+                ctx.quadraticCurveTo(width * .79, height * .02, width * .8, height * .58);
+                ctx.lineTo(width * .71, height * .58);
+                ctx.quadraticCurveTo(width * .69, height * .12, width * .5, height * .12);
+                ctx.quadraticCurveTo(width * .31, height * .12, width * .29, height * .58);
+                ctx.closePath();
+                ctx.fillStyle = archShade;
+                ctx.fill();
+                ctx.restore();
+                ctx.fillStyle = archFade;
+                ctx.fillRect(0, 0, width, height * .68);
             } else {
-                const beam = ctx.createLinearGradient(width * .68, 0, width * .25, height);
-                beam.addColorStop(0, state.theme === 'emerald' ? 'rgba(83,181,143,.15)' : 'rgba(218,185,112,.18)');
-                beam.addColorStop(.55, state.theme === 'emerald' ? 'rgba(54,145,110,.04)' : 'rgba(218,185,112,.04)');
-                beam.addColorStop(1, 'rgba(0,0,0,0)');
-                ctx.fillStyle = beam;
-                ctx.beginPath(); ctx.moveTo(width * .54, 0); ctx.lineTo(width * .76, 0);
-                ctx.lineTo(width * .42, height); ctx.lineTo(width * .08, height); ctx.closePath(); ctx.fill();
-                if (state.theme === 'lapis') {
-                    const glow = ctx.createRadialGradient(width / 2, height * .15, 2, width / 2, height * .15, width * .45);
-                    glow.addColorStop(0, 'rgba(217,185,104,.16)'); glow.addColorStop(1, 'rgba(217,185,104,0)');
-                    ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height * .65);
-                }
+                const warmGlow = ctx.createRadialGradient(width * .08, height * .04, 0, width * .08, height * .04, width * .92);
+                warmGlow.addColorStop(0, state.theme === 'emerald' ? 'rgba(83,181,143,.16)' : 'rgba(214,180,108,0.16)');
+                warmGlow.addColorStop(.3, state.theme === 'emerald' ? 'rgba(54,145,110,.08)' : 'rgba(214,180,108,.075)');
+                warmGlow.addColorStop(.68, state.theme === 'emerald' ? 'rgba(54,145,110,.025)' : 'rgba(214,180,108,.022)');
+                warmGlow.addColorStop(1, 'rgba(214,180,108,0)');
+                ctx.fillStyle = warmGlow;
+                ctx.fillRect(0, 0, width, height);
+                const ambientWash = ctx.createRadialGradient(width * .18, height * .24, 0, width * .18, height * .24, width * .58);
+                ambientWash.addColorStop(0, state.theme === 'lapis' ? 'rgba(217,185,104,.075)' : 'rgba(214,180,108,.055)');
+                ambientWash.addColorStop(.55, 'rgba(214,180,108,.018)');
+                ambientWash.addColorStop(1, 'rgba(214,180,108,0)');
+                ctx.fillStyle = ambientWash;
+                ctx.fillRect(0, 0, width, height * .8);
             }
+            const vignette = ctx.createRadialGradient(width * .5, height * .45, Math.min(width, height) * .18,
+                width * .5, height * .45, Math.max(width, height) * .76);
+            vignette.addColorStop(0, 'rgba(0,0,0,0)');
+            vignette.addColorStop(.62, 'rgba(0,0,0,.025)');
+            vignette.addColorStop(1, state.theme === 'ivory' ? 'rgba(74,52,28,.12)' : 'rgba(0,0,0,.22)');
+            ctx.fillStyle = vignette;
+            ctx.fillRect(0, 0, width, height);
             ctx.restore();
         }
         if (state.grain) {
@@ -284,48 +344,72 @@
         if (!state.glass) return;
         ctx.save();
         const alpha = Math.max(.2, Math.min(.96, Number(state.glassOpacity) / 100));
-        ctx.fillStyle = `${theme.glass}${alpha})`;
-        ctx.shadowColor = '#0005'; ctx.shadowBlur = width * .025; ctx.shadowOffsetY = width * .012;
-        roundRect(x, y, width, height, width * .018);
+        const frosted = ctx.createLinearGradient(x, y, x, y + height);
+        frosted.addColorStop(0, `${theme.glass}${alpha * .78})`);
+        frosted.addColorStop(.48, `${theme.glass}${alpha * .58})`);
+        frosted.addColorStop(1, `${theme.glass}${alpha * .76})`);
+        ctx.fillStyle = frosted;
+        ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 48; ctx.shadowOffsetY = 22;
+        roundRect(x, y, width, height, 26);
         ctx.fill();
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-        ctx.strokeStyle = `${theme.edge}66`; ctx.lineWidth = Math.max(2, width * .0012); ctx.stroke();
-        const gleam = ctx.createLinearGradient(x, y, x + width, y + height);
-        gleam.addColorStop(0, '#ffffff16'); gleam.addColorStop(.4, '#ffffff00'); gleam.addColorStop(1, '#ffffff08');
-        ctx.fillStyle = gleam; roundRect(x, y, width, height, width * .018); ctx.fill();
+        const border = ctx.createLinearGradient(x, y, x + width, y + height);
+        border.addColorStop(0, '#fff3d6cc');
+        border.addColorStop(.16, `${theme.accent}bb`);
+        border.addColorStop(.52, `${theme.edge}77`);
+        border.addColorStop(1, `${theme.accent}66`);
+        ctx.strokeStyle = border; ctx.lineWidth = 2; roundRect(x, y, width, height, 26); ctx.stroke();
+        const gleam = ctx.createLinearGradient(x, y, x + width * .5, y + height);
+        gleam.addColorStop(0, '#ffffff20'); gleam.addColorStop(.35, '#ffffff00'); gleam.addColorStop(1, '#ffffff05');
+        ctx.fillStyle = gleam; roundRect(x, y, width, height, 26); ctx.fill();
         ctx.restore();
     }
 
-    function drawFrame(x, y, width, height, theme) {
+    function drawFrame(width, height, theme) {
         if (state.frame === 'none') return;
         ctx.save();
-        const inset = width * .025;
-        ctx.strokeStyle = theme.accent;
-        ctx.globalAlpha = state.frame === 'thin' ? .66 : .76;
-        ctx.lineWidth = Math.max(2, width * .0014);
-        ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+        const scale = Math.min(width / 1080, height / 1080);
+        const outerInset = 44 * scale;
+        const innerInset = 58 * scale;
+        const line = ctx.createLinearGradient(0, 0, width, height);
+        line.addColorStop(0, '#f4d993');
+        line.addColorStop(.42, theme.accent);
+        line.addColorStop(1, `${theme.edge}cc`);
+        ctx.strokeStyle = line;
+        ctx.globalAlpha = state.frame === 'thin' ? .62 : .82;
+        ctx.lineWidth = state.frame === 'thin' ? 1.4 * scale : 1.8 * scale;
+        ctx.strokeRect(outerInset, outerInset, width - outerInset * 2, height - outerInset * 2);
         if (state.frame === 'geometric') {
-            ctx.globalAlpha = .95;
-            ctx.lineWidth = Math.max(2, width * .002);
-            const length = width * .055, offset = inset * 1.5;
-            [[x + offset, y + offset, 1, 1], [x + width - offset, y + offset, -1, 1],
-                [x + offset, y + height - offset, 1, -1], [x + width - offset, y + height - offset, -1, -1]]
+            ctx.globalAlpha = .56;
+            ctx.lineWidth = .9 * scale;
+            ctx.strokeRect(innerInset, innerInset, width - innerInset * 2, height - innerInset * 2);
+            const ornamentSize = 8 * scale;
+            [[outerInset, outerInset, 1, 1], [width - outerInset, outerInset, -1, 1],
+                [outerInset, height - outerInset, 1, -1], [width - outerInset, height - outerInset, -1, -1]]
                 .forEach(([cx, cy, dx, dy]) => {
-                    ctx.beginPath(); ctx.moveTo(cx + dx * length, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + dy * length); ctx.stroke();
-                    ctx.beginPath(); ctx.moveTo(cx + dx * length * .5, cy); ctx.lineTo(cx, cy + dy * length * .5); ctx.stroke();
+                    ctx.beginPath();
+                    for (let point = 0; point < 8; point++) {
+                        const angle = -Math.PI / 2 + point * Math.PI / 4;
+                        const radius = point % 2 === 0 ? ornamentSize : ornamentSize * .34;
+                        const px = cx + dx * Math.cos(angle) * radius;
+                        const py = cy + dy * Math.sin(angle) * radius;
+                        if (point === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                    }
+                    ctx.closePath(); ctx.stroke();
                 });
         }
         ctx.restore();
     }
 
-    function drawSource(width, y, theme) {
+    function drawSource(width, height, y, theme) {
         if (!state.source || !state.sourceText.trim()) return;
         const text = state.sourceText.trim();
+        const shortSide = Math.min(width, height);
         ctx.save();
         ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = `${width * .021}px "Noto Naskh Arabic", serif`;
-        const pillWidth = Math.min(width * .8, ctx.measureText(text).width + width * .08);
-        const pillHeight = width * .055, x = (width - pillWidth) / 2;
+        ctx.font = `${shortSide * .025}px "Noto Naskh Arabic", serif`;
+        const pillWidth = Math.min(width * .86, ctx.measureText(text).width + width * .08);
+        const pillHeight = shortSide * .068, x = (width - pillWidth) / 2;
         ctx.fillStyle = `${theme.glass}${state.glass ? .72 : .32})`;
         roundRect(x, y - pillHeight / 2, pillWidth, pillHeight, pillHeight / 2); ctx.fill();
         ctx.strokeStyle = `${theme.accent}66`; ctx.lineWidth = Math.max(2, width * .001);
@@ -338,9 +422,11 @@
     function drawStamp(width, height, theme) {
         if (!state.stamp) return;
         ctx.save();
+        const shortSide = Math.min(width, height);
         ctx.globalAlpha = Number(state.stampOpacity) / 100;
         ctx.fillStyle = theme.muted;
-        ctx.font = `${width * .016}px Arial, sans-serif`;
+        ctx.font = `${shortSide * .02}px Arial, sans-serif`;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = `${shortSide * .0018}px`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.direction = 'ltr';
         ctx.fillText('pathElya | Jali4s', width / 2, height * .965);
@@ -450,7 +536,7 @@
         remember();
         const count = [...state.text].length;
         const ratioFactor = { portrait: 1, story: .9, square: .85, wide: .82 }[state.ratio];
-        state.fontSize = Math.max(24, Math.min(58, Math.round((58 - Math.max(0, count - 120) * .075) * ratioFactor)));
+        state.fontSize = Math.max(24, Math.min(68, Math.round((64 - Math.max(0, count - 180) * .055) * ratioFactor)));
         state.lineHeight = count > 500 ? 1.62 : count > 260 ? 1.7 : 1.8;
         state.padding = count > 500 ? 38 : count > 250 ? 46 : 56;
         syncControls(); queueRender();

@@ -25,12 +25,13 @@ button { color: inherit; }
 .icon-button:disabled { opacity: .32; cursor: default; }
 .app-title { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; font-weight: 700; }
 .title-mark { color: var(--gold); font-size: 19px; }
-.export-button { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 13px; border: 0; border-radius: 10px; background: linear-gradient(135deg,#e5cc87,#a78343); color: #15120b; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 3px 14px #b3904a20; }
-.canvas-stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; justify-content: center; align-items: center; padding: 28px 12px 12px; overflow: hidden; isolation: isolate; background-color: #090b0e; }
+.export-button { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 13px; border: 0; border-radius: 10px; background: linear-gradient(135deg,#e5cc87,#a78343); color: #15120b; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 3px 14px #b3904a20; }
+.stage-toolbar { flex: 0 0 38px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; border-bottom: 1px solid #ffffff0a; background: #0b0e12; }
+.canvas-stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; justify-content: center; align-items: center; padding: 16px; overflow: hidden; isolation: isolate; background-color: #090b0e; }
 .stage-grid { position: absolute; z-index: -1; inset: 0; background-image: radial-gradient(#ffffff16 .7px, transparent .7px); background-size: 17px 17px; mask-image: radial-gradient(ellipse at center,#000 15%,transparent 85%); }
 #artwork { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; box-shadow: 0 18px 65px #0009, 0 0 1px #ffffff80; }
-.dimension-pill { position: absolute; top: 9px; left: 12px; padding: 5px 10px; border: 1px solid #ffffff12; border-radius: 99px; background: #11151bdd; color: #aeb2b6; font-size: 10px; direction: ltr; }
-.auto-balance { position: absolute; top: 8px; right: 12px; display: flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid #c1a45e50; border-radius: 99px; background: #19170fdb; color: #e4c979; font-size: 10px; cursor: pointer; }
+.dimension-pill { padding: 5px 10px; border: 1px solid #ffffff12; border-radius: 99px; background: #11151b; color: #aeb2b6; font-size: 10px; direction: ltr; white-space: nowrap; }
+.auto-balance { display: flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid #c1a45e50; border-radius: 99px; background: #19170f; color: #e4c979; font-size: 10px; white-space: nowrap; cursor: pointer; }
 .inspector { z-index: 2; flex: 0 0 clamp(220px, 34dvh, 310px); min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #ffffff12; background: #101318; box-shadow: 0 -12px 45px #0003; }
 .tab-dock { flex: 0 0 58px; display: grid; grid-template-columns: repeat(5,1fr); align-items: stretch; padding: 0 8px env(safe-area-inset-bottom); border-bottom: 1px solid var(--line); background: #0d1014; }
 .tab-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #777f88; font-size: 9px; cursor: pointer; }
@@ -46,9 +47,15 @@ button { color: inherit; }
 .theme-list { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin: 0 0 12px; }
 .theme-card { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: #171b21; color: #c7c9ca; text-align: right; font-size: 9px; cursor: pointer; }
 .theme-card.selected { border-color: #c3a15e; box-shadow: 0 0 0 1px #c3a15e20; }
-.theme-thumb { height: 56px; display: grid; place-items: center; border-radius: 6px; font: 26px Amiri,serif; }
-.theme-thumb i { font-style: normal; }
-.thumb-obsidian { color: #d6b46c; background: linear-gradient(145deg,#0a0c0f 48%,#382d1c 49%,#111419 70%); }
+.theme-thumb { position: relative; height: 56px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
+.theme-thumb::before, .theme-thumb::after { content: ""; position: absolute; pointer-events: none; }
+.theme-thumb::before { inset: 5px; border: 1px solid #d6b46c99; }
+.theme-thumb::after { inset: 8px; border: 1px solid #d6b46c55; }
+.mini-card-lines { position: relative; z-index: 1; width: 44%; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.mini-card-lines i { display: block; width: 100%; height: 1px; border-radius: 2px; background: currentColor; opacity: .85; }
+.mini-card-lines i:first-child { width: 48%; margin-bottom: 2px; }
+.mini-card-lines i:last-child { width: 62%; opacity: .55; }
+.thumb-obsidian { color: #e5cb88; background: radial-gradient(ellipse at 50% 20%,#49391f,#0a0c0f 72%); }
 .thumb-ivory { color: #8f6f3e; background: radial-gradient(ellipse at 50% 0,#fff9 0 18%,transparent 55%),#f4efe6; }
 .thumb-emerald { color: #d6b46c; background: radial-gradient(ellipse at 70% 20%,#217768,#0a241e 66%); }
 .thumb-lapis { color: #e2c274; background: radial-gradient(ellipse at 50% 35%,#37496a,#0c1930 66%); }
@@ -98,9 +105,8 @@ input[type="range"] { display: block; width: 100%; height: 18px; accent-color: v
 @media (min-width: 900px) {
     .app-toolbar { flex-basis: 64px; padding-inline: 28px; }
     .app-title { font-size: 16px; }
-    .canvas-stage { padding: 32px 20px 18px; }
-    .dimension-pill { top: 13px; left: 22px; }
-    .auto-balance { top: 11px; right: 22px; }
+    .stage-toolbar { padding-inline: 28px; }
+    .canvas-stage { padding: 20px; }
     .inspector { flex-basis: clamp(250px, 32dvh, 330px); }
     .tab-dock { flex-basis: 62px; }
     .tab-button { font-size: 10px; }
@@ -121,4 +127,6 @@ input[type="range"] { display: block; width: 100%; height: 18px; accent-color: v
     .app-title { font-size: 12px; }
     .theme-list { gap: 5px; }
     .theme-card { font-size: 8px; }
+    .stage-toolbar { padding-inline: 10px; }
+    .canvas-stage { padding: 9px; }
 }

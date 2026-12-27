@@ -1551,11 +1551,20 @@ function cleanPageWatermarkHtml(rawHtml) {
 
 function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
     if (!contentDiv) return;
-    const blocks = Array.from(contentDiv.querySelectorAll('p, blockquote, li, .hadith, .hadith-text, .paragraph'));
+    const paragraphs = Array.from(contentDiv.querySelectorAll('p, blockquote, li'));
+    const hadithBlocks = Array.from(contentDiv.querySelectorAll('.hadith'));
+    const fallbackBlocks = hadithBlocks.length
+        ? hadithBlocks.filter(block => {
+            const parentHadith = block.parentElement.closest('.hadith');
+            return !parentHadith || parentHadith === contentDiv;
+        })
+        : Array.from(contentDiv.querySelectorAll('.hadith-text, .paragraph'));
+    const candidates = paragraphs.length ? paragraphs : fallbackBlocks;
+    const blocks = candidates.filter(block =>
+        !candidates.some(other => other !== block && block.contains(other)));
     blocks.forEach(block => {
         if (block.dataset.cardStudioReady === '1' ||
-            block.closest('.fnote, .footnote, .hawamish, .margin, .note') ||
-            blocks.some(other => other !== block && block.contains(other) && other.textContent.trim().length > 30)) return;
+            block.closest('.fnote, .footnote, .hawamish, .margin, .note')) return;
         const text = block.textContent.trim();
         if (text.length < 30) return;
         block.dataset.cardStudioReady = '1';
@@ -1568,6 +1577,7 @@ function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
             event.stopPropagation();
             const cleanBlock = block.cloneNode(true);
             cleanBlock.querySelectorAll('.hadith-card-trigger').forEach(trigger => trigger.remove());
+            cleanBlock.querySelectorAll('.footnote-ref, .fnote-ref, [role="doc-noteref"], a[href*="#fn"], a[href*="#footnote"]').forEach(marker => marker.remove());
             const text = cleanBlock.textContent
                 .replace(/[（(]\s*[0-9٠-٩۰-۹]+\s*[）)]/g, '')
                 .replace(/\s+/g, ' ')

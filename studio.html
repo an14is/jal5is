@@ -26,10 +26,12 @@
             </div>
         </header>
 
-        <section class="canvas-stage" aria-label="معاينة بطاقة الحديث">
-            <div class="stage-grid"></div>
+        <div class="stage-toolbar" aria-label="أدوات المعاينة">
             <div class="dimension-pill" id="dimensionPill">4:5 • 1080×1350 px</div>
             <button class="auto-balance" id="autoBalance"><i class="fa-solid fa-wand-magic-sparkles"></i> موازنة ذكية</button>
+        </div>
+        <section class="canvas-stage" aria-label="معاينة بطاقة الحديث">
+            <div class="stage-grid"></div>
             <canvas id="artwork" aria-label="معاينة تصميم الحديث"></canvas>
         </section>
 
@@ -43,12 +45,12 @@
             </nav>
             <div class="inspector-scroll">
                 <section class="tool-panel active" data-panel="themes">
-                    <div class="panel-heading"><div><span class="eyebrow">COLOR GRADING</span><h2>اختر طابع البطاقة</h2></div><span class="panel-count">٠١ / ٠٥</span></div>
+                    <div class="panel-heading"><h2>اختر طابع البطاقة</h2></div>
                     <div class="theme-list">
-                        <button class="theme-card selected" data-theme="obsidian"><span class="theme-thumb thumb-obsidian"><i>✦</i></span><span>أوبسيديان ومعمارية النور</span><i class="fa-solid fa-check check-mark"></i></button>
-                        <button class="theme-card" data-theme="ivory"><span class="theme-thumb thumb-ivory"><i>⌒</i></span><span>العاج الملكي وظل القوس</span><i class="fa-solid fa-check check-mark"></i></button>
-                        <button class="theme-card" data-theme="emerald"><span class="theme-thumb thumb-emerald"><i>✧</i></span><span>الزمرد المقدّس</span><i class="fa-solid fa-check check-mark"></i></button>
-                        <button class="theme-card" data-theme="lapis"><span class="theme-thumb thumb-lapis"><i>✦</i></span><span>اللازورد الملكي</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card selected" data-theme="obsidian"><span class="theme-thumb thumb-obsidian" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>أوبسيديان ومعمارية النور</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="ivory"><span class="theme-thumb thumb-ivory" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>العاج الملكي وظل القوس</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="emerald"><span class="theme-thumb thumb-emerald" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>الزمرد المقدّس</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="lapis"><span class="theme-thumb thumb-lapis" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>اللازورد الملكي</span><i class="fa-solid fa-check check-mark"></i></button>
                     </div>
                     <div class="toggle-row"><div><strong>الضوء المعماري</strong><small>أشعة وظلال مستوحاة من الأقواس</small></div><label class="switch"><input id="lightToggle" type="checkbox" checked><span></span></label></div>
                     <div class="toggle-row"><div><strong>ملمس الحجر والورق</strong><small>حبيبات هادئة بطابع متحفي</small></div><label class="switch"><input id="grainToggle" type="checkbox" checked><span></span></label></div>
@@ -58,7 +60,7 @@
                     <div class="panel-heading"><div><span class="eyebrow">TYPE & COPY</span><h2>الخط والنص</h2></div></div>
                     <label class="field-label" for="fontFamily">عائلة الخط</label>
                     <select id="fontFamily"><option value="Amiri">Amiri — أميري</option><option value="Scheherazade New">Scheherazade New — شهرزاد</option><option value="Noto Naskh Arabic">Noto Naskh Arabic — نسخ</option><option value="Aref Ruqaa">Aref Ruqaa — رقعة</option></select>
-                    <div class="range-row"><label for="fontSize">حجم الخط <output id="fontSizeValue">40</output></label><input id="fontSize" type="range" min="24" max="68" value="40"></div>
+                    <div class="range-row"><label for="fontSize">حجم الخط <output id="fontSizeValue">64</output></label><input id="fontSize" type="range" min="24" max="68" value="64"></div>
                     <div class="range-row"><label for="lineHeight">ارتفاع السطر <output id="lineHeightValue">1.8</output></label><input id="lineHeight" type="range" min="14" max="24" value="18"></div>
                     <div class="segmented" aria-label="محاذاة النص"><button class="selected" data-align="center">توسيط</button><button data-align="right">يمين</button></div>
                     <details class="text-editor"><summary>تحرير نص الحديث <i class="fa-solid fa-chevron-down"></i></summary><textarea id="hadithEditor" rows="5" aria-label="نص الحديث"></textarea></details>
@@ -87,7 +89,7 @@
                     <div class="toggle-row"><div><strong>شريط المصدر</strong><small>الكتاب • الباب • الصفحة</small></div><label class="switch"><input id="sourceToggle" type="checkbox" checked><span></span></label></div>
                     <input class="source-editor" id="sourceText" type="text" aria-label="المصدر" placeholder="الكتاب • الباب • ص">
                     <div class="toggle-row"><div><strong>الختم السفلي</strong><small>pathElya | Jali4s</small></div><label class="switch"><input id="stampToggle" type="checkbox" checked><span></span></label></div>
-                    <div class="range-row"><label for="stampOpacity">وضوح الختم <output id="stampOpacityValue">58%</output></label><input id="stampOpacity" type="range" min="15" max="100" value="58"></div>
+                    <div class="range-row"><label for="stampOpacity">وضوح الختم <output id="stampOpacityValue">82%</output></label><input id="stampOpacity" type="range" min="15" max="100" value="82"></div>
                     <button class="favorite-button" id="saveFavorite"><i class="fa-regular fa-star"></i> حفظ النمط المفضل</button>
                 </section>
             </div>

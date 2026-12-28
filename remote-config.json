@@ -9,14 +9,14 @@
     "message": "نعمل الآن على تطوير المكتبة وإضافة مزايا جديدة، نعود إليكم قريباً بإذن الله."
   },
   "announcement": {
-    "enabled": true,
+    "enabled": false,
     "id": "ann-1798493611353",
     "style": "emerald",
     "title": "مرحباً بكم في الإصدار الجديد",
     "text": "تمّت إضافة استوديو بطاقات الحديث الفاخر وتحسين سرعة التصفح في خزانة علوم العترة — شاركونا رأيكم.",
     "buttonText": "جرّب الاستوديو",
     "buttonUrl": "[https://jalisalkulayni-maker.github.io/jal5is/studio.html](https://jalisalkulayni-maker.github.io/jal5is/studio.html)",
-    "dismissible": false
+    "dismissible": true
   },
   "pinnedHadith": {
     "enabled": false,

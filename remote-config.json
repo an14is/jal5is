@@ -4,7 +4,7 @@
   "minAppVersion": "1.0.0",
   "updateUrl": "",
   "maintenance": {
-    "enabled": true,
+    "enabled": false,
     "title": "تحديثات جارية في خزانة علوم العترة",
     "message": "نعمل الآن على تطوير المكتبة وإضافة مزايا جديدة، نعود إليكم قريباً بإذن الله."
   },

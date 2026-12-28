@@ -51,6 +51,10 @@ button { color: inherit; }
 #artwork { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; box-shadow: 0 18px 65px #0009, 0 0 1px #ffffff80; }
 .dimension-pill { padding: 5px 10px; border: 1px solid #ffffff12; border-radius: 99px; background: #11151b; color: #aeb2b6; font-size: 10px; direction: ltr; white-space: nowrap; }
 .auto-balance { display: flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid #c1a45e50; border-radius: 99px; background: #19170f; color: #e4c979; font-size: 10px; white-space: nowrap; cursor: pointer; }
+.quick-bar { z-index: 1; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 5px 10px; border-top: 1px solid #ffffff0b; border-bottom: 1px solid #ffffff0b; background: #0d1014; }
+.quick-bar button { min-height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 10px; border: 1px solid #c1a45e44; border-radius: 8px; background: #19170f; color: #e1c477; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.quick-bar button:hover { border-color: #d6b46c; background: #282217; }
+.quick-bar #quickFontDecrease, .quick-bar #quickFontIncrease { min-width: 36px; font-family: Amiri,serif; font-size: 15px; }
 .inspector { z-index: 2; flex: 0 0 clamp(220px, 34dvh, 310px); min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #ffffff12; background: #101318; box-shadow: 0 -12px 45px #0003; }
 .tab-dock { flex: 0 0 58px; display: grid; grid-template-columns: repeat(5,1fr); align-items: stretch; padding: 0 8px env(safe-area-inset-bottom); border-bottom: 1px solid var(--line); background: #0d1014; }
 .tab-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #777f88; font-size: 9px; cursor: pointer; }
@@ -83,8 +87,15 @@ button { color: inherit; }
 .thumb-najaf .mini-card-lines::before, .thumb-pearl .mini-card-lines::before { content: "✺"; position: absolute; z-index: -1; color: currentColor; opacity: .14; font-size: 34px; }
 .thumb-pearl { color: #67513d; background: radial-gradient(ellipse at 50% 0,#fff,#e8e6df 82%); }
 .thumb-damascus { color: #e9c48b; background: radial-gradient(ellipse at 42% 20%,#73502e,#1a120c 72%); }
+.thumb-turquoise { color: #f0d58e; background: radial-gradient(ellipse at 50% 18%,#286d68,#07262b 76%); }
+.thumb-mushaf { color: #f0d58e; background: radial-gradient(ellipse at 50% 18%,#344563,#0b1526 76%); }
+.thumb-sand { color: #80551e; background: radial-gradient(ellipse at 50% 5%,#fff9ec,#eae1d3 82%); }
+.thumb-minimal { color: #d8d4c8; background: radial-gradient(ellipse at 50% 15%,#252326,#050506 78%); }
 .check-mark { display: none; position: absolute; top: 7px; left: 7px; color: var(--gold); font-size: 10px; }
 .theme-card.selected .check-mark { display: block; }
+.magic-styles { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; margin: 0 0 10px; }
+.magic-styles button { min-width: 0; min-height: 34px; padding: 5px 4px; border: 1px solid #c1a45e55; border-radius: 8px; background: linear-gradient(135deg,#282319,#19170f); color: #e8d08e; font-size: 9px; cursor: pointer; }
+.magic-styles button:hover { border-color: #d6b46c; background: #342b1a; }
 .toggle-row { min-height: 43px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #ffffff0b; }
 .toggle-row strong { display: block; font-size: 11px; font-weight: 600; }
 .toggle-row small { display: block; margin-top: 1px; color: var(--muted); font-size: 9px; }
@@ -109,7 +120,7 @@ input[type="range"] { display: block; width: 100%; height: 18px; accent-color: v
 .text-editor summary::-webkit-details-marker { display: none; }
 .text-editor summary i { float: left; color: #93979c; }
 .text-editor textarea { width: 100%; resize: vertical; min-height: 90px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; outline: 0; background: #191d23; color: #f2ede0; font: 16px/1.8 Amiri,serif; }
-.editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 3px 0 7px; color: #8f959d; font-size: 9px; }
+.editor-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 3px 0 7px; color: #8f959d; font-size: 9px; }
 .editor-actions button, .custom-presets button, .platform-presets button { padding: 6px 9px; border: 1px solid #c1a45e44; border-radius: 7px; background: #19170f; color: #e1c477; font-size: 9px; cursor: pointer; white-space: nowrap; }
 .editor-actions button.active { background: #5d4c2b; color: #fff0be; }
 .layout-choice { margin: 0 0 10px; }
@@ -172,4 +183,29 @@ input[type="range"] { display: block; width: 100%; height: 18px; accent-color: v
     .preview-button { padding-inline: 7px; font-size: 9px; }
     .stage-toolbar .auto-balance { padding-inline: 8px; }
     .canvas-stage { padding: 9px; }
+}
+
+@media (min-width: 600px) {
+    .magic-styles { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+
+@media (max-width: 500px) {
+    .stage-toolbar { flex: 0 0 auto; min-height: 38px; padding: 4px 7px; gap: 4px; flex-wrap: wrap; }
+    .stage-tools-start, .stage-tools-end, .slide-switcher { gap: 3px; flex-wrap: wrap; }
+    .stage-tools-start, .stage-tools-end { min-width: 0; }
+    .stage-tools-end { margin-inline-start: auto; }
+    .dimension-pill { padding: 4px 7px; font-size: 9px; }
+    .slide-switcher select { width: 48px; padding-inline: 2px; font-size: 9px; }
+    .slide-switcher button { width: 23px; height: 25px; }
+    .stage-toolbar .auto-balance, .stage-toolbar .preview-button { width: 28px; height: 27px; justify-content: center; padding: 0; font-size: 0; }
+    .stage-toolbar .auto-balance i, .stage-toolbar .preview-button i { margin: 0; font-size: 11px; }
+    .quick-bar { gap: 5px; padding-inline: 6px; }
+    .quick-bar button { gap: 3px; padding-inline: 7px; font-size: 9px; }
+    .magic-styles { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+
+@media (max-width: 360px) {
+    .quick-bar { gap: 3px; }
+    .quick-bar button { padding-inline: 5px; font-size: 8px; }
+    .quick-bar #quickFontDecrease, .quick-bar #quickFontIncrease { min-width: 31px; }
 }

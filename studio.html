@@ -34,6 +34,12 @@
             <div class="stage-grid"></div>
             <canvas id="artwork" aria-label="معاينة تصميم الحديث"></canvas>
         </section>
+        <div class="quick-bar" aria-label="اختصارات التصميم">
+            <button id="quickFontDecrease" type="button" aria-label="تصغير الخط" title="تصغير الخط">أ−</button>
+            <button id="quickFontIncrease" type="button" aria-label="تكبير الخط" title="تكبير الخط">أ+</button>
+            <button id="quickRandomTheme" type="button"><span>قالب عشوائي</span><span aria-hidden="true">↻</span></button>
+            <button id="quickDownload" type="button"><i class="fa-solid fa-download" aria-hidden="true"></i><span>تنزيل سريع</span></button>
+        </div>
 
         <section class="inspector" aria-label="أدوات التصميم">
             <nav class="tab-dock" aria-label="لوحات الاستوديو">
@@ -46,6 +52,12 @@
             <div class="inspector-scroll">
                 <section class="tool-panel active" data-panel="themes">
                     <div class="panel-heading"><h2>اختر طابع البطاقة</h2></div>
+                    <div class="magic-styles" aria-label="أنماط فورية">
+                        <button type="button" data-magic-style="dark">فخم داكن</button>
+                        <button type="button" data-magic-style="heritage">تراثي مشرق</button>
+                        <button type="button" data-magic-style="story">ستوري ريلز</button>
+                        <button type="button" data-magic-style="turquoise">فيروزي ملكي</button>
+                    </div>
                     <div class="theme-list">
                         <button class="theme-card selected" data-theme="obsidian"><span class="theme-thumb thumb-obsidian" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>أوبسيديان ومعمارية النور</span><i class="fa-solid fa-check check-mark"></i></button>
                         <button class="theme-card" data-theme="ivory"><span class="theme-thumb thumb-ivory" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>العاج الملكي وظل القوس</span><i class="fa-solid fa-check check-mark"></i></button>
@@ -55,6 +67,10 @@
                         <button class="theme-card" data-theme="najaf"><span class="theme-thumb thumb-najaf" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>الليل النجفي</span><i class="fa-solid fa-check check-mark"></i></button>
                         <button class="theme-card" data-theme="pearl"><span class="theme-thumb thumb-pearl" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>الرخام اللؤلؤي</span><i class="fa-solid fa-check check-mark"></i></button>
                         <button class="theme-card" data-theme="damascus"><span class="theme-thumb thumb-damascus" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>البرونز الدمشقي</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="turquoise"><span class="theme-thumb thumb-turquoise" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>الفيروز الكاشاني</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="mushaf"><span class="theme-thumb thumb-mushaf" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>المصحف المذهّب</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="sand"><span class="theme-thumb thumb-sand" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>الصحراء القمرية</span><i class="fa-solid fa-check check-mark"></i></button>
+                        <button class="theme-card" data-theme="minimal"><span class="theme-thumb thumb-minimal" aria-hidden="true"><span class="mini-card-lines"><i></i><i></i><i></i></span></span><span>المسك الأسود</span><i class="fa-solid fa-check check-mark"></i></button>
                     </div>
                     <div class="toggle-row"><div><strong>الضوء المعماري</strong><small>أشعة وظلال مستوحاة من الأقواس</small></div><label class="switch"><input id="lightToggle" type="checkbox" checked><span></span></label></div>
                     <div class="toggle-row"><div><strong>ملمس الحجر والورق</strong><small>حبيبات هادئة بطابع متحفي</small></div><label class="switch"><input id="grainToggle" type="checkbox" checked><span></span></label></div>
@@ -71,7 +87,7 @@
                     <div class="toggle-row"><div><strong>توسيع (ع) إلى عليه السلام</strong><small>توسيع الاختصارات عند العرض فقط</small></div><label class="switch"><input id="honorificToggle" type="checkbox" checked><span></span></label></div>
                     <div class="toggle-row"><div><strong>فصل السند عن المتن</strong><small>تمييز عبارة الراوي قبل نص الحديث</small></div><label class="switch"><input id="isnadToggle" type="checkbox" checked><span></span></label></div>
                     <div class="toggle-row"><div><strong>تقسيم تلقائي لشرائح</strong><small>للنصوص الطويلة فقط</small></div><label class="switch"><input id="carouselToggle" type="checkbox" checked><span></span></label></div>
-                    <details class="text-editor" open><summary>تحرير نص الحديث <i class="fa-solid fa-chevron-down"></i></summary><div class="editor-actions"><button id="diacriticsToggle" type="button">إزالة التشكيل</button><span>استخدم **عبارة** لإبرازها بالذهبي</span></div><textarea id="hadithEditor" rows="5" aria-label="نص الحديث"></textarea></details>
+                    <details class="text-editor" open><summary>تحرير نص الحديث <i class="fa-solid fa-chevron-down"></i></summary><div class="editor-actions"><button id="diacriticsToggle" type="button">إزالة التشكيل</button><button id="highlightSelection" type="button">تذهيب المحدّد ✨</button><span>استخدم **عبارة** لإبرازها بالذهبي</span></div><textarea id="hadithEditor" rows="5" aria-label="نص الحديث"></textarea></details>
                 </section>
 
                 <section class="tool-panel" data-panel="frame">

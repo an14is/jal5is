@@ -4,6 +4,7 @@
     const STORAGE_KEY = 'jal5is_studio_payload';
     const FAVORITE_KEY = 'jal5is_studio_favorite';
     const PRESETS_KEY = 'jal5is_studio_presets';
+    const STYLE_KEY = 'jal5is_studio_style';
     const canvas = document.getElementById('artwork');
     const ctx = canvas.getContext('2d');
     const payload = readPayload();
@@ -30,7 +31,11 @@
         burgundy: { bg: '#240B12', accent: '#D7B978', text: '#F4EBDD', muted: '#c9b99b', glass: 'rgba(36,11,18,', edge: '#9b6755' },
         najaf: { bg: '#091124', accent: '#DCC58A', text: '#F1EEE5', muted: '#c8c5bb', glass: 'rgba(9,17,36,', edge: '#71809b' },
         pearl: { bg: '#F5F4F0', accent: '#8D6945', text: '#30291f', muted: '#6f6252', glass: 'rgba(255,255,252,', edge: '#9b7957' },
-        damascus: { bg: '#1A120C', accent: '#D6A66A', text: '#F3E7D2', muted: '#c5ad8c', glass: 'rgba(26,18,12,', edge: '#9a623d' }
+        damascus: { bg: '#1A120C', accent: '#D6A66A', text: '#F3E7D2', muted: '#c5ad8c', glass: 'rgba(26,18,12,', edge: '#9a623d' },
+        turquoise: { bg: '#07262B', accent: '#E5C878', text: '#F5F0E3', muted: '#c2d0c9', glass: 'rgba(7,38,43,', edge: '#5b9b91' },
+        mushaf: { bg: '#0B1526', accent: '#D9B968', text: '#F2E8D3', muted: '#c6b994', glass: 'rgba(11,21,38,', edge: '#9a7841' },
+        sand: { bg: '#EAE1D3', accent: '#8A5A14', text: '#332719', muted: '#6f5940', glass: 'rgba(255,250,241,', edge: '#8A5A14' },
+        minimal: { bg: '#050506', accent: '#C8B98F', text: '#F7F7F5', muted: '#c4c0b4', glass: 'rgba(10,10,12,', edge: '#8c887b', hairline: true }
     };
     const dimensions = {
         portrait: { width: 1080, height: 1350, label: '4:5 • 1080×1350 px' },
@@ -38,6 +43,36 @@
         square: { width: 1080, height: 1080, label: '1:1 • 1080×1080 px' },
         wide: { width: 1920, height: 1080, label: '16:9 • 1920×1080 px' }
     };
+    state = { ...state, ...readRememberedStyle() };
+
+    function readRememberedStyle() {
+        try {
+            const value = JSON.parse(localStorage.getItem(STYLE_KEY) || 'null');
+            if (!value || typeof value !== 'object') return {};
+            const style = {};
+            if (Object.hasOwn(themes, value.theme)) style.theme = value.theme;
+            if (['glass', 'editorial', 'arch'].includes(value.layout)) style.layout = value.layout;
+            if (['Amiri', 'Scheherazade New', 'Noto Naskh Arabic', 'Aref Ruqaa'].includes(value.font)) style.font = value.font;
+            if (Number.isFinite(Number(value.fontSize))) style.fontSize = Math.max(24, Math.min(68, Number(value.fontSize)));
+            if (Object.hasOwn(dimensions, value.ratio)) style.ratio = value.ratio;
+            return style;
+        } catch (error) {
+            console.warn('تعذر قراءة النمط الأخير للاستوديو.', error);
+            return {};
+        }
+    }
+
+    function persistRememberedStyle() {
+        const style = {
+            theme: state.theme, layout: state.layout, font: state.font,
+            fontSize: state.fontSize, ratio: state.ratio
+        };
+        try {
+            localStorage.setItem(STYLE_KEY, JSON.stringify(style));
+        } catch (error) {
+            console.warn('تعذر حفظ النمط الأخير للاستوديو.', error);
+        }
+    }
 
     function readPayload() {
         try {
@@ -71,6 +106,7 @@
         if (state[key] === value) return;
         if (record) remember();
         state[key] = value;
+        persistRememberedStyle();
         updateSlideControls();
         queueRender();
     }
@@ -112,18 +148,26 @@
         document.getElementById('lineHeightValue').textContent = Number(state.lineHeight).toFixed(2).replace(/0$/u, '');
         document.getElementById('glassOpacityValue').textContent = `${state.glassOpacity}%`;
         document.getElementById('paddingValue').textContent = state.padding;
-        document.getElementById('dimensionPill').textContent = dimensions[state.ratio].label;
+        updateDimensionPill(dimensions[state.ratio]);
         document.querySelector('#downloadPng strong').textContent = `تنزيل PNG بدقة ${state.quality === 2 ? '2K' : 'HD'}`;
         updateSlideControls();
+        persistRememberedStyle();
+    }
+
+    function updateDimensionPill(dimension, scale = 1) {
+        const ratio = { portrait: '4:5', story: '9:16', square: '1:1', wide: '16:9' }[state.ratio];
+        document.getElementById('dimensionPill').textContent = window.matchMedia('(max-width: 500px)').matches
+            ? ratio
+            : `${dimension.width * scale}×${dimension.height * scale} px • ${ratio}`;
     }
 
     function slideTexts() {
         const text = state.carousel ? String(state.text || '').trim() : '';
-        if (!text || text.length < 420) return [String(state.text || '')];
+        if (!text || text.length < 360) return [String(state.text || '')];
         const sentences = text.split(/(?<=[.!؟؛])\s+|\n{2,}/u).filter(Boolean);
         const units = [];
         sentences.forEach(sentence => {
-            if (sentence.length <= 440) {
+            if (sentence.length <= 360) {
                 units.push(sentence.trim());
                 return;
             }
@@ -136,7 +180,7 @@
             });
             if (part) units.push(part);
         });
-        const count = Math.max(2, Math.ceil(text.length / 420));
+        const count = Math.max(2, Math.ceil(text.length / 360));
         const target = text.length / count;
         const slides = [];
         let current = '';
@@ -214,11 +258,12 @@
 
         const marginX = width * (state.ratio === 'wide' ? .12 : .09);
         const headerY = height * .09;
-        const sourceY = height * .875;
+        const sourceY = height * .83;
         const usableTop = height * .205;
-        const usableBottom = height * .805;
+        const usableBottom = height * .76;
         const maxPanelWidth = width - marginX * 2;
-        const sidePadding = Math.min(state.padding, maxPanelWidth * .12);
+        const sidePadding = Math.min(state.padding, maxPanelWidth * .12)
+            + (state.layout === 'arch' ? maxPanelWidth * .035 : 0);
         const textMaxWidth = Math.max(180, maxPanelWidth - sidePadding * 2);
         const slides = slideTexts();
         const selectedText = slides[state.slide] || state.text;
@@ -246,7 +291,8 @@
             lineSpacing = Math.max(fontSize * 1.8, fontSize * Number(state.lineHeight));
             isnadLineSpacing = isnadFontSize * 1.8;
             textGap = isnadLines.length ? fontSize * .42 : 0;
-            verticalPadding = Math.max(62, sidePadding * 1.18, fontSize * .95);
+            verticalPadding = Math.max(62, sidePadding * 1.18, fontSize * .95)
+                + (state.layout === 'arch' ? fontSize * .65 : 0);
             panelHeight = isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing
                 + verticalPadding * 2 + continuationHeight;
             if (panelHeight <= availableHeight || fontSize <= minimumSize) break;
@@ -288,13 +334,16 @@
         if (slides.length > 1) drawSlideMarkers(width, panelX, panelY, panelWidth, panelHeight, theme, slides.length, state.slide);
         drawSource(width, height, sourceY, theme);
         drawStamp(width, height, theme);
-        document.getElementById('dimensionPill').textContent = `${width * scale}×${height * scale} px • ${state.ratio === 'portrait' ? '4:5' : state.ratio === 'story' ? '9:16' : state.ratio === 'square' ? '1:1' : '16:9'}`;
+        updateDimensionPill(dimension, scale);
     }
 
     function expandHonorifics(text) {
-        return String(text).replace(/\(\s*عج\s*\)/gu, 'عجل الله فرجه')
-            .replace(/\(\s*ص\s*\)/gu, 'صلى الله عليه وآله')
-            .replace(/\(\s*ع\s*\)/gu, 'عليه السلام');
+        return String(text).replace(/\s*\(\s*عج\s*\)\s*/gu, ' عجل الله فرجه ')
+            .replace(/\s*\(\s*ص\s*\)\s*/gu, ' صلى الله عليه وآله ')
+            .replace(/\s*\(\s*ع\s*\)\s*/gu, ' عليه السلام ')
+            .replace(/[ \t]{2,}/gu, ' ')
+            .replace(/\s+([،.:؛!؟»])/gu, '$1')
+            .trim();
     }
 
     function wrapHighlightedLines(text, maxWidth, font) {
@@ -349,10 +398,11 @@
         ctx.textAlign = 'right';
         ctx.direction = 'rtl';
         ctx.fillStyle = theme.text;
+        const lightTheme = ['ivory', 'pearl', 'sand'].includes(state.theme);
         runs.forEach(run => {
-            ctx.fillStyle = run.gold ? '#F3D58E' : theme.text;
-            ctx.shadowColor = run.gold ? '#D6B46C88' : 'transparent';
-            ctx.shadowBlur = run.gold ? 9 : 0;
+            ctx.fillStyle = run.gold ? (lightTheme ? '#8A5A14' : '#F3D58E') : theme.text;
+            ctx.shadowColor = run.gold && !lightTheme ? '#D6B46C88' : 'transparent';
+            ctx.shadowBlur = run.gold && !lightTheme ? 9 : 0;
             ctx.fillText(run.text, x, y);
             x -= ctx.measureText(run.text).width;
         });
@@ -361,9 +411,17 @@
 
     function splitOpeningIsnad(text) {
         const value = String(text || '').trim();
-        const qaal = /(?:قَالَ|قال)(?:\s*[:：])?/u.exec(value);
-        if (qaal && qaal.index > 0 && /^(?:عَنْ|عن|حَدَّثَنَا|حدثنا|أَخْبَرَنَا|أخبرنا|رُوِيَ|روي)/u.test(value)) {
-            const end = qaal.index + qaal[0].length;
+        const normalized = [];
+        const originalPositions = [];
+        for (let index = 0; index < value.length; index++) {
+            if (/[\u064B-\u065F\u0670]/u.test(value[index])) continue;
+            normalized.push(value[index]);
+            originalPositions.push(index);
+        }
+        const matchText = normalized.join('');
+        const qaal = /قال(?:\s*[:：])?/u.exec(matchText);
+        if (qaal && qaal.index > 0 && /^(?:عن|حدثنا|أخبرنا|روي)/u.test(matchText)) {
+            const end = originalPositions[qaal.index + qaal[0].length - 1] + 1;
             const isnad = value.slice(0, end).trim();
             const matn = value.slice(end).replace(/^[\s،؛:—-]+/, '').trim();
             if (matn) return { isnad, matn };
@@ -380,10 +438,14 @@
         ctx.fillRect(0, 0, width, height);
         if (state.light) {
             ctx.save();
-            if (state.theme === 'ivory' || state.theme === 'pearl') {
+            if (state.theme === 'ivory' || state.theme === 'pearl' || state.theme === 'sand') {
                 const archShade = ctx.createRadialGradient(width * .5, height * .08, width * .03, width * .5, height * .08, width * .58);
-                archShade.addColorStop(0, state.theme === 'ivory' ? 'rgba(115,84,43,.11)' : 'rgba(122,103,79,.075)');
-                archShade.addColorStop(.52, state.theme === 'ivory' ? 'rgba(115,84,43,.035)' : 'rgba(122,103,79,.025)');
+                const warmGlow = state.theme === 'sand' ? 'rgba(177,126,62,.10)'
+                    : state.theme === 'ivory' ? 'rgba(115,84,43,.11)' : 'rgba(122,103,79,.075)';
+                const softGlow = state.theme === 'sand' ? 'rgba(177,126,62,.035)'
+                    : state.theme === 'ivory' ? 'rgba(115,84,43,.035)' : 'rgba(122,103,79,.025)';
+                archShade.addColorStop(0, warmGlow);
+                archShade.addColorStop(.52, softGlow);
                 archShade.addColorStop(1, 'rgba(115,84,43,0)');
                 ctx.save();
                 ctx.filter = `blur(${width * .018}px)`;
@@ -416,7 +478,8 @@
             } else {
                 const glow = {
                     obsidian: '214,180,108', emerald: '83,181,143', lapis: '217,185,104',
-                    burgundy: '225,185,126', najaf: '199,185,135', damascus: '205,132,76'
+                    burgundy: '225,185,126', najaf: '199,185,135', damascus: '205,132,76',
+                    turquoise: '229,200,120', mushaf: '217,185,104', minimal: '200,185,143'
                 }[state.theme] || '214,180,108';
                 [[.12, .12, .7, .14], [.86, .42, .58, .075], [.45, .84, .54, .045]].forEach(([cx, cy, radius, alpha]) => {
                     const glowWash = ctx.createRadialGradient(width * cx, height * cy, 0, width * cx, height * cy, width * radius);
@@ -431,7 +494,8 @@
                 width * .5, height * .45, Math.max(width, height) * .76);
             vignette.addColorStop(0, 'rgba(0,0,0,0)');
             vignette.addColorStop(.62, 'rgba(0,0,0,.025)');
-            vignette.addColorStop(1, state.theme === 'ivory' || state.theme === 'pearl' ? 'rgba(74,52,28,.09)' : 'rgba(0,0,0,.22)');
+            vignette.addColorStop(1, ['ivory', 'pearl', 'sand'].includes(state.theme)
+                ? 'rgba(74,52,28,.09)' : 'rgba(0,0,0,.22)');
             ctx.fillStyle = vignette;
             ctx.fillRect(0, 0, width, height);
             ctx.restore();
@@ -440,8 +504,8 @@
         if (state.grain) {
             let seed = 73;
             ctx.save();
-            ctx.globalAlpha = state.theme === 'ivory' ? .11 : .07;
-            ctx.fillStyle = state.theme === 'ivory' ? '#563f24' : '#eee0bd';
+            ctx.globalAlpha = ['ivory', 'sand'].includes(state.theme) ? .11 : .07;
+            ctx.fillStyle = ['ivory', 'sand'].includes(state.theme) ? '#563f24' : '#eee0bd';
             const count = Math.min(1800, Math.floor(width * height / 1800));
             for (let i = 0; i < count; i++) {
                 seed = (seed * 16807) % 2147483647;
@@ -560,15 +624,15 @@
         ctx.direction = 'ltr';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.font = `600 ${Math.max(18, width * .018)}px Cairo, sans-serif`;
+        ctx.font = `700 ${Math.max(22, width * .022)}px Cairo, sans-serif`;
         ctx.fillStyle = theme.accent;
         ctx.globalAlpha = .92;
         ctx.fillText(`${(current + 1).toLocaleString('ar')} / ${total.toLocaleString('ar')}`, x + 28, y + 30);
         if (current < total - 1) {
             ctx.direction = 'rtl';
             ctx.textAlign = 'center';
-            ctx.font = `${Math.max(17, width * .017)}px "Noto Naskh Arabic", serif`;
-            ctx.globalAlpha = .72;
+            ctx.font = `${Math.max(20, width * .02)}px "Noto Naskh Arabic", serif`;
+            ctx.globalAlpha = .88;
             ctx.fillStyle = theme.muted;
             ctx.fillText('← تتمة الحديث', x + panelWidth / 2, y + panelHeight - 30);
         }
@@ -576,7 +640,8 @@
     }
 
     function drawFrame(width, height, theme) {
-        if (state.frame === 'none') return;
+        if (state.frame === 'none' && !theme.hairline) return;
+        const frameStyle = theme.hairline ? 'thin' : state.frame;
         ctx.save();
         const scale = Math.min(width / 1080, height / 1080);
         const outerInset = 44 * scale;
@@ -586,10 +651,10 @@
         line.addColorStop(.42, theme.accent);
         line.addColorStop(1, `${theme.edge}cc`);
         ctx.strokeStyle = line;
-        ctx.globalAlpha = state.frame === 'thin' ? .62 : .82;
-        ctx.lineWidth = state.frame === 'thin' ? 1.4 * scale : 1.8 * scale;
+        ctx.globalAlpha = frameStyle === 'thin' ? .62 : .82;
+        ctx.lineWidth = frameStyle === 'thin' ? 1.4 * scale : 1.8 * scale;
         ctx.strokeRect(outerInset, outerInset, width - outerInset * 2, height - outerInset * 2);
-        if (state.frame === 'geometric') {
+        if (frameStyle === 'geometric') {
             ctx.globalAlpha = .56;
             ctx.lineWidth = .9 * scale;
             ctx.strokeRect(innerInset, innerInset, width - innerInset * 2, height - innerInset * 2);
@@ -613,7 +678,7 @@
 
     function drawSource(width, height, y, theme) {
         if (!state.source || !state.sourceText.trim()) return;
-        const text = state.sourceText.trim();
+        const text = state.honorifics ? expandHonorifics(state.sourceText) : state.sourceText.trim();
         const shortSide = Math.min(width, height);
         ctx.save();
         ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -638,7 +703,7 @@
         if ('letterSpacing' in ctx) ctx.letterSpacing = `${shortSide * .0018}px`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.direction = 'ltr';
-        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .11);
+        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .085);
         ctx.restore();
     }
 
@@ -676,6 +741,20 @@
         }));
         document.querySelectorAll('[data-preset-ratio]').forEach(button => button.addEventListener('click', () => {
             remember(); state.ratio = button.dataset.presetRatio; syncControls(); queueRender();
+        }));
+        const magicStyles = {
+            dark: { theme: 'obsidian', layout: 'glass', ratio: 'portrait' },
+            heritage: { theme: 'ivory', layout: 'editorial', ratio: 'portrait' },
+            story: { theme: 'najaf', layout: 'arch', ratio: 'story' },
+            turquoise: { theme: 'turquoise', layout: 'glass', ratio: 'portrait' }
+        };
+        document.querySelectorAll('[data-magic-style]').forEach(button => button.addEventListener('click', () => {
+            const style = magicStyles[button.dataset.magicStyle];
+            if (!style) return;
+            remember();
+            state = { ...state, ...style, slide: 0 };
+            syncControls();
+            queueRender();
         }));
         const bindings = {
             lightToggle: ['light', 'checkbox'], grainToggle: ['grain', 'checkbox'],
@@ -749,9 +828,43 @@
         document.getElementById('artwork').addEventListener('click', focusTextEditor);
         document.getElementById('fullscreenPreview').addEventListener('click', toggleFullscreen);
         document.getElementById('diacriticsToggle').addEventListener('click', toggleDiacritics);
+        document.getElementById('highlightSelection').addEventListener('click', highlightSelection);
+        document.getElementById('quickFontDecrease').addEventListener('click', () => adjustFontSize(-4));
+        document.getElementById('quickFontIncrease').addEventListener('click', () => adjustFontSize(4));
+        document.getElementById('quickRandomTheme').addEventListener('click', cycleTheme);
+        document.getElementById('quickDownload').addEventListener('click', downloadPng);
         document.getElementById('savePreset').addEventListener('click', saveCustomPreset);
         document.getElementById('customPresetSelect').addEventListener('change', loadCustomPreset);
         window.addEventListener('resize', queueRender);
+    }
+
+    function adjustFontSize(amount) {
+        setValue('fontSize', Math.max(24, Math.min(68, Number(state.fontSize) + amount)));
+        syncControls();
+    }
+
+    function cycleTheme() {
+        const themeNames = Object.keys(themes);
+        const currentIndex = themeNames.indexOf(state.theme);
+        const nextTheme = themeNames[(currentIndex + 1) % themeNames.length];
+        remember();
+        state.theme = nextTheme;
+        syncControls();
+        queueRender();
+    }
+
+    function highlightSelection() {
+        const editor = document.getElementById('hadithEditor');
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        if (start === end) return;
+        const selected = editor.value.slice(start, end);
+        remember();
+        editor.value = `${editor.value.slice(0, start)}**${selected}**${editor.value.slice(end)}`;
+        editor.setSelectionRange(start + 2, end + 2);
+        diacriticsOriginalText = null;
+        document.getElementById('diacriticsToggle').textContent = 'إزالة التشكيل';
+        setValue('text', editor.value, false);
     }
 
     function updateOutputs() {

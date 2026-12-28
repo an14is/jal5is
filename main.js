@@ -135,33 +135,41 @@ function handleCoverError(img) {
     img.onerror = null;
     const title = img.dataset.coverTitle || img.alt || "كتاب";
     const isPdf = img.dataset.pdf === "true";
-    img.parentElement.innerHTML = createProceduralCover(title, isPdf);
+    img.parentElement.innerHTML = createProceduralCover(title, isPdf, img.dataset.coverCategory || "");
 }
 
-function createCoverHtml(coverSrc, title, isPdf = false) {
+function getCoverTheme(category) {
+    const normalized = normalizeArabicText(category);
+    if (normalized.includes("تفسير")) return "lapis";
+    if (normalized.includes("فقه")) return "emerald";
+    if (normalized.includes("دعاء") || normalized.includes("زياره")) return "burgundy";
+    if (normalized.includes("حديث") || normalized.includes("روايه") || normalized.includes("اربعه")) return "obsidian";
+    return "obsidian";
+}
+
+function createCoverHtml(coverSrc, title, isPdf = false, category = "") {
     if (!coverSrc) {
-        return `<div class="book-cover-wrapper">${createProceduralCover(title, isPdf)}</div>`;
+        return `<div class="book-cover-wrapper">${createProceduralCover(title, isPdf, category)}</div>`;
     }
     const safeSrc = escapeHtml(String(coverSrc).trim());
     const safeTitle = escapeHtml(title);
-    return `<div class="book-cover-wrapper"><img src="${safeSrc}" class="book-cover-img" alt="${safeTitle}" loading="lazy" decoding="async" fetchpriority="low" data-cover-title="${safeTitle}" data-pdf="${isPdf}" onerror="handleCoverError(this)"></div>`;
+    const safeCategory = escapeHtml(category);
+    return `<div class="book-cover-wrapper"><img src="${safeSrc}" class="book-cover-img" alt="${safeTitle}" loading="lazy" decoding="async" fetchpriority="low" data-cover-title="${safeTitle}" data-cover-category="${safeCategory}" data-pdf="${isPdf}" onerror="handleCoverError(this)"></div>`;
 }
 
-function createProceduralCover(title, isPdf = false) {
-    let clean = (title || "").replace(/[\u064B-\u065F\u0670ـ]/g, "").trim();
-    if (clean.length > 34) clean = clean.substring(0, 32) + '...';
-    clean = escapeHtml(clean);
-    let icon = isPdf ? 'fa-file-pdf' : 'fa-book-quran';
+function createProceduralCover(title, isPdf = false, category = "") {
+    const clean = escapeHtml(String(title || "كتاب").trim());
+    const theme = getCoverTheme(category);
     return `
-        <div class="procedural-book-cover" style="
-            width: 100%; height: 100%; min-height: 135px; background: linear-gradient(135deg, #161412 0%, #261e17 50%, #0f0d0b 100%);
-            border: 1px solid rgba(212, 175, 55, 0.45); border-radius: 6px; display: flex; flex-direction: column;
-            align-items: center; justify-content: center; padding: 10px; box-sizing: border-box; text-align: center;
-            position: relative; box-shadow: inset 0 0 14px rgba(0,0,0,0.85); overflow: hidden;
-        ">
-            <div style="position: absolute; top: 4px; left: 4px; right: 4px; bottom: 4px; border: 1px dashed rgba(212, 175, 55, 0.3); border-radius: 4px; pointer-events: none;"></div>
-            <i class="fas ${icon}" style="color: var(--gold-main); font-size: 22px; margin-bottom: 8px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6));"></i>
-            <span style="color: #f5eedb; font-family: 'Amiri', serif; font-size: 11.5px; font-weight: bold; line-height: 1.4; text-shadow: 0 2px 4px rgba(0,0,0,0.9); z-index: 1;">${clean}</span>
+        <div class="procedural-book-cover cover-${theme}"${isPdf ? ' data-pdf-cover="true"' : ""}>
+            <svg class="royal-cover-frame" viewBox="0 0 100 140" aria-hidden="true">
+                <rect x="4" y="4" width="92" height="132" rx="3"></rect>
+                <rect x="8" y="8" width="84" height="124" rx="2"></rect>
+                <path d="M12 22h12v-8M88 22H76v-8M12 118h12v8M88 118H76v8"></path>
+                <path d="M50 24 56 34 50 44 44 34zM50 96 56 106 50 116 44 106z"></path>
+            </svg>
+            <span class="royal-cover-title">${clean}</span>
+            ${isPdf ? '<span class="royal-cover-edition">مخطوط</span>' : ""}
         </div>
     `;
 }
@@ -1071,7 +1079,7 @@ function processAndRenderBooks(data) {
             if (candidate !== "") { coverSrc = candidate; break; }
         }
 
-        let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript);
+        let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript, groupCategory);
         let subtitle = isPdfManuscript
             ? `${mainBook.total_pages || 0} لوحة (مخطوط PDF)`
             : (isSeries ? `${booksInGroup.length} أجزاء / مجلدات` : `${mainBook.total_pages || 0} صفحة`);
@@ -1115,6 +1123,7 @@ function processAndRenderBooks(data) {
         card.className = "book-card tactile-btn";
         card.dataset.groupTitle = normalizeArabicText(groupTitle);
         card.dataset.category = groupCategory;
+        card.dataset.bookId = mainBook.id;
         card.innerHTML = `
             <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
             ${coverHtml}
@@ -1137,6 +1146,7 @@ function processAndRenderBooks(data) {
     });
 
     renderHomeCategoryPills(categoriesCount);
+    filterHomeBooksGrid(document.getElementById('homeQuickFilterInput')?.value || '');
     renderSearchFilterPills(allBookGroupsMap);
     renderContinueReading();
     if (heroCount > 0) setupHeroSlider(heroCount);
@@ -1147,6 +1157,8 @@ function renderHomeCategoryPills(categoriesCount) {
     if (!host) return;
     const totalGroups = Object.keys(allBookGroupsMap).length;
     let html = `<button class="filter-pill ${currentHomeCategoryFilter === 'all' ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('all')">الكل (${totalGroups})</button>`;
+    const favoriteGroups = Object.values(allBookGroupsMap).filter(group => group[0] && isFavoriteBook(group[0].id)).length;
+    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'favorites' ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('favorites')">المفضّلة <svg class="favorite-filter-star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.2 2.95 6 6.62.96-4.78 4.66 1.13 6.59L12 17.3l-5.92 3.11 1.13-6.59-4.78-4.66L9.05 8.2z"/></svg> (${favoriteGroups})</button>`;
     const categoryOrder = [
         "الكتب الأربعة", "تفسير أهل البيت", "الحديث والرواية", "كتب الغيبة",
         "عقائد", "الفقه", "سيرة النبي وأهل بيته", "رد الشبهات",
@@ -1162,7 +1174,7 @@ function renderHomeCategoryPills(categoriesCount) {
 function setHomeCategoryFilter(catName) {
     currentHomeCategoryFilter = catName;
     document.querySelectorAll('#homeCategoryPills .filter-pill').forEach(btn => {
-        btn.classList.toggle('active', (catName === 'all' && btn.textContent.startsWith('الكل')) || btn.textContent.startsWith(catName));
+        btn.classList.toggle('active', (catName === 'all' && btn.textContent.startsWith('الكل')) || (catName !== 'all' && btn.textContent.startsWith(catName)));
     });
     filterHomeBooksGrid(document.getElementById('homeQuickFilterInput')?.value || '');
 }
@@ -1172,7 +1184,8 @@ function filterHomeBooksGrid(query = '') {
     const cards = document.querySelectorAll('#dynamicBooksContainer .book-card');
     cards.forEach(card => {
         const matchText = !normQ || (card.dataset.groupTitle || '').includes(normQ);
-        const matchCat = currentHomeCategoryFilter === 'all' || card.dataset.category === currentHomeCategoryFilter;
+        const matchCat = currentHomeCategoryFilter === 'all' ||
+            (currentHomeCategoryFilter === 'favorites' ? isFavoriteBook(card.dataset.bookId) : card.dataset.category === currentHomeCategoryFilter);
         card.style.display = (matchText && matchCat) ? '' : 'none';
     });
 }
@@ -1290,7 +1303,7 @@ function renderCatalogAccordion() {
                 if (candidate !== "") { coverSrc = candidate; break; }
             }
 
-            let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript);
+            let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript, getBookCategory(mainBook));
             let subtitle = isPdfManuscript
                 ? `${mainBook.total_pages || 0} لوحة (مخطوط PDF)`
                 : (isSeries ? `${booksInGroup.length} أجزاء` : `${mainBook.total_pages || 0} صفحة`);
@@ -1298,6 +1311,7 @@ function renderCatalogAccordion() {
             const card = document.createElement("div");
             card.className = "book-card tactile-btn";
             card.dataset.bookTitle = normalizeArabicText(groupTitle);
+            card.dataset.bookId = mainBook.id;
             card.innerHTML = `
                 <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
                 ${coverHtml}
@@ -1566,7 +1580,8 @@ function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
         if (block.dataset.cardStudioReady === '1' ||
             block.closest('.fnote, .footnote, .hawamish, .margin, .note')) return;
         const text = block.textContent.trim();
-        if (text.length < 30) return;
+        if (text.length < 45 ||
+            (text.length < 85 && /^(?:والحمد لله|تم(?:ت)?(?: بحمد الله)?|انتهى|آخر الكتاب|والسلام عليكم)/.test(text))) return;
         block.dataset.cardStudioReady = '1';
         const button = document.createElement('button');
         button.type = 'button';
@@ -1642,7 +1657,8 @@ function renderCurrentPage() {
     }
 
     const chapterTitle = getCurrentChapterForPage(displayPage);
-    if (chapterSub) chapterSub.textContent = chapterTitle ? `باب: ${chapterTitle}` : "";
+    const cleanChapterTitle = String(chapterTitle || '').replace(/^(?:\s*باب\s*[:：]?\s*)+/, '').trim();
+    if (chapterSub) chapterSub.textContent = cleanChapterTitle ? `باب: ${cleanChapterTitle}` : "";
     addHadithCardButtons(contentDiv, currentBookTitle, chapterTitle, displayPage);
 
     syncReaderUrl(currentPageIndex, true);
@@ -1752,6 +1768,11 @@ function toggleZenMode(forceState) {
     if (isZenModeActive) showToast('تم تفعيل وضع التركيز الغامر', 'fa-expand');
 }
 
+function activateFocusMode() {
+    closeSettings();
+    toggleZenMode(true);
+}
+
 // ==================== درج المقارنة المرجعية للباحث ====================
 function restorePinnedComparisonFromStorage() {
     try {
@@ -1830,7 +1851,8 @@ function openCitationModal(fromSelection = false) {
     const groupTitle = getGroupName(book, currentBookId);
     const volNum = getVolumeNumber(book);
     const hasVol = volNum !== 999 && !isNaN(volNum) && (allBookGroupsMap[groupTitle]?.length > 1);
-    const author = book.author || book.writer || "مؤلف المتن";
+    const authorValue = book.author || book.writer || book.authors || "";
+    const author = (Array.isArray(authorValue) ? authorValue.filter(Boolean).join('، ') : String(authorValue)).trim();
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageNum = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
     const chapter = getCurrentChapterForPage(pageNum);
@@ -1855,11 +1877,11 @@ function openCitationModal(fromSelection = false) {
         },
         {
             name: "حاشية الرسائل والبحوث الأكاديمية",
-            text: `${author !== "مؤلف المتن" ? author + "، " : ""}${groupTitle}${volPart}${chapPart}، ص ${pageNum} (نسخة خزانة علوم العترة الرقمية).`
+            text: `${author ? author + "، " : ""}${groupTitle}${volPart}${chapPart}، ص ${pageNum} (نسخة خزانة علوم العترة الرقمية).`
         },
         {
             name: "نمط التوثيق العالمي (APA Style)",
-            text: `${author !== "مؤلف المتن" ? author : groupTitle}. ${book.title || groupTitle}${hasVol ? ` (مج. ${volNum})` : ''}، ص. ${pageNum}. خزانة علوم العترة - صُحُف المطهَّرين.`
+            text: `${author ? `${author}. ` : ""}${book.title || groupTitle}${hasVol ? ` (مج. ${volNum})` : ''}، ص. ${pageNum}. خزانة علوم العترة - صُحُف المطهَّرين.`
         },
         {
             name: "توثيق مختصر مع الرابط المباشر للموضع",
@@ -1902,7 +1924,11 @@ document.addEventListener('selectionchange', () => {
     const toolbar = document.getElementById('selectionToolbar');
     if (!toolbar) return;
 
-    if (selection && selection.toString().trim().length > 0 && document.getElementById('readerView')?.classList.contains('active')) {
+    const pageContent = document.getElementById('pageContent');
+    const selectedNode = selection?.rangeCount ? selection.getRangeAt(0).commonAncestorContainer : null;
+    const selectionIsInPage = selectedNode && pageContent?.contains(selectedNode);
+    if (selection && selection.toString().trim().length > 0 && selectionIsInPage &&
+        document.getElementById('readerView')?.classList.contains('active')) {
         try {
             savedSelectionRange = selection.getRangeAt(0).cloneRange();
             savedSelectionText = selection.toString().trim();
@@ -1910,12 +1936,38 @@ document.addEventListener('selectionchange', () => {
         } catch (e) {}
     } else {
         setTimeout(() => {
-            if (!window.getSelection()?.toString().trim()) {
+            const currentSelection = window.getSelection();
+            const currentNode = currentSelection?.rangeCount ? currentSelection.getRangeAt(0).commonAncestorContainer : null;
+            if (!currentSelection?.toString().trim() || !pageContent?.contains(currentNode)) {
                 toolbar.style.display = 'none';
             }
         }, 280);
     }
 });
+
+function openSelectedExcerptInStudio() {
+    const selectionText = (window.getSelection()?.toString().trim() || savedSelectionText).trim();
+    if (!selectionText || !currentBookId) {
+        showToast('حدد نصاً من صفحة القراءة أولاً', 'fa-highlighter');
+        return;
+    }
+    const pageData = currentBookPages[currentPageIndex - 1];
+    const pageNumber = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
+    const chapterTitle = String(getCurrentChapterForPage(pageNumber) || '').replace(/^(?:\s*باب\s*[:：]?\s*)+/, '').trim();
+    try {
+        localStorage.setItem('jal5is_studio_payload', JSON.stringify({
+            text: selectionText,
+            bookTitle: currentBookTitle,
+            chapterTitle,
+            pageNumber,
+            returnUrl: window.location.href
+        }));
+    } catch (error) {
+        showToast('تعذر حفظ النص المحدد لفتح الاستوديو', 'fa-triangle-exclamation');
+        return;
+    }
+    window.location.href = './studio.html';
+}
 
 function applyHighlight(className) {
     if (!savedSelectionRange) return;
@@ -2911,7 +2963,7 @@ function renderContinueReading() {
     const pct = Math.min(100, Math.max(0, Math.round((page / total) * 100)));
     section.style.display = 'block';
     card.innerHTML = `
-        <div class="continue-reading-cover">${createCoverHtml((book.cover || '').trim(), group, !!book.pdf_url)}</div>
+        <div class="continue-reading-cover">${createCoverHtml((book.cover || '').trim(), group, !!book.pdf_url, getBookCategory(book))}</div>
         <div class="continue-reading-main">
             <div class="continue-reading-kicker"><i class="fas fa-book-open"></i> آخر مطالعة (${escapeHtml(book.title || group)})</div>
             <h4>${escapeHtml(group)}</h4>
@@ -3718,6 +3770,7 @@ async function executeGlobalSearch(requestId = searchRequestId) {
         });
 
         updateSearchStatusHeader(totalMatchedChapters, effectiveQuery);
+        renderSearchDistributionBar(effectiveQuery);
         if (!totalMatchedChapters) renderEmptySearchState(effectiveQuery);
         return;
     }
@@ -4087,7 +4140,7 @@ function renderQuickPreviewModalContent() {
     if (!pageObj || !bodyEl) return;
 
     const pNum = pageObj.page_number || (currentPreviewState.pageIndex + 1);
-    if (metaEl) metaEl.textContent = `✦ معاينة السياق — صفحة ${pNum} من ${currentPreviewState.pages.length}`;
+    if (metaEl) metaEl.innerHTML = `<svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> معاينة السياق — صفحة ${pNum} من ${currentPreviewState.pages.length}`;
 
     const cleaned = cleanPageWatermarkHtml(pageObj.content || '');
     bodyEl.innerHTML = currentPreviewState.query
@@ -4238,6 +4291,21 @@ function searchCurrentHadithInLibrary() {
     if (input) input.value = q;
     openSearch();
     setSearchTargetMode('fulltext');
+}
+
+function sendDailyHadithToStudio() {
+    if (!currentDailyHadith) return;
+    try {
+        localStorage.setItem('jal5is_studio_payload', JSON.stringify({
+            text: currentDailyHadith.text || "",
+            bookTitle: currentDailyHadith.source || "مصدر غير محدد",
+            returnUrl: window.location.href
+        }));
+    } catch (error) {
+        showToast('تعذر حفظ الإشراقة لفتح الاستوديو', 'fa-triangle-exclamation');
+        return;
+    }
+    window.location.href = './studio.html';
 }
 
 function shareDailyHadith() {

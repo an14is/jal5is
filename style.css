@@ -94,11 +94,11 @@
 .reader-paper-section #pageContent .search-highlight {
     background-color: var(--selection-bg) !important;
     color: var(--reader-text) !important;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-weight: 700;
-    border-bottom: 2px solid var(--gold-main);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--gold-main) 45%, transparent);
+    padding: 0;
+    border-radius: 2px;
+    font-weight: inherit;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
 }
 
 /* ==================== إعادة الضبط والأساسيات ==================== */
@@ -249,6 +249,10 @@ a {
     margin-bottom: 2px;
     display: inline-block;
 }
+.tag-gold .inline-ornament {
+    display: inline-block;
+    color: currentColor;
+}
 .tag-gold-bg {
     display: inline-flex;
     align-items: center;
@@ -381,8 +385,11 @@ a {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 10px;
 }
+.daily-hadith-top > div { flex-wrap: wrap; justify-content: flex-end; }
 .daily-hadith-body {
     font-family: var(--font-amiri);
     font-size: 15px;
@@ -399,6 +406,24 @@ a {
     gap: 8px;
     border-top: 1px dashed color-mix(in srgb, var(--gold-main) 28%, transparent);
     padding-top: 8px;
+}
+.daily-hadith-card-btn {
+    width: auto;
+    padding: 0 9px;
+    gap: 5px;
+    color: var(--gold-bright);
+    border-color: var(--gold-border);
+    background: var(--gold-dim);
+    font-family: var(--font-cairo);
+    font-size: 10px;
+    white-space: nowrap;
+}
+.inline-ornament {
+    width: 12px;
+    height: 12px;
+    vertical-align: -2px;
+    margin-inline-end: 2px;
+    fill: currentColor;
 }
 .telegram-pill-link {
     font-size: 10.5px;
@@ -500,6 +525,8 @@ a {
     overflow: hidden;
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.28);
     min-width: 0;
+    content-visibility: auto;
+    contain-intrinsic-size: 260px;
     transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .book-card:hover {
@@ -527,6 +554,71 @@ a {
     object-fit: contain;
     padding: 4px;
     transition: transform 0.25s ease;
+}
+.procedural-book-cover {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 135px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 11px;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 6px;
+    text-align: center;
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.42);
+}
+.procedural-book-cover::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 30%, rgba(255,255,255,.09), transparent 68%);
+}
+.procedural-book-cover.cover-obsidian {
+    color: #e2c47a;
+    background: linear-gradient(145deg, #24231f, #080a0b 56%, #17130b);
+}
+.procedural-book-cover.cover-lapis {
+    color: #e3c878;
+    background: linear-gradient(145deg, #263d65, #0a1830 58%, #10172a);
+}
+.procedural-book-cover.cover-emerald {
+    color: #e0c47a;
+    background: linear-gradient(145deg, #1d5b48, #08251d 58%, #101b17);
+}
+.procedural-book-cover.cover-burgundy {
+    color: #e4c881;
+    background: linear-gradient(145deg, #642a37, #2a1019 58%, #180d13);
+}
+.royal-cover-frame {
+    position: absolute;
+    inset: 3%;
+    width: 94%;
+    height: 94%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: .8;
+    opacity: .8;
+    pointer-events: none;
+}
+.royal-cover-frame rect:nth-child(2) { opacity: .55; stroke-width: .45; }
+.royal-cover-frame path { opacity: .72; stroke-width: .7; }
+.royal-cover-title {
+    z-index: 1;
+    max-width: 100%;
+    color: #f7f0df;
+    font: 700 12px/1.6 'Amiri', serif;
+    text-shadow: 0 2px 6px rgba(0,0,0,.8);
+    overflow-wrap: anywhere;
+}
+.royal-cover-edition {
+    position: absolute;
+    bottom: 13%;
+    color: currentColor;
+    font: 9px/1.4 var(--font-cairo);
 }
 .book-card:active .book-cover-img {
     transform: scale(0.97);
@@ -1038,6 +1130,13 @@ body.comparison-open .reader-paper-section {
     font-weight: 700;
     white-space: nowrap;
 }
+.favorite-filter-star {
+    width: 13px;
+    height: 13px;
+    margin-inline: 2px;
+    vertical-align: -2px;
+    fill: currentColor;
+}
 .filter-pill.active {
     background: var(--gold-dim);
     border-color: var(--gold-border);
@@ -1262,9 +1361,9 @@ body.comparison-open .reader-paper-section {
 .search-highlight {
     background: rgba(212, 175, 55, 0.35);
     color: var(--text-white);
-    padding: 0 3px;
-    border-radius: 3px;
-    font-weight: 700;
+    padding: 0;
+    border-radius: 2px;
+    font-weight: inherit;
 }
 
 /* بطاقات تناظر الأبواب الموضوعية (Topic Clusters) */
@@ -1474,6 +1573,29 @@ body.comparison-open .reader-paper-section {
     padding: 4px 6px;
     border-radius: 8px;
     cursor: pointer;
+}
+.hadith-card-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-inline-start: 8px;
+    padding: 3px 11px;
+    border: 1px solid var(--gold-border);
+    border-radius: 999px;
+    background: var(--gold-dim);
+    color: var(--gold-bright);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.5;
+    vertical-align: middle;
+    cursor: pointer;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.hadith-card-trigger:hover {
+    background: color-mix(in srgb, var(--gold-main) 22%, transparent);
+    border-color: var(--gold-main);
+    transform: translateY(-1px);
 }
 .toolbar-action-btn:hover {
     background: var(--gold-dim);
@@ -2431,8 +2553,8 @@ body.comparison-open .reader-paper-section {
 /* ==================== المرشد العائم الذكي وإحصائيات النظام ==================== */
 .floating-guide-container {
     position: fixed !important;
-    right: 8px;
-    bottom: calc(74px + var(--safe-bottom));
+    right: 12px;
+    bottom: calc(112px + var(--safe-bottom));
     width: 46px;
     height: 46px;
     z-index: 10000;
@@ -2613,6 +2735,10 @@ body.comparison-open .reader-paper-section {
     .v2-library-tabs-wide { grid-template-columns: repeat(3, 1fr); }
     .v2-command-grid { grid-template-columns: 1fr; }
     .guide-badge-name { display: none; }
+    .floating-guide-container {
+        right: 12px;
+        bottom: calc(138px + var(--safe-bottom));
+    }
 
     /* شريط القارئ العلوي المبسط على الجوال (صف واحد واضح ومريح) */
     .reader-top-bar {

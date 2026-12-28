@@ -75,7 +75,7 @@
     <main id="homeView" class="stage-view active">
         <header class="royal-header">
             <div class="header-brand-wrap">
-                <div class="tag-gold">✦ صُحُف المطهَّرين · الإصدار البحثي</div>
+                <div class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> صُحُف المطهَّرين · الإصدار البحثي</div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <h1 class="main-title">خزانة علوم العترة</h1>
                     <div class="v10-library-status" title="إحصائيات الخزانة">
@@ -118,6 +118,9 @@
                         <button class="tactile-btn mini-action-btn" onclick="shareDailyHadith()" title="مشاركة الحديث">
                             <i class="fas fa-share-nodes"></i>
                         </button>
+                        <button class="tactile-btn mini-action-btn daily-hadith-card-btn" onclick="sendDailyHadithToStudio()" title="إنشاء بطاقة لهذا الحديث">
+                            <i class="fas fa-clone"></i> بطاقة
+                        </button>
                     </div>
                 </div>
                 
@@ -140,7 +143,7 @@
         <section id="continueReadingSection" class="v2-continue-section" style="display: none;">
             <div class="v2-section-head">
                 <div>
-                    <span class="tag-gold">✦ استئناف المطالعة</span>
+                    <span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> استئناف المطالعة</span>
                     <h3>متابعة القراءة الأخيرة</h3>
                 </div>
                 <button class="v2-link-btn tactile-btn" onclick="openPersonalLibrary('recent')">سجل القراءات <i class="fas fa-arrow-left"></i></button>
@@ -152,7 +155,7 @@
         <section class="books-section">
             <div class="section-toolbar-row">
                 <div>
-                    <span class="tag-gold">✦ الخزانة الشاملة</span>
+                    <span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> الخزانة الشاملة</span>
                     <h3 class="text-white" style="font-size: 16px;">خزانة المتون والمؤلفات</h3>
                 </div>
                 <div class="shelf-controls">
@@ -189,7 +192,7 @@
     <main id="catalogView" class="stage-view">
         <header class="royal-header">
             <div>
-                <div class="tag-gold">✦ الفهرس الموضوعي المبوب</div>
+                <div class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> الفهرس الموضوعي المبوب</div>
                 <h1 class="main-title">قائمة الكتب والتصنيفات</h1>
             </div>
             <div class="header-actions-v2">
@@ -219,7 +222,7 @@
     <main id="tagsView" class="stage-view">
         <header class="royal-header">
             <div>
-                <div class="tag-gold">✦ الحافظة التخصصية للباحث</div>
+                <div class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> الحافظة التخصصية للباحث</div>
                 <h1 class="main-title">مستودع الوسوم الموضوعية</h1>
             </div>
             <div class="header-actions-v2">
@@ -337,7 +340,7 @@
                 <i class="fas fa-arrow-right text-gold"></i>
             </button>
             <div style="flex: 1; margin-right: 12px;">
-                <div class="tag-gold">✦ المحرك البحثي الفائق</div>
+                <div class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> المحرك البحثي الفائق</div>
                 <h1 class="main-title" style="font-size: 18px;">البحث الشامل واستكشاف الأبواب</h1>
             </div>
             <button class="tactile-btn icon-btn" onclick="openCustomBooksScopeModal()" title="تحديد مجموعة كتب مخصصة للبحث">
@@ -448,6 +451,7 @@
         <button class="toolbar-action-btn" onclick="saveSelectedQuote()" title="حفظ في الشواهد والاقتباسات"><i class="fas fa-bookmark text-gold"></i> شاهد</button>
         <button class="toolbar-action-btn" onclick="saveSelectedNote()" title="إضافة تعليق أو حاشية بحثية"><i class="fas fa-note-sticky"></i> تعليق</button>
         <button class="toolbar-action-btn" onclick="openCitationModal(true)" title="توثيق أكاديمي للنص المحدد"><i class="fas fa-graduation-cap text-gold"></i> توثيق</button>
+        <button class="toolbar-action-btn selected-excerpt-card-btn" onclick="openSelectedExcerptInStudio()" title="إنشاء بطاقة من النص المحدد"><i class="fas fa-clone text-gold"></i> بطاقة للمحدّد</button>
         <button class="toolbar-action-btn" onclick="searchSelectedTextInLibrary()" title="بحث عن النص المحدد في كل المكتبة"><i class="fas fa-magnifying-glass"></i> بحث</button>
         <button class="toolbar-action-btn" onclick="shareSelectedQuote()" title="مشاركة واقتباس"><i class="fas fa-share-nodes"></i></button>
     </div>
@@ -457,7 +461,7 @@
         <div class="modal-content glass-box v2-library-modal" style="max-width: 620px;">
             <div class="v2-modal-head">
                 <div>
-                    <span class="tag-gold">✦ تخصيص النطاق البحثي</span>
+                    <span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> تخصيص النطاق البحثي</span>
                     <h3 class="text-gold">اختر مجموعة الكتب أو الأقسام للبحث فيها</h3>
                 </div>
                 <button class="tactile-btn icon-btn-flat" onclick="closeCustomBooksScopeModal()"><i class="fas fa-times"></i></button>
@@ -486,7 +490,7 @@
         <div class="modal-content glass-box v2-library-modal" style="max-width: 680px; max-height: 85vh;">
             <div class="v2-modal-head">
                 <div style="min-width: 0; flex: 1;">
-                    <span class="tag-gold" id="previewModalMetaTag">✦ معاينة سريعة للسياق</span>
+                    <span class="tag-gold" id="previewModalMetaTag"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> معاينة سريعة للسياق</span>
                     <h3 class="text-gold" id="previewModalBookTitle" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">عنوان الكتاب</h3>
                 </div>
                 <button class="tactile-btn icon-btn-flat" onclick="closeQuickPreviewModal()"><i class="fas fa-times"></i></button>
@@ -511,7 +515,7 @@
         <div class="modal-content glass-box" style="max-width: 520px;">
             <div class="v2-modal-head">
                 <div>
-                    <span class="tag-gold">✦ التوثيق العلمي والإحالات</span>
+                    <span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> التوثيق العلمي والإحالات</span>
                     <h3 class="text-gold">مولّد الاقتباس والتوثيق الأكاديمي</h3>
                 </div>
                 <button class="tactile-btn icon-btn-flat" onclick="closeCitationModal()"><i class="fas fa-times"></i></button>
@@ -616,7 +620,7 @@
     <div id="personalLibraryModal" class="glass-modal">
         <div class="modal-content glass-box v2-library-modal">
             <div class="v2-modal-head">
-                <div><span class="tag-gold">✦ الحقيبة البحثية والمكتبة الشخصية</span><h3 class="text-gold">مكتبتي وشواهدي</h3></div>
+                <div><span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> الحقيبة البحثية والمكتبة الشخصية</span><h3 class="text-gold">مكتبتي وشواهدي</h3></div>
                 <button class="tactile-btn icon-btn-flat" onclick="closePersonalLibrary()"><i class="fas fa-times"></i></button>
             </div>
             <div class="v2-library-dashboard" id="personalLibraryDashboard"></div>
@@ -642,7 +646,7 @@
     <div id="libraryCommandCenterModal" class="glass-modal">
         <div class="modal-content glass-box v2-command-modal">
             <div class="v2-modal-head">
-                <div><span class="tag-gold">✦ غرفة عمليات الباحث</span><h3 class="text-gold">مركز الأدوات والتحقيق</h3></div>
+                <div><span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> غرفة عمليات الباحث</span><h3 class="text-gold">مركز الأدوات والتحقيق</h3></div>
                 <button class="tactile-btn icon-btn-flat" onclick="closeLibraryCommandCenter()"><i class="fas fa-times"></i></button>
             </div>
             <div class="v2-command-grid">
@@ -661,7 +665,7 @@
     <div id="noteEditorModal" class="glass-modal">
         <div class="modal-content glass-box v2-note-modal">
             <div class="v2-modal-head">
-                <div><span class="tag-gold">✦ تقييد علمي</span><h3 class="text-gold">إضافة تعليق أو حاشية على النص</h3></div>
+                <div><span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> تقييد علمي</span><h3 class="text-gold">إضافة تعليق أو حاشية على النص</h3></div>
                 <button class="tactile-btn icon-btn-flat" onclick="closeNoteEditor()"><i class="fas fa-times"></i></button>
             </div>
             <div id="selectedTextPreview" class="v2-selection-preview"></div>
@@ -685,7 +689,7 @@
                 <button id="pinCompareBtn" class="tactile-btn reader-tool-tile" onclick="closeSettings(); togglePinCurrentPageForComparison()"><i class="fas fa-columns text-gold"></i><span>تثبيت للمقارنة</span></button>
                 <button id="academicCiteBtn" class="tactile-btn reader-tool-tile" onclick="closeSettings(); openCitationModal()"><i class="fas fa-graduation-cap text-gold"></i><span>توثيق أكاديمي</span></button>
                 <button id="downloadPdfBtn" class="tactile-btn reader-tool-tile" onclick="closeSettings(); downloadBookAsPDF()"><i class="fas fa-file-pdf text-gold"></i><span>تنزيل PDF</span></button>
-                <button class="tactile-btn reader-tool-tile" onclick="closeSettings(); toggleZenMode()"><i class="fas fa-expand text-gold"></i><span>وضع التركيز</span></button>
+                <button class="tactile-btn reader-tool-tile" onclick="activateFocusMode()"><i class="fas fa-expand text-gold"></i><span>وضع التركيز</span></button>
                 <button class="tactile-btn reader-tool-tile" onclick="closeSettings(); copyCurrentCitation()"><i class="fas fa-copy text-gold"></i><span>نسخ الصفحة</span></button>
                 <button class="tactile-btn reader-tool-tile" onclick="closeSettings(); shareCurrentPage()"><i class="fas fa-share-nodes text-gold"></i><span>مشاركة الرابط</span></button>
             </div>
@@ -731,7 +735,7 @@
     <div id="appearanceModal" class="glass-modal">
         <div class="modal-content glass-box appearance-external-modal" style="max-width: 500px;">
             <div class="v2-modal-head">
-                <div><span class="tag-gold">✦ استوديو الهوية البصرية</span><h3 class="text-gold">تخصيص ألوان الواجهة</h3></div>
+                <div><span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> استوديو الهوية البصرية</span><h3 class="text-gold">تخصيص ألوان الواجهة</h3></div>
                 <button class="tactile-btn icon-btn-flat" onclick="closeAppearanceSettings()" aria-label="إغلاق"><i class="fas fa-times"></i></button>
             </div>
             <p class="appearance-external-note">اختر من الثيمات الداكنة المتناسقة أو خصص الألوان بحرية مع الضبط التلقائي للوضوح والتباين:</p>

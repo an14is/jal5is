@@ -429,7 +429,7 @@
         if ('letterSpacing' in ctx) ctx.letterSpacing = `${shortSide * .0018}px`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.direction = 'ltr';
-        ctx.fillText('pathElya | Jali4s', width / 2, height * .965);
+        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .085);
         ctx.restore();
     }
 

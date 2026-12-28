@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090B0E">
+  <meta name="description" content="لوحة الإدارة المستقلة لخزانة علوم العترة">
+  <title>إدارة خزانة العترة</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./admin.css">
+</head>
+<body>
+  <main class="app-shell">
+    <section id="login-screen" class="login-screen" aria-labelledby="login-title">
+      <div class="brand-mark" aria-hidden="true">خ</div>
+      <p class="eyebrow">لوحة تحكم خاصة</p>
+      <h1 id="login-title">إدارة خزانة العترة</h1>
+      <p class="muted intro">اتصل بمستودع GitHub لإدارة إعدادات التطبيق عن بُعد.</p>
+      <form id="login-form" class="login-card">
+        <label>
+          المستودع <span class="hint">owner/repository</span>
+          <input id="repository" name="repository" value="jalisalkulayni-maker/jal5is" autocomplete="url" required pattern="[^/]+/[^/]+" dir="ltr">
+        </label>
+        <label>
+          الفرع
+          <input id="branch" name="branch" value="main" autocomplete="off" required dir="ltr">
+        </label>
+        <label>
+          مفتاح GitHub Fine-Grained
+          <input id="token" name="token" type="password" autocomplete="new-password" placeholder="github_pat_…" required dir="ltr">
+          <span class="hint">يُحفظ على هذا الجهاز فقط، ولا يُرسل إلا إلى GitHub.</span>
+        </label>
+        <label>
+          قفل محلي اختياري — ٤ أرقام
+          <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" placeholder="اتركه فارغاً للتخطي" dir="ltr">
+          <span class="hint">قفل محلي بسيط لهذا الجهاز، وليس بديلاً عن حماية الجهاز.</span>
+        </label>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button class="button button-gold button-wide" type="submit">
+          <span class="button-label">اتصال آمن</span><span class="spinner" aria-hidden="true"></span>
+        </button>
+      </form>
+      <p class="privacy-note"><span aria-hidden="true">◈</span> لا يُضمّن المفتاح في ملفات التطبيق أو في المستودع.</p>
+    </section>
+
+    <section id="lock-screen" class="login-screen" aria-labelledby="lock-title" hidden>
+      <div class="brand-mark" aria-hidden="true">خ</div>
+      <p class="eyebrow">جلسة محمية محلياً</p>
+      <h1 id="lock-title">مرحباً بعودتك</h1>
+      <p class="muted intro">أدخل رمز الجهاز المحلي لمتابعة إدارة الإعدادات.</p>
+      <form id="unlock-form" class="login-card">
+        <label>الرمز المحلي
+          <input id="unlock-pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required dir="ltr">
+        </label>
+        <p id="unlock-error" class="form-error" role="alert" hidden></p>
+        <button class="button button-gold button-wide" type="submit">فتح اللوحة</button>
+        <button id="locked-logout" class="button button-quiet button-wide" type="button">تسجيل خروج ومسح المفتاح</button>
+      </form>
+    </section>
+
+    <section id="dashboard" class="dashboard" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark brand-mark-small" aria-hidden="true">خ</div>
+          <div>
+            <p class="eyebrow">خزانة علوم العترة</p>
+            <h1>إدارة خزانة العترة</h1>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="connection-badge" class="connection-badge"><span class="connection-dot"></span><span>متصل</span></span>
+          <button id="refresh-button" class="button button-outline button-small" type="button" aria-label="تحديث الإعدادات">↻ <span>تحديث</span></button>
+          <button id="logout-button" class="button button-quiet button-small" type="button">تسجيل خروج</button>
+        </div>
+      </header>
+
+      <div class="dashboard-heading">
+        <div>
+          <p class="eyebrow">إعدادات التطبيق المباشرة</p>
+          <h2>مركز التحكم</h2>
+          <p id="last-updated" class="muted small">جارٍ تحميل الإعدادات…</p>
+        </div>
+        <button id="publish-top" class="button button-gold publish-top" type="button">
+          <span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <form id="config-form">
+        <section class="control-card announcement-card">
+          <div class="card-heading">
+            <div class="section-icon" aria-hidden="true">✦</div>
+            <div><p class="eyebrow">رسائل التطبيق</p><h2>بانر الإعلان والتنبيه</h2></div>
+            <label class="switch" aria-label="تفعيل بانر الإعلان">
+              <input id="announcement-enabled" type="checkbox"><span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="card-content">
+            <div class="field-grid">
+              <label>نمط الإعلان
+                <select id="announcement-style">
+                  <option value="gold">ذهبي فخم</option>
+                  <option value="emerald">زمردي</option>
+                  <option value="alert">تنبيه مهم</option>
+                </select>
+              </label>
+              <label>عنوان الإعلان<input id="announcement-title" type="text" maxlength="180"></label>
+            </div>
+            <label>نص الإعلان<textarea id="announcement-text" rows="3" maxlength="1200"></textarea></label>
+            <div class="field-grid">
+              <label>نص الزر — اختياري<input id="announcement-button-text" type="text" maxlength="100"></label>
+              <label>رابط الزر — اختياري<input id="announcement-button-url" type="url" dir="ltr" placeholder="https://"></label>
+            </div>
+            <div class="inline-controls">
+              <label class="switch-row"><span>السماح بإخفاء الإعلان</span><span class="switch"><input id="announcement-dismissible" type="checkbox"><span class="switch-track"></span></span></label>
+              <button id="new-announcement" class="button button-outline" type="button">توليد إعلان جديد (إظهار للجميع)</button>
+            </div>
+            <p class="field-note">المعرّف الحالي: <code id="announcement-id">—</code></p>
+          </div>
+        </section>
+
+        <section class="control-card">
+          <div class="card-heading">
+            <div class="section-icon" aria-hidden="true">۞</div>
+            <div><p class="eyebrow">نور الرواية</p><h2>حديث اليوم المثبّت <span class="subtitle">(كلامكم نور)</span></h2></div>
+            <label class="switch" aria-label="تفعيل حديث اليوم">
+              <input id="hadith-enabled" type="checkbox"><span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="card-content">
+            <label>نص الحديث<textarea id="hadith-text" rows="4" maxlength="3000"></textarea></label>
+            <label>المصدر<input id="hadith-source" type="text" maxlength="240"></label>
+          </div>
+        </section>
+
+        <section class="control-card maintenance-card">
+          <div class="card-heading">
+            <div class="section-icon" aria-hidden="true">!</div>
+            <div><p class="eyebrow">إيقاف مؤقت</p><h2>وضع الصيانة</h2></div>
+            <label class="switch" aria-label="تفعيل وضع الصيانة">
+              <input id="maintenance-enabled" type="checkbox"><span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="card-content">
+            <p class="field-note">قفل التطبيق مؤقتاً أثناء الصيانة. استخدم رابط المعاينة لتجاوز القفل على الموقع.</p>
+            <div class="field-grid">
+              <label>عنوان الصيانة<input id="maintenance-title" type="text" maxlength="180"></label>
+              <label>رسالة الصيانة<input id="maintenance-message" type="text" maxlength="500"></label>
+            </div>
+            <a id="preview-link" class="text-link" href="?adminBypass=1" target="_blank" rel="noopener noreferrer">↗ معاينة الموقع مع تجاوز الصيانة</a>
+          </div>
+        </section>
+
+        <section class="control-card">
+          <div class="card-heading">
+            <div class="section-icon" aria-hidden="true">◉</div>
+            <div><p class="eyebrow">مساحات وروابط</p><h2>الميزات والقناة</h2></div>
+          </div>
+          <div class="card-content">
+            <label class="switch-row feature-toggle"><span><strong>استوديو البطاقات</strong><small>إتاحة ميزة إنشاء البطاقات داخل التطبيق</small></span><span class="switch"><input id="studio-enabled" type="checkbox"><span class="switch-track"></span></span></label>
+            <div class="field-grid">
+              <label>اسم القناة<input id="channel-label" type="text" maxlength="120"></label>
+              <label>رابط القناة<input id="channel-url" type="url" dir="ltr" placeholder="https://"></label>
+            </div>
+          </div>
+        </section>
+
+        <section class="control-card">
+          <div class="card-heading">
+            <div class="section-icon" aria-hidden="true">⬆</div>
+            <div><p class="eyebrow">توزيع الإصدارات</p><h2>إدارة إصدار التطبيق <span class="subtitle">(APK Updates)</span></h2></div>
+          </div>
+          <div class="card-content">
+            <div class="field-grid">
+              <label>أدنى إصدار مطلوب<input id="min-app-version" type="text" inputmode="decimal" placeholder="1.0.0" dir="ltr"></label>
+              <label>رابط أحدث APK<input id="update-url" type="url" dir="ltr" placeholder="https://"></label>
+            </div>
+          </div>
+        </section>
+      </form>
+      <footer class="dashboard-footer"><span class="connection-dot"></span> تغييراتك لا تصبح مباشرة حتى تضغط على النشر.</footer>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="bottom-publish" class="bottom-publish" hidden>
+    <button id="publish-bottom" class="button button-gold button-wide" type="button">
+      <span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span>
+    </button>
+  </div>
+  <script src="./admin.js" defer></script>
+</body>
+</html>

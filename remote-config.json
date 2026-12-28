@@ -1,0 +1,33 @@
+{
+  "configVersion": 1,
+  "updatedAt": "",
+  "minAppVersion": "1.0.0",
+  "updateUrl": "",
+  "maintenance": {
+    "enabled": false,
+    "title": "تحديثات جارية في خزانة علوم العترة",
+    "message": "نعمل الآن على تطوير المكتبة وإضافة مزايا جديدة، نعود إليكم قريباً بإذن الله."
+  },
+  "announcement": {
+    "enabled": false,
+    "id": "ann-1",
+    "style": "gold",
+    "title": "",
+    "text": "",
+    "buttonText": "",
+    "buttonUrl": "",
+    "dismissible": true
+  },
+  "pinnedHadith": {
+    "enabled": false,
+    "text": "",
+    "source": ""
+  },
+  "channel": {
+    "label": "",
+    "url": ""
+  },
+  "features": {
+    "studioEnabled": true
+  }
+}

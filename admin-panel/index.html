@@ -85,6 +85,22 @@
         </button>
       </div>
 
+      <section class="control-card stats-card" aria-labelledby="stats-title">
+        <div class="card-heading">
+          <div class="section-icon" aria-hidden="true">⌁</div>
+          <div><p class="eyebrow">متابعة مباشرة</p><h2 id="stats-title">إحصائيات التطبيق والزوار</h2></div>
+          <button id="stats-refresh" class="button button-outline button-small stats-refresh" type="button">↻ <span>تحديث</span></button>
+        </div>
+        <div class="card-content">
+          <p id="stats-status" class="field-note" role="status" aria-live="polite">جارٍ تحميل الإحصائيات…</p>
+          <div id="stats-grid" class="stats-grid" hidden>
+            <div class="stat-box"><span>تثبيتات التطبيق (APK)</span><strong id="stats-apk-installs">—</strong></div>
+            <div class="stat-box"><span>النشطين اليوم</span><strong id="stats-daily-active">—</strong></div>
+            <div class="stat-box"><span>إجمالي الأجهزة (تطبيق + ويب)</span><strong id="stats-total-installs">—</strong></div>
+          </div>
+        </div>
+      </section>
+
       <form id="config-form">
         <section class="control-card announcement-card">
           <div class="card-heading">
@@ -173,6 +189,23 @@
             <div class="field-grid">
               <label>أدنى إصدار مطلوب<input id="min-app-version" type="text" inputmode="decimal" placeholder="1.0.0" dir="ltr"></label>
               <label>رابط أحدث APK<input id="update-url" type="url" dir="ltr" placeholder="https://"></label>
+            </div>
+          </div>
+        </section>
+
+        <section class="control-card">
+          <div class="card-heading">
+            <div class="section-icon" aria-hidden="true">◎</div>
+            <div><p class="eyebrow">قياس الاستخدام</p><h2>إعدادات الإحصائيات (Analytics)</h2></div>
+          </div>
+          <div class="card-content">
+            <div class="field-grid">
+              <label>معرّف Google Analytics (G-XXXXXXXX)
+                <input id="analytics-ga-measurement-id" type="text" inputmode="text" maxlength="32" dir="ltr" placeholder="G-XXXXXXXX">
+              </label>
+              <label>رابط Firebase Realtime Database
+                <input id="analytics-firebase-db-url" type="url" dir="ltr" placeholder="https://example-default-rtdb.firebaseio.com">
+              </label>
             </div>
           </div>
         </section>

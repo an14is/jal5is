@@ -78,6 +78,12 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .publish-top { min-width: 206px; min-height: 48px; }
 #config-form { display: grid; gap: 14px; }
 .control-card { overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: linear-gradient(145deg, #14171b, #101216 72%); box-shadow: 0 8px 25px #0002; }
+.stats-card { border-color: #3b5549; }
+.stats-refresh { margin-inline-start: auto; }
+.stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+.stat-box { min-width: 0; display: grid; gap: 10px; padding: 15px; border: 1px solid #293a32; border-radius: 11px; background: linear-gradient(145deg, #132019, #101612); }
+.stat-box span { color: #b6c8bc; font-size: 12px; line-height: 1.6; }
+.stat-box strong { color: #a7dfbd; font-size: clamp(22px, 4vw, 30px); font-weight: 600; direction: ltr; text-align: right; }
 .announcement-card { border-color: #60533b; }
 .card-heading { min-height: 75px; display: flex; align-items: center; gap: 13px; padding: 15px 18px; }
 .section-icon { width: 39px; height: 39px; flex: 0 0 39px; display: grid; place-items: center; border: 1px solid #62553d; border-radius: 11px; color: var(--gold-light); background: #252116; font-size: 17px; }
@@ -123,6 +129,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .dashboard-heading h2 { font-size: 21px; }
   .publish-top { display: none; }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
+  .stats-grid { grid-template-columns: minmax(0, 1fr); }
   .card-heading { padding: 14px; }
   .card-content { padding: 0 14px 15px; }
   .inline-controls { align-items: stretch; flex-direction: column; }

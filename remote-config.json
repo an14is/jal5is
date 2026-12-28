@@ -29,5 +29,9 @@
   },
   "features": {
     "studioEnabled": true
+  },
+  "analytics": {
+    "gaMeasurementId": "",
+    "firebaseDbUrl": ""
   }
 }

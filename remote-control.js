@@ -4,6 +4,10 @@
     var CONFIG_URL = "./remote-config.json";
     var CONFIG_CACHE_KEY = "jal5is_remote_config_cache";
     var ANNOUNCEMENT_DISMISSED_KEY = "jal5is_remote_announcement_dismissed";
+    var ANONYMOUS_UID_KEY = "jal5is_anon_uid";
+    var APK_DEVICE_KEY = "jal5is_is_apk";
+    var INSTALL_PINGED_KEY = "jal5is_install_pinged";
+    var DAILY_PING_PREFIX = "jal5is_daily_pinged_";
     var remoteState = window.Jal5isRemoteConfig = {
         config: null,
         source: "default",
@@ -39,6 +43,14 @@
         }
     }
 
+    function safeStorageRemove(key) {
+        try {
+            window.localStorage.removeItem(key);
+        } catch (error) {
+            // Remote controls remain usable when browser storage is unavailable.
+        }
+    }
+
     function safeUrl(value) {
         if (typeof value !== "string" || !value.trim()) return "";
         try {
@@ -47,6 +59,109 @@
         } catch (error) {
             return "";
         }
+    }
+
+    function isAndroidWebView() {
+        return /Android/i.test(window.navigator.userAgent || "")
+            && (/; wv\)/i.test(window.navigator.userAgent || "")
+                || /Version\/[\d.]+ Chrome\/[\d.]+ Mobile/i.test(window.navigator.userAgent || ""));
+    }
+
+    function getAppChannel() {
+        return new URLSearchParams(window.location.search).has("appVersion")
+            || window.JAL5IS_APP_VERSION || isAndroidWebView() ? "android_apk" : "web";
+    }
+
+    function getFirebaseChannel() {
+        if (new URLSearchParams(window.location.search).has("appVersion")) {
+            safeStorageSet(APK_DEVICE_KEY, "1");
+        }
+        return safeStorageGet(APK_DEVICE_KEY) === "1" ? "apk" : "web";
+    }
+
+    function calendarDate(date) {
+        return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0")
+            + "-" + String(date.getDate()).padStart(2, "0");
+    }
+
+    function getAnonymousUid() {
+        var existing = safeStorageGet(ANONYMOUS_UID_KEY);
+        if (existing && /^u_[a-f0-9]+$/i.test(existing)) return existing;
+
+        var bytes = new Uint8Array(16);
+        if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (var index = 0; index < bytes.length; index += 1) {
+                bytes[index] = Math.floor(Math.random() * 256);
+            }
+        }
+        var uid = "u_" + Array.from(bytes, function (byte) {
+            return byte.toString(16).padStart(2, "0");
+        }).join("");
+        safeStorageSet(ANONYMOUS_UID_KEY, uid);
+        return uid;
+    }
+
+    function validFirebaseDbUrl(value) {
+        if (typeof value !== "string" || !value.trim()) return "";
+        try {
+            var url = new URL(value.trim());
+            if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return "";
+            return url.href.replace(/\/+$/, "");
+        } catch (error) {
+            return "";
+        }
+    }
+
+    function sendAnalytics(config) {
+        var analytics = config.analytics || {};
+        var channel = getFirebaseChannel();
+        var measurementId = typeof analytics.gaMeasurementId === "string"
+            ? analytics.gaMeasurementId.trim() : "";
+        if (/^G-[A-Z0-9]+$/i.test(measurementId)) {
+            window.dataLayer = window.dataLayer || [];
+            window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+            if (!document.getElementById("jal5is-gtag")) {
+                var script = document.createElement("script");
+                script.id = "jal5is-gtag";
+                script.async = true;
+                script.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(measurementId);
+                document.head.appendChild(script);
+            }
+            window.gtag("js", new Date());
+            window.gtag("config", measurementId, { send_page_view: false });
+            window.gtag("event", "page_view", {
+                page_location: window.location.origin + window.location.pathname,
+                page_title: document.title,
+                app_channel: getAppChannel()
+            });
+        }
+
+        var dbUrl = validFirebaseDbUrl(analytics.firebaseDbUrl);
+        if (!dbUrl || typeof window.fetch !== "function") return;
+        var uid = getAnonymousUid();
+        var today = calendarDate(new Date());
+        function put(path, body, key) {
+            if (safeStorageGet(key)) return;
+            safeStorageSet(key, "1");
+            try {
+                window.fetch(dbUrl + "/" + path + ".json", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body),
+                    keepalive: true
+                }).then(function (response) {
+                    if (!response.ok) safeStorageRemove(key);
+                }).catch(function () {
+                    safeStorageRemove(key);
+                });
+            } catch (error) {
+                safeStorageRemove(key);
+            }
+        }
+        put("installs/" + encodeURIComponent(uid), { ch: channel, ts: Date.now() }, INSTALL_PINGED_KEY);
+        put("daily/" + today + "/" + encodeURIComponent(uid), { ch: channel }, DAILY_PING_PREFIX + today);
     }
 
     function makeElement(tag, className, text) {
@@ -209,6 +324,7 @@
 
     function applyConfig(config) {
         remoteState.config = config;
+        sendAnalytics(config);
         renderMaintenance(config);
         renderAnnouncement(config);
         applyPinnedHadith(config);

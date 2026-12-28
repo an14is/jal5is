@@ -181,6 +181,9 @@
     setValue("channel-url", channel ? channel[state.keys.channelUrl] : config[state.keys.channelUrl]);
     setValue("min-app-version", config.minAppVersion);
     setValue("update-url", config.updateUrl);
+    const analytics = config.analytics && typeof config.analytics === "object" ? config.analytics : {};
+    setValue("analytics-ga-measurement-id", analytics.gaMeasurementId);
+    setValue("analytics-firebase-db-url", analytics.firebaseDbUrl);
 
     const badge = element("connection-badge");
     badge.classList.remove("is-offline");
@@ -188,6 +191,7 @@
     const preview = new URL("../", window.location.href);
     preview.searchParams.set("adminBypass", "1");
     element("preview-link").href = preview.href;
+    loadLiveStats(analytics.firebaseDbUrl);
   }
 
   function collectConfig(base) {
@@ -228,7 +232,63 @@
     }
     config.minAppVersion = element("min-app-version").value.trim();
     config.updateUrl = element("update-url").value.trim();
+    config.analytics = {
+      ...(config.analytics || {}),
+      gaMeasurementId: element("analytics-ga-measurement-id").value.trim(),
+      firebaseDbUrl: element("analytics-firebase-db-url").value.trim(),
+    };
     return config;
+  }
+
+  function firebaseDatabaseUrl(value) {
+    if (typeof value !== "string" || !value.trim()) return "";
+    try {
+      const url = new URL(value.trim());
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return "";
+      return url.href.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function countEntries(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value).length : 0;
+  }
+
+  function calendarDate(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+
+  async function loadLiveStats(configuredUrl) {
+    const status = element("stats-status");
+    const grid = element("stats-grid");
+    const dbUrl = firebaseDatabaseUrl(configuredUrl);
+    if (!dbUrl) {
+      grid.hidden = true;
+      status.textContent = configuredUrl ? "رابط قاعدة البيانات غير صالح؛ يجب أن يبدأ بـ https://." : "أضف رابط Firebase في إعدادات Analytics لعرض الإحصائيات.";
+      return;
+    }
+    status.textContent = "جارٍ تحميل الإحصائيات…";
+    try {
+      const today = calendarDate(new Date());
+      const [installsResponse, dailyResponse] = await Promise.all([
+        fetch(`${dbUrl}/installs.json?shallow=false`, { cache: "no-store" }),
+        fetch(`${dbUrl}/daily/${today}.json`, { cache: "no-store" }),
+      ]);
+      if (!installsResponse.ok || !dailyResponse.ok) {
+        throw new Error(`HTTP ${!installsResponse.ok ? installsResponse.status : dailyResponse.status}`);
+      }
+      const [installs, daily] = await Promise.all([installsResponse.json(), dailyResponse.json()]);
+      const installEntries = installs && typeof installs === "object" && !Array.isArray(installs) ? Object.values(installs) : [];
+      element("stats-apk-installs").textContent = installEntries.filter((entry) => entry && entry.ch === "apk").length.toLocaleString("ar");
+      element("stats-total-installs").textContent = installEntries.length.toLocaleString("ar");
+      element("stats-daily-active").textContent = countEntries(daily).toLocaleString("ar");
+      grid.hidden = false;
+      status.textContent = `آخر تحديث: ${new Date().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}`;
+    } catch {
+      grid.hidden = true;
+      status.textContent = "تعذّر تحميل الإحصائيات. تحقق من رابط Firebase وإعدادات الوصول ثم أعد المحاولة.";
+    }
   }
 
   function showError(target, message) {
@@ -418,6 +478,10 @@
     } finally {
       element("refresh-button").disabled = false;
     }
+  });
+
+  element("stats-refresh").addEventListener("click", () => {
+    loadLiveStats(element("analytics-firebase-db-url").value.trim());
   });
 
   element("publish-top").addEventListener("click", publish);

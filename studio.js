@@ -3,6 +3,7 @@
 
     const STORAGE_KEY = 'jal5is_studio_payload';
     const FAVORITE_KEY = 'jal5is_studio_favorite';
+    const PRESETS_KEY = 'jal5is_studio_presets';
     const canvas = document.getElementById('artwork');
     const ctx = canvas.getContext('2d');
     const payload = readPayload();
@@ -10,20 +11,26 @@
         .filter(Boolean).join(' • ');
     const defaults = {
         theme: 'obsidian', light: true, grain: true, font: 'Amiri', fontSize: 64,
-        lineHeight: 1.8, align: 'center', text: payload.text || 'قال أمير المؤمنين عليّ بن أبي طالب عليه السلام:\n«العِلْمُ وِرَاثَةٌ كَرِيمَةٌ، وَالأَدَبُ حُلَلٌ مُجَدَّدَةٌ، وَالفِكْرُ مِرْآةٌ صَافِيَةٌ».\n\nمن وصايا أمير المؤمنين عليه السلام في العلم والأدب.',
+        lineHeight: 2.15, align: 'center', text: payload.text || 'قال أمير المؤمنين عليّ بن أبي طالب عليه السلام:\n«العِلْمُ وِرَاثَةٌ كَرِيمَةٌ، وَالأَدَبُ حُلَلٌ مُجَدَّدَةٌ، وَالفِكْرُ مِرْآةٌ صَافِيَةٌ».\n\nمن وصايا أمير المؤمنين عليه السلام في العلم والأدب.',
         glass: true, glassOpacity: 76, padding: 54, frame: 'geometric', ratio: 'portrait',
-        quality: 1, emblem: true, source: true, sourceText: sourceDefault, stamp: true, stampOpacity: 82
+        quality: 1, emblem: true, source: true, sourceText: sourceDefault,
+        honorifics: true, splitIsnad: true, carousel: true, layout: 'glass', slide: 0
     };
     let state = { ...defaults };
     let undoStack = [];
     let redoStack = [];
     let renderQueued = false;
+    let diacriticsOriginalText = null;
 
     const themes = {
         obsidian: { bg: '#0A0C0F', accent: '#D6B46C', text: '#F3EBDD', muted: '#B7A989', glass: 'rgba(11,14,17,', edge: '#806638' },
         ivory: { bg: '#F4EFE6', accent: '#8F6F3E', text: '#332719', muted: '#806e58', glass: 'rgba(255,250,241,', edge: '#aa8958' },
-        emerald: { bg: '#0A241E', accent: '#D6B46C', text: '#F1EADB', muted: '#b8c5b9', glass: 'rgba(7,34,28,', edge: '#6a9b7e' },
-        lapis: { bg: '#0C1930', accent: '#D9B968', text: '#F1EEE5', muted: '#b8c1d1', glass: 'rgba(10,23,45,', edge: '#687a9a' }
+        emerald: { bg: '#071F19', accent: '#D6B46C', text: '#F1EADB', muted: '#b8c5b9', glass: 'rgba(7,31,25,', edge: '#6a9b7e' },
+        lapis: { bg: '#0C1930', accent: '#D9B968', text: '#F1EEE5', muted: '#b8c1d1', glass: 'rgba(10,23,45,', edge: '#687a9a' },
+        burgundy: { bg: '#240B12', accent: '#D7B978', text: '#F4EBDD', muted: '#c9b99b', glass: 'rgba(36,11,18,', edge: '#9b6755' },
+        najaf: { bg: '#091124', accent: '#DCC58A', text: '#F1EEE5', muted: '#c8c5bb', glass: 'rgba(9,17,36,', edge: '#71809b' },
+        pearl: { bg: '#F5F4F0', accent: '#8D6945', text: '#30291f', muted: '#6f6252', glass: 'rgba(255,255,252,', edge: '#9b7957' },
+        damascus: { bg: '#1A120C', accent: '#D6A66A', text: '#F3E7D2', muted: '#c5ad8c', glass: 'rgba(26,18,12,', edge: '#9a623d' }
     };
     const dimensions = {
         portrait: { width: 1080, height: 1350, label: '4:5 • 1080×1350 px' },
@@ -64,6 +71,7 @@
         if (state[key] === value) return;
         if (record) remember();
         state[key] = value;
+        updateSlideControls();
         queueRender();
     }
 
@@ -88,7 +96,7 @@
             lineHeight: 'lineHeight', hadithEditor: 'text', glassToggle: 'glass',
             glassOpacity: 'glassOpacity', padding: 'padding', frameStyle: 'frame', aspectRatio: 'ratio',
             emblemToggle: 'emblem', sourceToggle: 'source', sourceText: 'sourceText',
-            stampToggle: 'stamp', stampOpacity: 'stampOpacity'
+            honorificToggle: 'honorifics', isnadToggle: 'splitIsnad', carouselToggle: 'carousel'
         };
         Object.entries(mappings).forEach(([id, key]) => {
             const el = document.getElementById(id);
@@ -99,13 +107,70 @@
         document.querySelectorAll('[data-theme]').forEach(el => el.classList.toggle('selected', el.dataset.theme === state.theme));
         document.querySelectorAll('[data-align]').forEach(el => el.classList.toggle('selected', el.dataset.align === state.align));
         document.querySelectorAll('[data-quality]').forEach(el => el.classList.toggle('selected', Number(el.dataset.quality) === state.quality));
+        document.querySelectorAll('[data-layout]').forEach(el => el.classList.toggle('selected', el.dataset.layout === state.layout));
         document.getElementById('fontSizeValue').textContent = state.fontSize;
-        document.getElementById('lineHeightValue').textContent = Number(state.lineHeight).toFixed(1);
+        document.getElementById('lineHeightValue').textContent = Number(state.lineHeight).toFixed(2).replace(/0$/u, '');
         document.getElementById('glassOpacityValue').textContent = `${state.glassOpacity}%`;
         document.getElementById('paddingValue').textContent = state.padding;
-        document.getElementById('stampOpacityValue').textContent = `${state.stampOpacity}%`;
         document.getElementById('dimensionPill').textContent = dimensions[state.ratio].label;
         document.querySelector('#downloadPng strong').textContent = `تنزيل PNG بدقة ${state.quality === 2 ? '2K' : 'HD'}`;
+        updateSlideControls();
+    }
+
+    function slideTexts() {
+        const text = state.carousel ? String(state.text || '').trim() : '';
+        if (!text || text.length < 420) return [String(state.text || '')];
+        const sentences = text.split(/(?<=[.!؟؛])\s+|\n{2,}/u).filter(Boolean);
+        const units = [];
+        sentences.forEach(sentence => {
+            if (sentence.length <= 440) {
+                units.push(sentence.trim());
+                return;
+            }
+            let part = '';
+            sentence.split(/\s+/u).forEach(word => {
+                if (part && `${part} ${word}`.length > 360) {
+                    units.push(part);
+                    part = word;
+                } else part = part ? `${part} ${word}` : word;
+            });
+            if (part) units.push(part);
+        });
+        const count = Math.max(2, Math.ceil(text.length / 420));
+        const target = text.length / count;
+        const slides = [];
+        let current = '';
+        units.forEach((unit, index) => {
+            const remainingUnits = units.length - index;
+            const remainingSlides = count - slides.length;
+            if (current && slides.length < count - 1
+                && current.length + unit.length > target
+                && remainingUnits >= remainingSlides) {
+                slides.push(current.trim());
+                current = '';
+            }
+            current = current ? `${current} ${unit}` : unit;
+        });
+        if (current) slides.push(current.trim());
+        return slides.length > 1 ? slides : [text];
+    }
+
+    function updateSlideControls() {
+        const slides = slideTexts();
+        state.slide = Math.max(0, Math.min(Number(state.slide) || 0, slides.length - 1));
+        const switcher = document.getElementById('slideSwitcher');
+        const selector = document.getElementById('slideSelect');
+        switcher.hidden = slides.length < 2;
+        document.getElementById('downloadSlides').hidden = slides.length < 2;
+        selector.replaceChildren(...slides.map((_, index) => {
+            const option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = `${index + 1} / ${slides.length}`;
+            option.selected = index === state.slide;
+            return option;
+        }));
+        document.getElementById('previousSlide').disabled = state.slide === 0;
+        document.getElementById('nextSlide').disabled = state.slide >= slides.length - 1;
     }
 
     function wrappedLines(text, maxWidth, font) {
@@ -149,13 +214,16 @@
 
         const marginX = width * (state.ratio === 'wide' ? .12 : .09);
         const headerY = height * .09;
-        const sourceY = height * .91;
-        const usableTop = height * .22;
-        const usableBottom = height * .78;
+        const sourceY = height * .875;
+        const usableTop = height * .205;
+        const usableBottom = height * .805;
         const maxPanelWidth = width - marginX * 2;
         const sidePadding = Math.min(state.padding, maxPanelWidth * .12);
         const textMaxWidth = Math.max(180, maxPanelWidth - sidePadding * 2);
-        const { isnad, matn } = splitOpeningIsnad(state.text);
+        const slides = slideTexts();
+        const selectedText = slides[state.slide] || state.text;
+        const renderedText = state.honorifics ? expandHonorifics(selectedText) : selectedText;
+        const { isnad, matn } = state.splitIsnad ? splitOpeningIsnad(renderedText) : { isnad: '', matn: renderedText };
         let fontSize = Number(state.fontSize);
         let isnadLines;
         let matnLines;
@@ -164,6 +232,9 @@
         let lineSpacing;
         let textGap;
         let panelHeight;
+        let verticalPadding;
+        const isContinuation = slides.length > 1 && state.slide < slides.length - 1;
+        const continuationHeight = isContinuation ? 36 : 0;
         const availableHeight = usableBottom - usableTop;
         const minimumSize = 12;
         do {
@@ -171,55 +242,121 @@
             ctx.font = `${isnadFontSize}px "${state.font}", serif`;
             isnadLines = isnad ? wrappedLines(isnad, textMaxWidth, ctx.font) : [];
             ctx.font = `${fontSize}px "${state.font}", serif`;
-            matnLines = wrappedLines(matn, textMaxWidth, ctx.font);
-            lineSpacing = Math.max(fontSize * 1.25, fontSize * Number(state.lineHeight));
-            isnadLineSpacing = isnadFontSize * 1.55;
-            textGap = isnadLines.length ? fontSize * .32 : 0;
-            panelHeight = isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing + sidePadding * 2;
+            matnLines = wrapHighlightedLines(matn, textMaxWidth, ctx.font);
+            lineSpacing = Math.max(fontSize * 1.8, fontSize * Number(state.lineHeight));
+            isnadLineSpacing = isnadFontSize * 1.8;
+            textGap = isnadLines.length ? fontSize * .42 : 0;
+            verticalPadding = Math.max(62, sidePadding * 1.18, fontSize * .95);
+            panelHeight = isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing
+                + verticalPadding * 2 + continuationHeight;
             if (panelHeight <= availableHeight || fontSize <= minimumSize) break;
             fontSize -= 1;
         } while (fontSize > minimumSize);
 
         const panelWidth = maxPanelWidth;
-        if (panelHeight > availableHeight) {
-            const contentLines = isnadLines.length + matnLines.length;
-            lineSpacing = Math.min(lineSpacing, (availableHeight - sidePadding * 2) / contentLines);
-            fontSize = Math.min(fontSize, lineSpacing / Number(state.lineHeight));
-            isnadFontSize = fontSize * .76;
-            isnadLineSpacing = isnadFontSize * 1.55;
-            textGap = isnadLines.length ? fontSize * .32 : 0;
-            ctx.font = `${fontSize}px "${state.font}", serif`;
-            panelHeight = Math.min(availableHeight,
-                isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing + sidePadding * 2);
-        }
+        panelHeight = Math.min(panelHeight, availableHeight);
         const panelX = (width - panelWidth) / 2;
         const panelY = (usableTop + usableBottom - panelHeight) / 2;
         drawHeader(width, headerY, theme);
-        drawGlass(panelX, panelY, panelWidth, panelHeight, theme);
+        if (state.layout === 'editorial') {
+            drawShamsa(width / 2, panelY + panelHeight / 2, Math.min(width, panelHeight) * .3, theme, .085);
+            drawEditorialAccent(panelX, panelY, panelWidth, panelHeight, theme);
+        } else {
+            drawGlass(panelX, panelY, panelWidth, panelHeight, theme);
+            if (state.layout === 'arch') drawArch(panelX, panelY, panelWidth, panelHeight, theme);
+        }
         drawFrame(width, height, theme);
 
-        const fullTextHeight = isnadLines.length * isnadLineSpacing + textGap + matnLines.length * lineSpacing;
-        const textTop = panelY + (panelHeight - fullTextHeight) / 2 + fontSize * .82;
+        const textTop = panelY + verticalPadding + fontSize * .94;
         ctx.textBaseline = 'alphabetic';
-        ctx.textAlign = state.align;
+        const editorial = state.layout === 'editorial';
+        ctx.textAlign = editorial ? 'right' : state.align;
         ctx.direction = 'rtl';
-        const textX = state.align === 'right' ? width - marginX - sidePadding : width / 2;
+        const textX = editorial || state.align === 'right' ? width - marginX - sidePadding : width / 2;
         if (isnadLines.length) {
             ctx.font = `${isnadFontSize}px "${state.font}", serif`;
-            ctx.fillStyle = state.theme === 'ivory' ? '#8F6F3E' : '#DFC285';
+            ctx.fillStyle = theme.accent;
             isnadLines.forEach((line, index) => {
                 if (line) ctx.fillText(line, textX, textTop + index * isnadLineSpacing, textMaxWidth);
             });
         }
         ctx.font = `${fontSize}px "${state.font}", serif`;
-        ctx.fillStyle = state.theme === 'ivory' ? theme.text : '#FAF6EE';
         const matnTop = textTop + isnadLines.length * isnadLineSpacing + textGap;
         matnLines.forEach((line, index) => {
-            if (line) ctx.fillText(line, textX, matnTop + index * lineSpacing, textMaxWidth);
+            if (line.length) drawHighlightedLine(line, textX, matnTop + index * lineSpacing, theme, editorial || state.align === 'right');
         });
+        if (slides.length > 1) drawSlideMarkers(width, panelX, panelY, panelWidth, panelHeight, theme, slides.length, state.slide);
         drawSource(width, height, sourceY, theme);
         drawStamp(width, height, theme);
         document.getElementById('dimensionPill').textContent = `${width * scale}×${height * scale} px • ${state.ratio === 'portrait' ? '4:5' : state.ratio === 'story' ? '9:16' : state.ratio === 'square' ? '1:1' : '16:9'}`;
+    }
+
+    function expandHonorifics(text) {
+        return String(text).replace(/\(\s*عج\s*\)/gu, 'عجل الله فرجه')
+            .replace(/\(\s*ص\s*\)/gu, 'صلى الله عليه وآله')
+            .replace(/\(\s*ع\s*\)/gu, 'عليه السلام');
+    }
+
+    function wrapHighlightedLines(text, maxWidth, font) {
+        ctx.font = font;
+        const lines = [];
+        let line = [];
+        let lineText = '';
+        const append = (value, gold) => {
+            if (!value) return;
+            const prior = line[line.length - 1];
+            if (prior && prior.gold === gold) prior.text += value;
+            else line.push({ text: value, gold });
+            lineText += value;
+        };
+        const flush = () => {
+            lines.push(line);
+            line = [];
+            lineText = '';
+        };
+        const tokens = String(text).split(/(\*\*[\s\S]+?\*\*|\n)/gu);
+        tokens.forEach(token => {
+            if (token === '\n') {
+                flush();
+                return;
+            }
+            const gold = token.startsWith('**') && token.endsWith('**');
+            const value = gold ? token.slice(2, -2) : token;
+            value.split(/(\s+)/u).forEach(part => {
+                if (!part) return;
+                if (/^\s+$/u.test(part)) {
+                    if (lineText && !lineText.endsWith(' ')) append(' ', gold);
+                    return;
+                }
+                const candidate = `${lineText}${lineText && !lineText.endsWith(' ') ? ' ' : ''}${part}`;
+                if (lineText.trim() && ctx.measureText(candidate).width > maxWidth) {
+                    while (line.length && line[line.length - 1].text.endsWith(' ')) {
+                        line[line.length - 1].text = line[line.length - 1].text.slice(0, -1);
+                        lineText = lineText.slice(0, -1);
+                    }
+                    flush();
+                } else if (lineText && !lineText.endsWith(' ')) append(' ', gold);
+                append(part, gold);
+            });
+        });
+        if (line.length || !lines.length) flush();
+        return lines;
+    }
+
+    function drawHighlightedLine(runs, anchorX, y, theme, rightAligned) {
+        const width = runs.reduce((sum, run) => sum + ctx.measureText(run.text).width, 0);
+        let x = rightAligned ? anchorX : anchorX + width / 2;
+        ctx.textAlign = 'right';
+        ctx.direction = 'rtl';
+        ctx.fillStyle = theme.text;
+        runs.forEach(run => {
+            ctx.fillStyle = run.gold ? '#F3D58E' : theme.text;
+            ctx.shadowColor = run.gold ? '#D6B46C88' : 'transparent';
+            ctx.shadowBlur = run.gold ? 9 : 0;
+            ctx.fillText(run.text, x, y);
+            x -= ctx.measureText(run.text).width;
+        });
+        ctx.shadowBlur = 0;
     }
 
     function splitOpeningIsnad(text) {
@@ -239,23 +376,15 @@
     }
 
     function paintAtmosphere(width, height, theme) {
-        const gradient = ctx.createLinearGradient(width * .1, 0, width * .85, height);
-        gradient.addColorStop(0, theme.bg);
-        gradient.addColorStop(.5, state.theme === 'ivory' ? '#eee5d7' : theme.bg);
-        gradient.addColorStop(1, state.theme === 'obsidian' ? '#11151a' : theme.bg);
-        ctx.fillStyle = gradient;
+        ctx.fillStyle = theme.bg;
         ctx.fillRect(0, 0, width, height);
         if (state.light) {
             ctx.save();
-            if (state.theme === 'ivory') {
-                const archShade = ctx.createLinearGradient(0, height * .04, 0, height * .64);
-                archShade.addColorStop(0, 'rgba(115,84,43,.055)');
-                archShade.addColorStop(.55, 'rgba(115,84,43,.035)');
+            if (state.theme === 'ivory' || state.theme === 'pearl') {
+                const archShade = ctx.createRadialGradient(width * .5, height * .08, width * .03, width * .5, height * .08, width * .58);
+                archShade.addColorStop(0, state.theme === 'ivory' ? 'rgba(115,84,43,.11)' : 'rgba(122,103,79,.075)');
+                archShade.addColorStop(.52, state.theme === 'ivory' ? 'rgba(115,84,43,.035)' : 'rgba(122,103,79,.025)');
                 archShade.addColorStop(1, 'rgba(115,84,43,0)');
-                const archFade = ctx.createRadialGradient(width / 2, height * .12, width * .08, width / 2, height * .12, width * .49);
-                archFade.addColorStop(0, 'rgba(115,84,43,0)');
-                archFade.addColorStop(.55, 'rgba(115,84,43,.06)');
-                archFade.addColorStop(1, 'rgba(115,84,43,0)');
                 ctx.save();
                 ctx.filter = `blur(${width * .018}px)`;
                 ctx.beginPath();
@@ -269,32 +398,45 @@
                 ctx.fillStyle = archShade;
                 ctx.fill();
                 ctx.restore();
-                ctx.fillStyle = archFade;
-                ctx.fillRect(0, 0, width, height * .68);
+                if (state.theme === 'pearl') {
+                    ctx.save();
+                    ctx.globalAlpha = .10;
+                    ctx.strokeStyle = '#90795d';
+                    ctx.lineWidth = Math.max(1, width * .001);
+                    ctx.filter = `blur(${width * .006}px)`;
+                    [[.13, .28, .32, .42], [.78, .16, .61, .34], [.18, .76, .38, .65]].forEach(([sx, sy, ex, ey], index) => {
+                        ctx.beginPath();
+                        ctx.moveTo(width * sx, height * sy);
+                        ctx.bezierCurveTo(width * (sx + .11), height * (sy + (index % 2 ? .12 : -.08)),
+                            width * (ex - .08), height * (ey + .1), width * ex, height * ey);
+                        ctx.stroke();
+                    });
+                    ctx.restore();
+                }
             } else {
-                const warmGlow = ctx.createRadialGradient(width * .08, height * .04, 0, width * .08, height * .04, width * .92);
-                warmGlow.addColorStop(0, state.theme === 'emerald' ? 'rgba(83,181,143,.16)' : 'rgba(214,180,108,0.16)');
-                warmGlow.addColorStop(.3, state.theme === 'emerald' ? 'rgba(54,145,110,.08)' : 'rgba(214,180,108,.075)');
-                warmGlow.addColorStop(.68, state.theme === 'emerald' ? 'rgba(54,145,110,.025)' : 'rgba(214,180,108,.022)');
-                warmGlow.addColorStop(1, 'rgba(214,180,108,0)');
-                ctx.fillStyle = warmGlow;
-                ctx.fillRect(0, 0, width, height);
-                const ambientWash = ctx.createRadialGradient(width * .18, height * .24, 0, width * .18, height * .24, width * .58);
-                ambientWash.addColorStop(0, state.theme === 'lapis' ? 'rgba(217,185,104,.075)' : 'rgba(214,180,108,.055)');
-                ambientWash.addColorStop(.55, 'rgba(214,180,108,.018)');
-                ambientWash.addColorStop(1, 'rgba(214,180,108,0)');
-                ctx.fillStyle = ambientWash;
-                ctx.fillRect(0, 0, width, height * .8);
+                const glow = {
+                    obsidian: '214,180,108', emerald: '83,181,143', lapis: '217,185,104',
+                    burgundy: '225,185,126', najaf: '199,185,135', damascus: '205,132,76'
+                }[state.theme] || '214,180,108';
+                [[.12, .12, .7, .14], [.86, .42, .58, .075], [.45, .84, .54, .045]].forEach(([cx, cy, radius, alpha]) => {
+                    const glowWash = ctx.createRadialGradient(width * cx, height * cy, 0, width * cx, height * cy, width * radius);
+                    glowWash.addColorStop(0, `rgba(${glow},${alpha})`);
+                    glowWash.addColorStop(.42, `rgba(${glow},${alpha * .42})`);
+                    glowWash.addColorStop(1, `rgba(${glow},0)`);
+                    ctx.fillStyle = glowWash;
+                    ctx.fillRect(0, 0, width, height);
+                });
             }
             const vignette = ctx.createRadialGradient(width * .5, height * .45, Math.min(width, height) * .18,
                 width * .5, height * .45, Math.max(width, height) * .76);
             vignette.addColorStop(0, 'rgba(0,0,0,0)');
             vignette.addColorStop(.62, 'rgba(0,0,0,.025)');
-            vignette.addColorStop(1, state.theme === 'ivory' ? 'rgba(74,52,28,.12)' : 'rgba(0,0,0,.22)');
+            vignette.addColorStop(1, state.theme === 'ivory' || state.theme === 'pearl' ? 'rgba(74,52,28,.09)' : 'rgba(0,0,0,.22)');
             ctx.fillStyle = vignette;
             ctx.fillRect(0, 0, width, height);
             ctx.restore();
         }
+        if (state.theme === 'najaf') drawShamsa(width / 2, height * .52, Math.min(width, height) * .31, theme, .09);
         if (state.grain) {
             let seed = 73;
             ctx.save();
@@ -341,7 +483,7 @@
     }
 
     function drawGlass(x, y, width, height, theme) {
-        if (!state.glass) return;
+        if (!state.glass && state.layout !== 'arch') return;
         ctx.save();
         const alpha = Math.max(.2, Math.min(.96, Number(state.glassOpacity) / 100));
         const frosted = ctx.createLinearGradient(x, y, x, y + height);
@@ -362,6 +504,74 @@
         const gleam = ctx.createLinearGradient(x, y, x + width * .5, y + height);
         gleam.addColorStop(0, '#ffffff20'); gleam.addColorStop(.35, '#ffffff00'); gleam.addColorStop(1, '#ffffff05');
         ctx.fillStyle = gleam; roundRect(x, y, width, height, 26); ctx.fill();
+        ctx.restore();
+    }
+
+    function drawShamsa(cx, cy, radius, theme, opacity) {
+        ctx.save();
+        ctx.globalAlpha = opacity;
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = Math.max(1, radius * .009);
+        for (let ring = 1; ring <= 3; ring++) {
+            const r = radius * (ring / 3);
+            ctx.beginPath();
+            for (let point = 0; point < 16; point++) {
+                const angle = -Math.PI / 2 + point * Math.PI / 8;
+                const pointRadius = r * (point % 2 === 0 ? 1 : .74);
+                const x = cx + Math.cos(angle) * pointRadius;
+                const y = cy + Math.sin(angle) * pointRadius;
+                if (point === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function drawEditorialAccent(x, y, width, height, theme) {
+        ctx.save();
+        ctx.strokeStyle = theme.accent;
+        ctx.globalAlpha = .72;
+        ctx.lineWidth = Math.max(2, width * .002);
+        ctx.beginPath();
+        ctx.moveTo(x + width - 4, y + height * .08);
+        ctx.lineTo(x + width - 4, y + height * .92);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawArch(x, y, width, height, theme) {
+        ctx.save();
+        ctx.strokeStyle = theme.accent;
+        ctx.globalAlpha = .82;
+        ctx.lineWidth = Math.max(1.4, Math.min(width, height) * .0017);
+        ctx.beginPath();
+        ctx.moveTo(x + width * .035, y + height * .9);
+        ctx.lineTo(x + width * .035, y + height * .31);
+        ctx.quadraticCurveTo(x + width * .05, y + height * .04, x + width * .5, y + height * .015);
+        ctx.quadraticCurveTo(x + width * .95, y + height * .04, x + width * .965, y + height * .31);
+        ctx.lineTo(x + width * .965, y + height * .9);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawSlideMarkers(width, x, y, panelWidth, panelHeight, theme, total, current) {
+        ctx.save();
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = `600 ${Math.max(18, width * .018)}px Cairo, sans-serif`;
+        ctx.fillStyle = theme.accent;
+        ctx.globalAlpha = .92;
+        ctx.fillText(`${(current + 1).toLocaleString('ar')} / ${total.toLocaleString('ar')}`, x + 28, y + 30);
+        if (current < total - 1) {
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+            ctx.font = `${Math.max(17, width * .017)}px "Noto Naskh Arabic", serif`;
+            ctx.globalAlpha = .72;
+            ctx.fillStyle = theme.muted;
+            ctx.fillText('← تتمة الحديث', x + panelWidth / 2, y + panelHeight - 30);
+        }
         ctx.restore();
     }
 
@@ -420,16 +630,15 @@
     }
 
     function drawStamp(width, height, theme) {
-        if (!state.stamp) return;
         ctx.save();
         const shortSide = Math.min(width, height);
-        ctx.globalAlpha = Number(state.stampOpacity) / 100;
+        ctx.globalAlpha = .72;
         ctx.fillStyle = theme.muted;
         ctx.font = `${shortSide * .02}px Arial, sans-serif`;
         if ('letterSpacing' in ctx) ctx.letterSpacing = `${shortSide * .0018}px`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.direction = 'ltr';
-        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .085);
+        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .11);
         ctx.restore();
     }
 
@@ -462,6 +671,12 @@
         document.querySelectorAll('[data-quality]').forEach(button => button.addEventListener('click', () => {
             remember(); state.quality = Number(button.dataset.quality); syncControls(); queueRender();
         }));
+        document.querySelectorAll('[data-layout]').forEach(button => button.addEventListener('click', () => {
+            remember(); state.layout = button.dataset.layout; syncControls(); queueRender();
+        }));
+        document.querySelectorAll('[data-preset-ratio]').forEach(button => button.addEventListener('click', () => {
+            remember(); state.ratio = button.dataset.presetRatio; syncControls(); queueRender();
+        }));
         const bindings = {
             lightToggle: ['light', 'checkbox'], grainToggle: ['grain', 'checkbox'],
             fontFamily: ['font', 'value'], fontSize: ['fontSize', 'number'], lineHeight: ['lineHeight', 'number'],
@@ -469,8 +684,8 @@
             glassOpacity: ['glassOpacity', 'number'], padding: ['padding', 'number'],
             frameStyle: ['frame', 'value'], aspectRatio: ['ratio', 'value'],
             emblemToggle: ['emblem', 'checkbox'], sourceToggle: ['source', 'checkbox'],
-            sourceText: ['sourceText', 'value'], stampToggle: ['stamp', 'checkbox'],
-            stampOpacity: ['stampOpacity', 'number']
+            sourceText: ['sourceText', 'value'], honorificToggle: ['honorifics', 'checkbox'],
+            isnadToggle: ['splitIsnad', 'checkbox'], carouselToggle: ['carousel', 'checkbox']
         };
         Object.entries(bindings).forEach(([id, [key, type]]) => {
             const element = document.getElementById(id);
@@ -491,6 +706,11 @@
             element.addEventListener(eventName, () => {
                 const next = type === 'checkbox' ? element.checked : type === 'number' ? Number(element.value) : element.value;
                 if (eventName === 'change') remember();
+                if (key === 'text' && diacriticsOriginalText !== null
+                    && element.value !== removeDiacritics(diacriticsOriginalText)) {
+                    diacriticsOriginalText = null;
+                    document.getElementById('diacriticsToggle').textContent = 'إزالة التشكيل';
+                }
                 setValue(key, next, false);
                 updateOutputs();
             });
@@ -518,18 +738,120 @@
         document.getElementById('backButton').addEventListener('click', returnToReader);
         document.getElementById('openExport').addEventListener('click', () => document.getElementById('exportSheet').showModal());
         document.getElementById('downloadPng').addEventListener('click', downloadPng);
+        document.getElementById('downloadSlides').addEventListener('click', downloadSlides);
+        document.getElementById('copyImage').addEventListener('click', copyImage);
         document.getElementById('shareDesign').addEventListener('click', shareDesign);
         document.getElementById('copyCitation').addEventListener('click', copyCitation);
         document.getElementById('saveFavorite').addEventListener('click', saveFavorite);
+        document.getElementById('slideSelect').addEventListener('change', event => changeSlide(Number(event.target.value)));
+        document.getElementById('previousSlide').addEventListener('click', () => changeSlide(state.slide - 1));
+        document.getElementById('nextSlide').addEventListener('click', () => changeSlide(state.slide + 1));
+        document.getElementById('artwork').addEventListener('click', focusTextEditor);
+        document.getElementById('fullscreenPreview').addEventListener('click', toggleFullscreen);
+        document.getElementById('diacriticsToggle').addEventListener('click', toggleDiacritics);
+        document.getElementById('savePreset').addEventListener('click', saveCustomPreset);
+        document.getElementById('customPresetSelect').addEventListener('change', loadCustomPreset);
         window.addEventListener('resize', queueRender);
     }
 
     function updateOutputs() {
         document.getElementById('fontSizeValue').textContent = state.fontSize;
-        document.getElementById('lineHeightValue').textContent = Number(state.lineHeight).toFixed(1);
+        document.getElementById('lineHeightValue').textContent = Number(state.lineHeight).toFixed(2).replace(/0$/u, '');
         document.getElementById('glassOpacityValue').textContent = `${state.glassOpacity}%`;
         document.getElementById('paddingValue').textContent = state.padding;
-        document.getElementById('stampOpacityValue').textContent = `${state.stampOpacity}%`;
+    }
+
+    function removeDiacritics(text) {
+        return String(text).replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/gu, '');
+    }
+
+    function toggleDiacritics() {
+        const editor = document.getElementById('hadithEditor');
+        remember();
+        if (diacriticsOriginalText === null) {
+            diacriticsOriginalText = editor.value;
+            editor.value = removeDiacritics(editor.value);
+            document.getElementById('diacriticsToggle').textContent = 'إبقاء التشكيل';
+        } else {
+            editor.value = diacriticsOriginalText;
+            diacriticsOriginalText = null;
+            document.getElementById('diacriticsToggle').textContent = 'إزالة التشكيل';
+        }
+        setValue('text', editor.value, false);
+    }
+
+    function changeSlide(index) {
+        const last = slideTexts().length - 1;
+        const next = Math.max(0, Math.min(index, last));
+        if (next === state.slide) return;
+        remember();
+        state.slide = next;
+        syncControls();
+        queueRender();
+    }
+
+    function focusTextEditor() {
+        document.querySelector('[data-tab="type"]').click();
+        const editor = document.getElementById('hadithEditor');
+        editor.closest('details').open = true;
+        editor.focus();
+    }
+
+    async function toggleFullscreen() {
+        const stage = document.querySelector('.canvas-stage');
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await stage.requestFullscreen();
+        } catch (error) {
+            setStatus(error.message || 'تعذّر فتح المعاينة الكاملة.');
+        }
+    }
+
+    function customPresetValues() {
+        const keys = ['theme', 'light', 'grain', 'font', 'fontSize', 'lineHeight', 'align',
+            'glass', 'glassOpacity', 'padding', 'frame', 'ratio', 'quality', 'emblem', 'source',
+            'sourceText', 'honorifics', 'splitIsnad', 'carousel', 'layout'];
+        return Object.fromEntries(keys.map(key => [key, state[key]]));
+    }
+
+    function readCustomPresets() {
+        try {
+            const value = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]');
+            return Array.isArray(value) ? value.filter(item => item && typeof item.name === 'string').slice(-5) : [];
+        } catch (error) {
+            console.warn('تعذرت قراءة الإعدادات المحفوظة.', error);
+            return [];
+        }
+    }
+
+    function refreshCustomPresetSelect() {
+        const select = document.getElementById('customPresetSelect');
+        const presets = readCustomPresets();
+        select.replaceChildren(new Option('إعداداتي المحفوظة', ''));
+        presets.forEach((preset, index) => select.add(new Option(preset.name, String(index))));
+    }
+
+    function saveCustomPreset() {
+        const name = window.prompt('اسم الإعداد المخصص:');
+        if (!name || !name.trim()) return;
+        try {
+            const presets = readCustomPresets();
+            presets.push({ name: name.trim().slice(0, 32), values: customPresetValues() });
+            localStorage.setItem(PRESETS_KEY, JSON.stringify(presets.slice(-5)));
+            refreshCustomPresetSelect();
+            setStatus('تم حفظ الإعداد المخصص.');
+        } catch (error) {
+            window.alert('تعذر حفظ الإعداد المخصص في هذا المتصفح.');
+        }
+    }
+
+    function loadCustomPreset(event) {
+        const index = Number(event.target.value);
+        if (!event.target.value || !Number.isInteger(index)) return;
+        const preset = readCustomPresets()[index];
+        if (!preset || !preset.values) return;
+        remember();
+        applyState({ ...state, ...preset.values, text: state.text, slide: 0 });
     }
 
     function autoBalance() {
@@ -537,7 +859,7 @@
         const count = [...state.text].length;
         const ratioFactor = { portrait: 1, story: .9, square: .85, wide: .82 }[state.ratio];
         state.fontSize = Math.max(24, Math.min(68, Math.round((64 - Math.max(0, count - 180) * .055) * ratioFactor)));
-        state.lineHeight = count > 500 ? 1.62 : count > 260 ? 1.7 : 1.8;
+        state.lineHeight = count > 500 ? 2 : count > 260 ? 2.1 : 2.15;
         state.padding = count > 500 ? 38 : count > 250 ? 46 : 56;
         syncControls(); queueRender();
     }
@@ -580,6 +902,52 @@
             setStatus(error.message || 'تعذر تصدير الصورة.');
         } finally {
             button.disabled = false;
+        }
+    }
+
+    async function downloadSlides() {
+        const button = document.getElementById('downloadSlides');
+        const slides = slideTexts();
+        if (slides.length < 2) return;
+        const originalSlide = state.slide;
+        button.disabled = true;
+        setStatus('جارٍ تجهيز شرائح الحديث…');
+        try {
+            for (let index = 0; index < slides.length; index++) {
+                state.slide = index;
+                renderArtwork();
+                const blob = await exportBlob();
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `hadith-slide-${String(index + 1).padStart(2, '0')}.png`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                await new Promise(resolve => setTimeout(resolve, 180));
+            }
+            setStatus(`تم تنزيل ${slides.length} شرائح.`);
+        } catch (error) {
+            setStatus(error.message || 'تعذّر تنزيل الشرائح.');
+        } finally {
+            state.slide = originalSlide;
+            syncControls();
+            queueRender();
+            button.disabled = false;
+        }
+    }
+
+    async function copyImage() {
+        try {
+            if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+                throw new Error('نسخ الصور غير مدعوم في هذا المتصفح.');
+            }
+            const blob = await exportBlob();
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            setStatus('تم نسخ الصورة إلى الحافظة.');
+        } catch (error) {
+            setStatus(error.message || 'تعذّر نسخ الصورة إلى الحافظة.');
         }
     }
 
@@ -632,6 +1000,7 @@
 
     syncControls();
     attachControls();
+    refreshCustomPresetSelect();
     updateHistoryButtons();
     document.fonts.ready.then(queueRender).catch(error => {
         console.warn('تعذر تحميل بعض الخطوط العربية؛ سيُستخدم الخط البديل.', error);

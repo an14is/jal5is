@@ -1,0 +1,386 @@
+package io.jal5is.app;
+
+import android.Manifest;
+import android.app.DownloadManager;
+import android.app.Activity;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Message;
+import android.provider.MediaStore;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.URLUtil;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private static final int WRITE_PERMISSION_REQUEST = 42;
+    private static final String SITE_HOST = "jalisalkulayni-maker.github.io";
+    private static final String SAVE_SCRIPT =
+            "(function(){if(window.__khizanatSaveHook)return;window.__khizanatSaveHook=true;" +
+            "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest(" +
+            "'a[download],a[href^=\"blob:\"],a[href^=\"data:image/\"]');" +
+            "if(!a||!a.href||(!a.href.startsWith('blob:')&&!a.href.startsWith('data:image/')))return;" +
+            "e.preventDefault();fetch(a.href).then(function(r){return r.blob()}).then(function(b){" +
+            "if(!b.type.startsWith('image/'))throw new Error('Not an image');" +
+            "var fr=new FileReader();fr.onloadend=function(){AndroidImageBridge.saveImage(fr.result,a.download||'hadith-card.png')};" +
+            "fr.readAsDataURL(b)}).catch(function(){AndroidImageBridge.saveFailed()})},true)})();";
+
+    private WebView webView;
+    private PendingImage pendingImage;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.rgb(9, 11, 14));
+        getWindow().setNavigationBarColor(Color.rgb(9, 11, 14));
+        getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        webView = new WebView(this);
+        setContentView(webView);
+        configureWebView();
+        loadStartPage();
+    }
+
+    private void configureWebView() {
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSupportMultipleWindows(true);
+        settings.setCacheMode(isOnline()
+                ? WebSettings.LOAD_DEFAULT
+                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        webView.addJavascriptInterface(new ImageBridge(), "AndroidImageBridge");
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(
+                    WebView view,
+                    boolean isDialog,
+                    boolean isUserGesture,
+                    Message resultMsg
+            ) {
+                WebView popup = new WebView(MainActivity.this);
+                popup.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
+                        Uri uri = request.getUrl();
+                        if (SITE_HOST.equalsIgnoreCase(uri.getHost())) {
+                            webView.loadUrl(uri.toString());
+                        } else {
+                            openExternal(uri);
+                        }
+                        popupView.destroy();
+                        return true;
+                    }
+                });
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(popup);
+                resultMsg.sendToTarget();
+                return true;
+            }
+        });
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (SITE_HOST.equalsIgnoreCase(uri.getHost())) {
+                    view.getSettings().setCacheMode(isOnline()
+                            ? WebSettings.LOAD_DEFAULT
+                            : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                    return false;
+                }
+                openExternal(uri);
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(
+                    WebView view,
+                    WebResourceRequest request,
+                    WebResourceError error
+            ) {
+                if (request.isForMainFrame()) {
+                    showOfflinePage();
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript(SAVE_SCRIPT, null);
+            }
+        });
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
+                enqueueDownload(url, userAgent, contentDisposition, mimeType));
+    }
+
+    private void loadStartPage() {
+        webView.getSettings().setCacheMode(isOnline()
+                ? WebSettings.LOAD_DEFAULT
+                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        webView.loadUrl(BuildConfig.START_URL);
+    }
+
+    private boolean isOnline() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        if (manager == null) {
+            return false;
+        }
+        Network network = manager.getActiveNetwork();
+        NetworkCapabilities capabilities = network == null
+                ? null
+                : manager.getNetworkCapabilities(network);
+        return capabilities != null
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+
+    private void showOfflinePage() {
+        String html = "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'>" +
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;" +
+                "background:#090B0E;color:#f3f0e8;font:18px sans-serif;text-align:center}" +
+                "main{padding:32px}button{border:0;border-radius:8px;padding:12px 24px;" +
+                "background:#b89b68;color:#090B0E;font:inherit}</style>" +
+                "<main><h1>لا يوجد اتصال بالإنترنت</h1><p>تحقق من اتصالك ثم أعد المحاولة.</p>" +
+                "<button onclick='AndroidImageBridge.retry()'>إعادة المحاولة</button></main></html>";
+        webView.loadDataWithBaseURL(
+                "https://" + SITE_HOST + "/",
+                html,
+                "text/html",
+                "UTF-8",
+                null
+        );
+    }
+
+    private void openExternal(Uri uri) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (android.content.ActivityNotFoundException exception) {
+            Toast.makeText(this, "لا يوجد تطبيق لفتح هذا الرابط", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void enqueueDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        Uri uri = Uri.parse(url);
+        if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
+            return;
+        }
+        DownloadManager.Request request = new DownloadManager.Request(uri);
+        request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+        request.setDestinationInExternalPublicDir(
+                Environment.DIRECTORY_DOWNLOADS,
+                URLUtil.guessFileName(uri.toString(), contentDisposition, mimeType)
+        );
+        if (mimeType != null) {
+            request.setMimeType(mimeType);
+        }
+        if (userAgent != null) {
+            request.addRequestHeader("User-Agent", userAgent);
+        }
+        DownloadManager manager = getSystemService(DownloadManager.class);
+        if (manager != null) {
+            manager.enqueue(request);
+        } else {
+            Toast.makeText(this, "تعذر بدء التنزيل", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void saveImage(String dataUrl, String suggestedName) {
+        try {
+            int comma = dataUrl.indexOf(',');
+            if (comma < 0 || !dataUrl.substring(0, comma).contains(";base64")) {
+                throw new IllegalArgumentException("Invalid image data");
+            }
+            String header = dataUrl.substring(0, comma).toLowerCase(Locale.ROOT);
+            if (!header.startsWith("data:image/")) {
+                throw new IllegalArgumentException("Invalid image type");
+            }
+            String mimeType = header.contains("image/jpeg") ? "image/jpeg"
+                    : header.contains("image/webp") ? "image/webp"
+                    : header.contains("image/png") ? "image/png" : null;
+            if (mimeType == null) {
+                throw new IllegalArgumentException("Unsupported image type");
+            }
+            byte[] bytes = android.util.Base64.decode(dataUrl.substring(comma + 1), android.util.Base64.DEFAULT);
+            if (bytes.length == 0 || bytes.length > 15 * 1024 * 1024) {
+                throw new IllegalArgumentException("Invalid image size");
+            }
+            String fileName = safeImageName(suggestedName, mimeType);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                pendingImage = new PendingImage(bytes, fileName, mimeType);
+                requestPermissions(
+                        new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                        WRITE_PERMISSION_REQUEST
+                );
+                return;
+            }
+            persistImage(bytes, fileName, mimeType);
+            runOnUiThread(() -> Toast.makeText(this, "تم حفظ الصورة في المعرض", Toast.LENGTH_SHORT).show());
+        } catch (IOException | IllegalArgumentException | IllegalStateException | SecurityException exception) {
+            runOnUiThread(() -> Toast.makeText(this, "تعذر حفظ الصورة", Toast.LENGTH_SHORT).show());
+        }
+    }
+
+    private void persistImage(byte[] bytes, String fileName, String mimeType) throws IOException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Images.Media.MIME_TYPE, mimeType);
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Khizanat");
+            values.put(MediaStore.Images.Media.IS_PENDING, 1);
+            Uri imageUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (imageUri == null) {
+                throw new IOException("Could not create image entry");
+            }
+            try (OutputStream output = getContentResolver().openOutputStream(imageUri)) {
+                if (output == null) {
+                    throw new IOException("Could not open image entry");
+                }
+                output.write(bytes);
+            } catch (IOException exception) {
+                getContentResolver().delete(imageUri, null, null);
+                throw exception;
+            }
+            ContentValues published = new ContentValues();
+            published.put(MediaStore.Images.Media.IS_PENDING, 0);
+            getContentResolver().update(imageUri, published, null, null);
+            return;
+        }
+
+        File pictures = new File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "Khizanat"
+        );
+        if (!pictures.exists() && !pictures.mkdirs()) {
+            throw new IOException("Could not create pictures directory");
+        }
+        File image = new File(pictures, fileName);
+        try (FileOutputStream output = new FileOutputStream(image)) {
+            output.write(bytes);
+        }
+        android.media.MediaScannerConnection.scanFile(
+                this,
+                new String[]{image.getAbsolutePath()},
+                new String[]{mimeType},
+                null
+        );
+    }
+
+    private String safeImageName(String suggestedName, String mimeType) {
+        String name = suggestedName == null ? "hadith-card" : suggestedName;
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.isEmpty()) {
+            name = "hadith-card";
+        }
+        String extension = mimeType.equals("image/jpeg") ? ".jpg"
+                : mimeType.equals("image/webp") ? ".webp" : ".png";
+        if (!name.toLowerCase(Locale.ROOT).endsWith(extension)) {
+            name += extension;
+        }
+        return name;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            String[] permissions,
+            int[] grantResults
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != WRITE_PERMISSION_REQUEST || pendingImage == null) {
+            return;
+        }
+        PendingImage image = pendingImage;
+        pendingImage = null;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            try {
+                persistImage(image.bytes, image.fileName, image.mimeType);
+                Toast.makeText(this, "تم حفظ الصورة في المعرض", Toast.LENGTH_SHORT).show();
+            } catch (IOException | IllegalStateException | SecurityException exception) {
+                Toast.makeText(this, "تعذر حفظ الصورة", Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            Toast.makeText(this, "يلزم السماح بحفظ الصور", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.removeJavascriptInterface("AndroidImageBridge");
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+
+    private final class ImageBridge {
+        @JavascriptInterface
+        public void saveImage(String dataUrl, String fileName) {
+            MainActivity.this.saveImage(dataUrl, fileName);
+        }
+
+        @JavascriptInterface
+        public void saveFailed() {
+            runOnUiThread(() -> Toast.makeText(
+                    MainActivity.this,
+                    "تعذر حفظ الصورة",
+                    Toast.LENGTH_SHORT
+            ).show());
+        }
+
+        @JavascriptInterface
+        public void retry() {
+            runOnUiThread(MainActivity.this::loadStartPage);
+        }
+    }
+
+    private static final class PendingImage {
+        final byte[] bytes;
+        final String fileName;
+        final String mimeType;
+
+        PendingImage(byte[] bytes, String fileName, String mimeType) {
+            this.bytes = bytes;
+            this.fileName = fileName;
+            this.mimeType = mimeType;
+        }
+    }
+}

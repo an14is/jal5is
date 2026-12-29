@@ -15,7 +15,7 @@
     "title": "مرحباً بكم في الإصدار الجديد",
     "text": "تمّت إضافة استوديو بطاقات الحديث الفاخر وتحسين سرعة التصفح في خزانة علوم العترة — شاركونا رأيكم.",
     "buttonText": "جرّب الاستوديو",
-    "buttonUrl": "[https://jalisalkulayni-maker.github.io/jal5is/studio.html](https://jalisalkulayni-maker.github.io/jal5is/studio.html)",
+    "buttonUrl": "https://jalisalkulayni-maker.github.io/jal5is/studio.html",
     "dismissible": true
   },
   "pinnedHadith": {
@@ -31,14 +31,62 @@
     "hadithText": "لا تزول قدما عبد يوم القيامة حتى يُسأل عن أربع: عن عمره فيما أفناه، وعن شبابه فيما أبلاه، وعن ماله من أين اكتسبه وفيما أنفقه، وعن حبّنا أهل البيت.",
     "hadithSource": "الخصال للشيخ الصدوق، حديث السؤال عن أربع",
     "audios": [
-      { "title": "الزيارة الجامعة الكبيرة", "url": "" },
-      { "title": "دعاء أبي حمزة الثمالي", "url": "" },
-      { "title": "دعاء الجوشن الصغير", "url": "" },
-      { "title": "دعاء الجوشن الكبير", "url": "" },
-      { "title": "زيارة عاشوراء", "url": "" },
-      { "title": "دعاء التوسل", "url": "" },
-      { "title": "دعاء الفرج", "url": "" },
-      { "title": "دعاء كميل", "url": "" }
+      {
+        "id": "audio-1",
+        "title": "الزيارة الجامعة الكبيرة",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-2",
+        "title": "دعاء أبي حمزة الثمالي",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-3",
+        "title": "دعاء الجوشن الصغير",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-4",
+        "title": "دعاء الجوشن الكبير",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-5",
+        "title": "زيارة عاشوراء",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-6",
+        "title": "دعاء التوسل",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-7",
+        "title": "دعاء الفرج",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      },
+      {
+        "id": "audio-8",
+        "title": "دعاء كميل",
+        "reciter": "",
+        "duration": "",
+        "url": ""
+      }
     ]
   },
   "channel": {
@@ -52,7 +100,9 @@
     "channelUrl": ""
   },
   "dailyHadiths": [],
-  "bookCoverOverrides": {},
+  "bookCoverOverrides": {
+    "الاستبصار": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/1000065317-jpg-1798510134791.jpg"
+  },
   "featuredBooks": [],
   "hiddenBooks": [],
   "features": {

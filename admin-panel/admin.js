@@ -19,7 +19,7 @@
   const element = (id) => document.getElementById(id);
   const state = {
     settings: null, config: null, sha: null, toastTimer: null, newAnnouncementId: null,
-    editors: { dailyHadiths: [], audios: [], covers: {}, titles: {}, featuredBooks: [], hiddenBooks: [] },
+    editors: { dailyHadiths: [], covers: {}, titles: {}, featuredBooks: [], hiddenBooks: [] },
   };
   const tabs = {
     home: "الرئيسية",
@@ -529,24 +529,12 @@
 
     element("timer-enabled").checked = timer.enabled !== false;
     setValue("timer-title", timer.title);
-    setValue("timer-theme", ["hourglass", "lantern", "manuscript", "custom"].includes(timer.theme) ? timer.theme : "hourglass");
-    setValue("timer-image-url", timer.customImageUrl);
-    setValue("timer-hadith-text", timer.hadithText);
-    setValue("timer-hadith-source", timer.hadithSource);
-    setValue("timer-unavailable-audio-message", timer.unavailableAudioMessage || "سيتم توفير هذا المقطع الصوتي قريباً");
 
     const analytics = config.analytics && typeof config.analytics === "object" ? config.analytics : {};
     setValue("analytics-ga-measurement-id", analytics.gaMeasurementId);
     setValue("analytics-firebase-db-url", analytics.firebaseDbUrl);
     state.editors.dailyHadiths = normalizeArray(config.dailyHadiths).map(item => ({
       text: String(item?.text || ""), source: String(item?.source || ""),
-    }));
-    state.editors.audios = normalizeArray(timer.audios).map((item, index) => ({
-      id: String(item?.id || `audio-${index + 1}`),
-      title: String(item?.title || item?.name || ""),
-      reciter: String(item?.reciter || ""),
-      duration: String(item?.duration || ""),
-      url: String(item?.url || item?.src || ""),
     }));
     state.editors.covers = config.bookCoverOverrides && typeof config.bookCoverOverrides === "object" && !Array.isArray(config.bookCoverOverrides)
       ? { ...config.bookCoverOverrides } : {};
@@ -627,22 +615,6 @@
     });
   }
 
-  function renderAudios() {
-    const host = element("audio-list");
-    host.replaceChildren();
-    state.editors.audios.forEach((item, index) => {
-      host.appendChild(makeManagedRow("audio-row", [
-        { key: "title", label: "العنوان", value: item.title, placeholder: "زيارة / دعاء" },
-        { key: "reciter", label: "القارئ", value: item.reciter, placeholder: "اسم القارئ" },
-        { key: "duration", label: "المدة", value: item.duration, placeholder: "مثال: 12:30" },
-        { key: "url", label: "رابط الصوت", value: item.url, placeholder: "https://", dir: "ltr", type: "url" },
-      ], (key, value) => { item[key] = value; }, () => {
-        state.editors.audios.splice(index, 1);
-        renderAudios();
-      }));
-    });
-  }
-
   function renderCoverOverrides() {
     const host = element("cover-override-list");
     host.replaceChildren();
@@ -714,7 +686,6 @@
 
   function renderManagedLists() {
     renderDailyHadiths();
-    renderAudios();
     renderCoverOverrides();
     renderStringList("featuredBooks", "featured-book-list");
     renderStringList("hiddenBooks", "hidden-book-list");
@@ -775,18 +746,6 @@
       ...(config.studyTimer || {}),
       enabled: element("timer-enabled").checked,
       title: element("timer-title").value.trim(),
-      theme: element("timer-theme").value,
-      customImageUrl: element("timer-image-url").value.trim(),
-      hadithText: element("timer-hadith-text").value.trim(),
-      hadithSource: element("timer-hadith-source").value.trim(),
-      unavailableAudioMessage: element("timer-unavailable-audio-message").value.trim() || "سيتم توفير هذا المقطع الصوتي قريباً",
-      audios: state.editors.audios.map((item, index) => ({
-        id: item.id || `audio-${index + 1}`,
-        title: item.title.trim(),
-        reciter: item.reciter.trim(),
-        duration: item.duration.trim(),
-        url: item.url.trim(),
-      })).filter(item => item.title || item.url),
     };
     config.dailyHadiths = state.editors.dailyHadiths.map(item => ({
       text: item.text.trim(), source: item.source.trim(),
@@ -1227,10 +1186,6 @@
     state.editors.dailyHadiths.push({ text: "", source: "" });
     renderDailyHadiths();
   });
-  element("add-audio").addEventListener("click", () => {
-    state.editors.audios.push({ id: `audio-${Date.now()}`, title: "", reciter: "", duration: "", url: "" });
-    renderAudios();
-  });
   element("save-cover-override").addEventListener("click", () => {
     const title = element("cover-title").value.trim();
     const url = element("cover-url").value.trim();
@@ -1258,18 +1213,6 @@
       element(id === "featured-book-input" ? "add-featured-book" : "add-hidden-book").click();
     }
   }));
-  element("timer-image-file").addEventListener("change", async event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    try {
-      const url = await uploadImage(file, "assets/admin", "timer-image", "timer-image-upload-status");
-      setValue("timer-image-url", url);
-      updateDirty();
-      showToast("تم رفع صورة المؤقت وتعبئة رابطها.");
-    } catch (error) {
-      setStatus("timer-image-upload-status", error.message, "error");
-    }
-  });
   element("cover-file").addEventListener("change", async event => {
     const file = event.target.files[0];
     if (!file) return;

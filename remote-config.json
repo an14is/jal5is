@@ -25,42 +25,7 @@
   },
   "studyTimer": {
     "enabled": true,
-    "title": "جلسة حضور ومطالعة",
-    "theme": "manuscript",
-    "customImageUrl": "",
-    "hadithText": "لا تزول قدما عبد يوم القيامة حتى يُسأل عن أربع: عن عمره فيما أفناه، وعن شبابه فيما أبلاه، وعن ماله من أين اكتسبه وفيما أنفقه، وعن حبّنا أهل البيت.",
-    "hadithSource": "الخصال للشيخ الصدوق، حديث السؤال عن أربع",
-    "unavailableAudioMessage": "سيتم توفير هذا المقطع الصوتي قريباً",
-    "audios": [
-      {
-        "id": "audio-1",
-        "title": "شور - الزيارة الجامعة الكبيرة",
-        "reciter": "علي فاني",
-        "duration": "29:09",
-        "url": "https://c.top4top.io/m_40150e2li6.mp3"
-      },
-      {
-        "id": "audio-2",
-        "title": "دعاء أبي حمزة الثمالي",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      },
-      {
-        "id": "audio-5",
-        "title": "زيارة عاشوراء",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      },
-      {
-        "id": "audio-7",
-        "title": "دعاء الفرج",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      }
-    ]
+    "title": "جلسة حضور ومطالعة"
   },
   "channel": {
     "label": "",

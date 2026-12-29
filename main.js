@@ -169,7 +169,7 @@ let dailyHadithCollection = [];
 let currentDailyHadith = null;
 let hadithIntervalTimer = null;
 let activeTextSearch = null;
-let remoteBookControls = {};
+let remoteBookControls = bookControls({});
 let libraryManifestReady = false;
 
 let savedScrollPosition = 0;
@@ -347,7 +347,7 @@ const GUIDE_TEXT = {
     '#navTimerBtn': 'المؤقت: نظّم جلسة مطالعتك وتابع وقتها.',
     '#headerAppearanceBtn': 'الألوان: غيّر ثيم الواجهة والسطوع بتناسق.',
     '#openAudio': 'الصوتيات: استمع للمقاطع والأدعية داخل هذا القسم.',
-    'button[onclick*="openPersonalLibrary"]': 'حقيبة البحث: سجل قراءاتك، المفضلة، الشواهد، والتعليقات البحثية.',
+    '#openResearchBag': 'حقيبة البحث: سجل قراءاتك، المفضلة، الشواهد، والتعليقات البحثية.',
     'button[onclick*="openInBookSearch"]': 'بحث داخل الكتاب: ابحث عن أي كلمة أو عبارة داخل صفحات هذا الكتاب.',
     '#openTocBtn': 'فهرس الأبواب: انتقل بسرعة إلى أي باب أو فصل أو إشارة مرجعية.',
     'button[onclick*="openSettings"]': 'أدوات وإعدادات القراءة: المقارنة، التوثيق الأكاديمي، PDF، التركيز، وحجم الخط والخلفية.',
@@ -364,7 +364,7 @@ function getVisibleGuideTargets(viewId) {
     if (viewId === 'readerView') {
         selectors = ['button[onclick*="openInBookSearch"]', '#openTocBtn', 'button[onclick*="openSettings"]', '#bookmarkBtn', '#inlineJumpInput'];
     } else if (viewId === 'homeView') {
-        selectors = ['button[onclick*="openPersonalLibrary"]', '#headerAppearanceBtn', '#navCatalogBtn', '#navSearchBtn', '#navTimerBtn'];
+        selectors = ['#openAudio', '#openResearchBag', '#headerAppearanceBtn', '#navCatalogBtn', '#navSearchBtn', '#navTimerBtn'];
     } else if (viewId === 'searchView') {
         selectors = ['#searchInput', '#toggleAdvancedSearchBtn', '#navHomeBtn'];
     } else if (viewId === 'catalogView') {
@@ -634,12 +634,8 @@ function initGuideDrag() {
     updateGuideContext();
 }
 
-function initGuideWhenReady() {
-    initGuideDrag();
-    updateGuideContext();
-}
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initGuideWhenReady, { once: true });
-else initGuideWhenReady();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initGuideDrag, { once: true });
+else initGuideDrag();
 
 window.addEventListener('resize', () => {
     clampGuideIntoViewport();
@@ -683,30 +679,26 @@ function showView(viewId, pushHistory = true) {
             window.scrollTo(0, savedScrollPosition);
         }, 40);
     }
+    const navByView = {
+        homeView: 'navHomeBtn', catalogView: 'navCatalogBtn', searchView: 'navSearchBtn',
+        tagsView: 'navTagsBtn', timerView: 'navTimerBtn'
+    };
+    document.querySelectorAll('.nav-item').forEach(button => {
+        button.classList.toggle('active', button.id === navByView[viewId]);
+    });
+    if (viewId === 'searchView') renderSearchFilterPills(allBookGroupsMap);
+    if (viewId === 'catalogView') renderCatalogAccordion();
     window.onStudyTimerViewChange?.(viewId);
 }
 
 function switchTab(tabKey) {
-    document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
-
-    if (tabKey === 'home') {
-        document.getElementById('navHomeBtn')?.classList.add('active');
-        showView('homeView');
-    } else if (tabKey === 'catalog') {
-        document.getElementById('navCatalogBtn')?.classList.add('active');
-        showView('catalogView');
-        renderCatalogAccordion();
-    } else if (tabKey === 'tags') {
-        document.getElementById('navTagsBtn')?.classList.add('active');
+    if (tabKey === 'home') showView('homeView');
+    else if (tabKey === 'catalog') showView('catalogView');
+    else if (tabKey === 'tags') {
         showView('tagsView');
         renderTagsView(currentTagFilter);
-    } else if (tabKey === 'search') {
-        document.getElementById('navSearchBtn')?.classList.add('active');
-        openSearch();
-    } else if (tabKey === 'timer') {
-        document.getElementById('navTimerBtn')?.classList.add('active');
-        openStudyTimer();
-    }
+    } else if (tabKey === 'search') openSearch();
+    else if (tabKey === 'timer') showView('timerView');
 }
 
 window.addEventListener('popstate', (event) => {
@@ -736,15 +728,7 @@ window.addEventListener('popstate', (event) => {
     if (modalClosed) return;
     hideGuideBubble();
 
-    const targetView = event.state?.view || 'homeView';
-    showView(targetView, false);
-
-    document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
-    if (targetView === 'homeView') document.getElementById('navHomeBtn')?.classList.add('active');
-    else if (targetView === 'catalogView') document.getElementById('navCatalogBtn')?.classList.add('active');
-    else if (targetView === 'tagsView') document.getElementById('navTagsBtn')?.classList.add('active');
-    else if (targetView === 'searchView') document.getElementById('navSearchBtn')?.classList.add('active');
-    else if (targetView === 'timerView') document.getElementById('navTimerBtn')?.classList.add('active');
+    showView(event.state?.view || 'homeView', false);
 });
 
 // ==================== التطبيع اللغوي والجذور العربية المرنة ====================
@@ -1081,13 +1065,11 @@ function getOfflineBookCacheUrl(bookId) {
     return new URL(`./data/books/${encodeURIComponent(bookId)}.json`, document.baseURI).href;
 }
 
-function offlineBookButton(bookId, compact = false) {
-    if (window.Jal5isRemoteConfig?.config?.features?.offlineSave === false) return '';
-    const saved = isBookSavedOffline(bookId);
-    const className = compact ? 'reader-offline-button' : 'book-offline-btn';
+function offlineBookButton(bookId, saved) {
+    if (!remoteBookControls.offlineSave) return '';
     const icon = saved ? 'fa-circle-check' : 'fa-cloud-arrow-down';
     const label = saved ? 'محفوظ بدون نت ✓' : 'حفظ بدون إنترنت';
-    return `<button type="button" class="${className} ${saved ? 'is-saved' : ''}" data-book-id="${escapeHtml(bookId)}" onclick="toggleOfflineBook('${escapeJsAttr(bookId)}', event)" title="${label}" aria-label="${label}"><i class="fas ${icon}"></i>${compact ? `<span class="offline-reader-label">${label}</span>` : ''}</button>`;
+    return `<button type="button" class="book-offline-btn ${saved ? 'is-saved' : ''}" data-book-id="${escapeHtml(bookId)}" onclick="toggleOfflineBook('${escapeJsAttr(bookId)}', event)" title="${label}" aria-label="${label}"><i class="fas ${icon}"></i></button>`;
 }
 
 function syncOfflineBookButtons(bookId) {
@@ -1106,7 +1088,7 @@ function syncOfflineBookButtons(bookId) {
 
 async function toggleOfflineBook(bookId, event) {
     event?.stopPropagation();
-    if (window.Jal5isRemoteConfig?.config?.features?.offlineSave === false) {
+    if (!remoteBookControls.offlineSave) {
         showToast('ميزة الحفظ دون إنترنت غير متاحة حالياً', 'fa-triangle-exclamation');
         return;
     }
@@ -1251,32 +1233,48 @@ function normalizedBookTitle(value) {
     return cleanBookTitle(normalizeArabicText(value));
 }
 
-function getBookOverrideValue(overrides, titles) {
-    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return '';
-    const entries = Object.entries(overrides);
-    for (const title of titles.map(normalizedBookTitle).filter(Boolean)) {
-        const match = entries.find(([key, value]) =>
-            normalizedBookTitle(key) === title && typeof value === 'string' && value.trim()
-        );
-        if (match) return match[1].trim();
+function bookControls(config) {
+    return {
+        bookTitleOverrides: config.bookTitleOverrides || {},
+        bookCoverOverrides: config.bookCoverOverrides || {},
+        featuredBooks: Array.isArray(config.featuredBooks) ? config.featuredBooks : [],
+        hiddenBooks: Array.isArray(config.hiddenBooks) ? config.hiddenBooks : [],
+        offlineSave: config.features?.offlineSave !== false
+    };
+}
+
+function indexOverrides(overrides) {
+    const index = new Map();
+    for (const [key, value] of Object.entries(overrides)) {
+        const title = normalizedBookTitle(key);
+        if (title && typeof value === 'string' && value.trim() && !index.has(title)) {
+            index.set(title, value.trim());
+        }
+    }
+    return index;
+}
+
+let titleOverrides = new Map();
+let coverOverrides = new Map();
+
+function getBookOverrideValue(index, titles) {
+    if (!index.size) return '';
+    for (const title of titles) {
+        const match = index.get(normalizedBookTitle(title));
+        if (match) return match;
     }
     return '';
 }
 
-function matchesConfiguredBookTitle(title, configuredTitles) {
-    const normalized = normalizedBookTitle(title);
-    return !!normalized && configuredTitles.some(item => normalizedBookTitle(item) === normalized);
-}
-
 function getBookGroupDisplayTitle(groupTitle, booksInGroup = []) {
-    return getBookOverrideValue(remoteBookControls.bookTitleOverrides, [
+    return getBookOverrideValue(titleOverrides, [
         groupTitle,
         ...booksInGroup.map(book => book.title)
     ]) || groupTitle;
 }
 
 function getBookGroupCoverOverride(groupTitle, booksInGroup = []) {
-    return getBookOverrideValue(remoteBookControls.bookCoverOverrides, [
+    return getBookOverrideValue(coverOverrides, [
         groupTitle,
         ...booksInGroup.map(book => book.title),
         ...booksInGroup.map(book => book.series)
@@ -1308,31 +1306,23 @@ function processAndRenderBooks(data) {
     const indicators = document.getElementById('heroIndicators');
     if (!container) return;
 
-    container.innerHTML = "";
-    if (track) track.innerHTML = "";
-    if (indicators) indicators.innerHTML = "";
-
-    const hiddenTitles = Array.isArray(remoteBookControls.hiddenBooks) ? remoteBookControls.hiddenBooks : [];
-    const bookKeys = Object.keys(data).filter(bookId => {
-        const book = data[bookId];
-        return !matchesConfiguredBookTitle(book?.title, hiddenTitles)
-            && !matchesConfiguredBookTitle(getGroupName(book, bookId), hiddenTitles);
-    });
+    const cards = document.createDocumentFragment();
+    const slides = document.createDocumentFragment();
+    const dots = document.createDocumentFragment();
+    const favorites = new Set(getFavoriteBookIds());
+    const offline = new Set(getOfflineBookIds());
+    const hidden = new Set(remoteBookControls.hiddenBooks.map(normalizedBookTitle));
+    const featured = new Set(remoteBookControls.featuredBooks.map(normalizedBookTitle));
+    const categoriesCount = {};
     searchIndex = [];
     allBookGroupsMap = {};
 
-    if (bookKeys.length === 0) {
-        container.innerHTML = '<div style="color:var(--text-muted); grid-column: span 3; text-align: center;">قائمة الكتب فارغة.</div>';
-        return;
-    }
-
-    const categoriesCount = {};
-
-    bookKeys.forEach(bookId => {
-        let book = data[bookId];
+    Object.keys(data).forEach(bookId => {
+        const book = data[bookId];
+        const groupName = getGroupName(book, bookId);
+        if (hidden.size && (hidden.has(normalizedBookTitle(book.title)) || hidden.has(normalizedBookTitle(groupName)))) return;
         book.id = bookId;
-        let groupName = getGroupName(book, bookId);
-        let categoryName = getBookCategory(book);
+        const categoryName = getBookCategory(book);
         book._groupName = groupName;
         book._categoryName = categoryName;
 
@@ -1350,9 +1340,8 @@ function processAndRenderBooks(data) {
         allBookGroupsMap[groupName].push(book);
     });
 
-    const sortedGroupTitles = Object.keys(allBookGroupsMap).sort((a, b) =>
-        a.localeCompare(b, 'ar', { numeric: true, sensitivity: 'base' })
-    );
+    const collator = new Intl.Collator('ar', { numeric: true, sensitivity: 'base' });
+    const sortedGroupTitles = Object.keys(allBookGroupsMap).sort(collator.compare);
 
     let heroCount = 0;
     const maxHeroSlides = 10;
@@ -1362,7 +1351,7 @@ function processAndRenderBooks(data) {
         booksInGroup.sort((a, b) => getVolumeNumber(a) - getVolumeNumber(b));
 
         const mainBook = booksInGroup[0];
-        const groupCategory = getBookCategory(mainBook);
+        const groupCategory = mainBook._categoryName;
         categoriesCount[groupCategory] = (categoriesCount[groupCategory] || 0) + 1;
 
         const isSeries = booksInGroup.length > 1;
@@ -1377,8 +1366,7 @@ function processAndRenderBooks(data) {
             : (isSeries ? `${booksInGroup.length} أجزاء / مجلدات` : `${mainBook.total_pages || 0} صفحة`);
 
         let cleanTitleForSearch = normalizeArabicText(groupTitle);
-        const featuredTitles = Array.isArray(remoteBookControls.featuredBooks) ? remoteBookControls.featuredBooks : [];
-        let isFeatured = matchesConfiguredBookTitle(groupTitle, featuredTitles) || matchesConfiguredBookTitle(mainBook.title, featuredTitles) ||
+        const isFeatured = featured.has(normalizedBookTitle(groupTitle)) || featured.has(normalizedBookTitle(mainBook.title)) ||
             cleanTitleForSearch.includes("الهجوم") ||
             cleanTitleForSearch.includes("نعماني") ||
             cleanTitleForSearch.includes("الكافي") ||
@@ -1405,11 +1393,11 @@ function processAndRenderBooks(data) {
             else if (isSeries) slide.onclick = () => openVolumesModal(groupTitle, booksInGroup);
             else slide.onclick = () => loadAndOpenBook(mainBook.id, mainBook.title, mainBook.toc, mainBook.total_pages);
 
-            track.appendChild(slide);
+            slides.appendChild(slide);
 
             const dot = document.createElement('div');
             dot.className = 'hero-dot' + (heroCount === 0 ? ' active' : '');
-            indicators.appendChild(dot);
+            dots.appendChild(dot);
             heroCount++;
         }
 
@@ -1420,8 +1408,8 @@ function processAndRenderBooks(data) {
         card.dataset.bookId = mainBook.id;
         card.dataset.bookIds = JSON.stringify(booksInGroup.map(book => book.id));
         card.innerHTML = `
-            <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
-            ${isPdfManuscript ? '' : offlineBookButton(mainBook.id)}
+            <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${favorites.has(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
+            ${isPdfManuscript ? '' : offlineBookButton(mainBook.id, offline.has(mainBook.id))}
             ${coverHtml}
             <div class="book-info">
                 <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
@@ -1438,21 +1426,33 @@ function processAndRenderBooks(data) {
         } else {
             card.onclick = () => loadAndOpenBook(mainBook.id, mainBook.title, mainBook.toc, mainBook.total_pages);
         }
-        container.appendChild(card);
+        cards.appendChild(card);
     });
 
-    renderHomeCategoryPills(categoriesCount);
-    filterHomeBooksGrid(document.getElementById('homeQuickFilterInput')?.value || '');
-    renderSearchFilterPills(allBookGroupsMap);
+    container.replaceChildren(cards);
+    if (!sortedGroupTitles.length) {
+        container.innerHTML = '<div style="color:var(--text-muted); grid-column: span 3; text-align: center;">قائمة الكتب فارغة.</div>';
+    }
+    track?.replaceChildren(slides);
+    indicators?.replaceChildren(dots);
+    setupHeroSlider(heroCount);
+    renderHomeCategoryPills(categoriesCount, favorites, offline);
+    const filter = document.getElementById('homeQuickFilterInput')?.value || '';
+    if (filter || currentHomeCategoryFilter !== 'all') filterHomeBooksGrid(filter);
+    if (document.getElementById('searchView').classList.contains('active')) renderSearchFilterPills(allBookGroupsMap);
+    if (document.getElementById('catalogView').classList.contains('active')) renderCatalogAccordion();
     renderContinueReading();
-    if (heroCount > 0) setupHeroSlider(heroCount);
 }
 
 function applyRemoteBookControls(config) {
-    remoteBookControls = config && typeof config === 'object' ? config : {};
+    const next = bookControls(config);
+    if (JSON.stringify(next) === JSON.stringify(remoteBookControls)) return;
+    remoteBookControls = next;
+    titleOverrides = indexOverrides(next.bookTitleOverrides);
+    coverOverrides = indexOverrides(next.bookCoverOverrides);
     const offlineButton = document.querySelector('.offline-reader-btn');
-    if (offlineButton) offlineButton.hidden = remoteBookControls.features?.offlineSave === false;
-    if (libraryManifestReady && Object.keys(allBooksManifest).length) processAndRenderBooks(allBooksManifest);
+    if (offlineButton) offlineButton.hidden = !next.offlineSave;
+    if (libraryManifestReady) processAndRenderBooks(allBooksManifest);
 }
 
 function applyRemoteDailyHadiths(items) {
@@ -1464,14 +1464,14 @@ function applyRemoteDailyHadiths(items) {
     loadRandomDailyHadith();
 }
 
-function renderHomeCategoryPills(categoriesCount) {
+function renderHomeCategoryPills(categoriesCount, favorites, offline) {
     const host = document.getElementById('homeCategoryPills');
     if (!host) return;
     const totalGroups = Object.keys(allBookGroupsMap).length;
     let html = `<button class="filter-pill ${currentHomeCategoryFilter === 'all' ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('all')">الكل (${totalGroups})</button>`;
-    const favoriteGroups = Object.values(allBookGroupsMap).filter(group => group[0] && isFavoriteBook(group[0].id)).length;
+    const favoriteGroups = Object.values(allBookGroupsMap).filter(group => group[0] && favorites.has(group[0].id)).length;
     html += `<button class="filter-pill ${currentHomeCategoryFilter === 'favorites' ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('favorites')">المفضّلة <svg class="favorite-filter-star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.2 2.95 6 6.62.96-4.78 4.66 1.13 6.59L12 17.3l-5.92 3.11 1.13-6.59-4.78-4.66L9.05 8.2z"/></svg> (${favoriteGroups})</button>`;
-    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'offline' ? 'active' : ''} tactile-btn" data-home-filter="offline" onclick="setHomeCategoryFilter('offline')">المحفوظة بدون نت (${getOfflineBookIds().length})</button>`;
+    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'offline' ? 'active' : ''} tactile-btn" data-home-filter="offline" onclick="setHomeCategoryFilter('offline')">المحفوظة بدون نت (${offline.size})</button>`;
     const categoryOrder = [
         "الكتب الأربعة", "تفسير أهل البيت", "الحديث والرواية", "كتب الغيبة",
         "عقائد", "الفقه", "سيرة النبي وأهل بيته", "رد الشبهات",
@@ -1522,24 +1522,26 @@ function setupHeroSlider(count) {
     clearInterval(heroSliderTimer);
     let currentIndex = 0;
     const track = document.getElementById('heroSliderTrack');
-    const dots = document.querySelectorAll('.hero-dot');
     if (!track) return;
-
-    track.addEventListener('scroll', () => {
-        let index = Math.round(Math.abs(track.scrollLeft) / track.clientWidth);
-        if (index < count) {
+    track.onscroll = null;
+    if (count < 2) return;
+    const dots = document.querySelectorAll('.hero-dot');
+    track.onscroll = () => {
+        const index = Math.round(Math.abs(track.scrollLeft) / track.clientWidth);
+        if (index < count && index !== currentIndex) {
+            dots[currentIndex]?.classList.remove('active');
+            dots[index]?.classList.add('active');
             currentIndex = index;
-            dots.forEach(d => d.classList.remove('active'));
-            if (dots[currentIndex]) dots[currentIndex].classList.add('active');
         }
-    }, { passive: true });
+    };
 
     heroSliderTimer = setInterval(() => {
-        currentIndex = (currentIndex + 1) % count;
-        const slide = track.children[currentIndex];
+        if (document.hidden || !track.clientWidth) return;
+        const nextIndex = (currentIndex + 1) % count;
+        const slide = track.children[nextIndex];
         if (slide) {
             const isRtl = getComputedStyle(track).direction === 'rtl';
-            const targetLeft = isRtl ? -(currentIndex * track.clientWidth) : (currentIndex * track.clientWidth);
+            const targetLeft = (isRtl ? -1 : 1) * nextIndex * track.clientWidth;
             track.scrollTo({ left: targetLeft, behavior: 'smooth' });
         }
     }, 4500);
@@ -1555,12 +1557,13 @@ function renderCatalogAccordion() {
         return;
     }
 
+    const favorites = new Set(getFavoriteBookIds());
+    const offline = new Set(getOfflineBookIds());
     const categoriesMap = {};
     Object.keys(allBookGroupsMap).forEach(groupTitle => {
         const booksInGroup = allBookGroupsMap[groupTitle];
-        booksInGroup.sort((a, b) => getVolumeNumber(a) - getVolumeNumber(b));
         const mainBook = booksInGroup[0];
-        const cat = getBookCategory(mainBook);
+        const cat = mainBook._categoryName;
 
         if (!categoriesMap[cat]) categoriesMap[cat] = [];
         categoriesMap[cat].push({ groupTitle, booksInGroup, mainBook });
@@ -1574,6 +1577,7 @@ function renderCatalogAccordion() {
         "الأخلاق", "الدعاء والزيارة", "المخطوطات والوثائق التراثية", "المتون العامة"
     ];
 
+    const collator = new Intl.Collator('ar', { numeric: true });
     const sortedCategories = Object.keys(categoriesMap).sort((a, b) => {
         let indexA = categoryOrder.indexOf(a.trim());
         let indexB = categoryOrder.indexOf(b.trim());
@@ -1587,7 +1591,7 @@ function renderCatalogAccordion() {
         const items = categoriesMap[catName];
         if (!items || items.length === 0) return;
 
-        items.sort((a, b) => a.groupTitle.localeCompare(b.groupTitle, 'ar', { numeric: true }));
+        items.sort((a, b) => collator.compare(a.groupTitle, b.groupTitle));
 
         const accordionId = `acc_item_${index}`;
         const itemDiv = document.createElement('div');
@@ -1608,7 +1612,6 @@ function renderCatalogAccordion() {
             </div>
         `;
         attachTactilePhysics(itemDiv.querySelector('.catalog-accordion-header'));
-        catalogContainer.appendChild(itemDiv);
 
         const gridEl = itemDiv.querySelector(`#grid_${accordionId}`);
         items.forEach(item => {
@@ -1630,8 +1633,8 @@ function renderCatalogAccordion() {
             card.dataset.bookId = mainBook.id;
             card.dataset.bookIds = JSON.stringify(booksInGroup.map(book => book.id));
             card.innerHTML = `
-                <button class="book-favorite-btn tactile-btn ${isFavoriteBook(mainBook.id) ? 'active' : ''}" title="${isFavoriteBook(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${isFavoriteBook(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
-                ${isPdfManuscript ? '' : offlineBookButton(mainBook.id)}
+                <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${favorites.has(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
+                ${isPdfManuscript ? '' : offlineBookButton(mainBook.id, offline.has(mainBook.id))}
                 ${coverHtml}
                 <div class="book-info">
                     <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
@@ -1646,6 +1649,7 @@ function renderCatalogAccordion() {
             else card.onclick = () => loadAndOpenBook(mainBook.id, mainBook.title, mainBook.toc, mainBook.total_pages);
             gridEl.appendChild(card);
         });
+        catalogContainer.appendChild(itemDiv);
     });
 }
 
@@ -1726,7 +1730,7 @@ function openVolumesModal(seriesTitle, volumesList) {
         let volLabel = (volNum !== 999 && !isNaN(volNum)) ? `الجزء ${volNum} — ${displayTitle}` : displayTitle;
         const volumeCover = coverOverride || getBuiltInCover(vol) || groupCover;
         const volumeCoverHtml = volumeCover
-            ? `<img class="volume-override-cover" src="${escapeHtml(volumeCover)}" alt="${escapeHtml(displayTitle)}" loading="lazy">`
+            ? `<img class="volume-override-cover" src="${escapeHtml(volumeCover)}" alt="${escapeHtml(displayTitle)}" loading="lazy" decoding="async">`
             : '<i class="fas fa-book text-gold" aria-hidden="true"></i>';
 
         const item = document.createElement('div');
@@ -3574,9 +3578,6 @@ function toggleFavoriteBook(id, event) {
     writeJsonStorage(FAVORITE_BOOKS_KEY, list.slice(0, 150));
     if (Object.keys(allBooksManifest).length) {
         processAndRenderBooks(allBooksManifest);
-        if (document.getElementById('catalogView')?.classList.contains('active')) {
-            renderCatalogAccordion();
-        }
     }
     renderPersonalLibrary();
 }
@@ -5178,6 +5179,11 @@ document.addEventListener('keydown', (event) => {
 /* ============================================================================
    JALIS AL-KULAYNI — PERFORMANCE V12
    ========================================================================== */
+function whenReaderIdle(callback) {
+    if (window.requestIdleCallback) window.requestIdleCallback(callback, { timeout: 1500 });
+    else setTimeout(callback, 0);
+}
+
 (() => {
     'use strict';
 
@@ -5200,12 +5206,6 @@ document.addEventListener('keydown', (event) => {
         });
     };
 
-    const originalLoadLibraryManifest = loadLibraryManifest;
-    loadLibraryManifest = async function () {
-        await originalLoadLibraryManifest();
-        setLibraryStats();
-    };
-
     document.addEventListener('keydown', event => {
         const tag = String(event.target?.tagName || '').toLowerCase();
         const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable;
@@ -5216,12 +5216,15 @@ document.addEventListener('keydown', (event) => {
         }
     }, { passive: false });
 
-    const start = () => {
+    const start = async () => {
+        await loadLibraryManifest();
+        setLibraryStats();
         if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-            navigator.serviceWorker.register('./sw.js', { scope: './' })
-                .catch(error => console.warn('Service worker registration failed:', error));
+            whenReaderIdle(() => {
+                navigator.serviceWorker.register('./sw.js', { scope: './' })
+                    .catch(error => console.warn('Service worker registration failed:', error));
+            });
         }
-        void loadLibraryManifest();
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();

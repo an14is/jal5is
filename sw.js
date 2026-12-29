@@ -1,6 +1,7 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v3";
+const APP_SHELL_CACHE = "jal5is-app-shell-v4";
+const ON_DEMAND_FILES = ["./data/audio.json", "./remote-config.json"];
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
@@ -12,11 +13,9 @@ const APP_SHELL_FILES = [
     "./assets/reader/icon-512.png",
     "./assets/reader/favicon.png",
     "./assets/reader/apple-touch-icon.png",
-    "./data/audio.json",
     "./remote-control.js",
     "./timer.js",
     "./timer.css",
-    "./remote-config.json",
     // Keep in sync with MANIFEST_FILES in main.js.
     "./manifest.json",
     "./data/manifests/root/manifest_2.json",
@@ -48,25 +47,25 @@ function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
     return APP_SHELL_FILES.includes("./" + relativePath)
+        || ON_DEMAND_FILES.includes("./" + relativePath)
         || /\.(?:js|css)$/i.test(relativePath);
 }
 
-async function networkFirst(request, cacheKey) {
+async function networkFirst(event, cacheKey) {
     const cache = await caches.open(APP_SHELL_CACHE);
     let response;
     try {
-        response = await fetch(request);
+        response = await fetch(event.request);
     } catch (error) {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
         throw error;
     }
     if (!response.ok) return (await cache.match(cacheKey)) || response;
-    try {
-        await cache.put(cacheKey, response.clone());
-    } catch (error) {
+    // Let the reader consume large manifests while their offline copies are written.
+    event.waitUntil(cache.put(cacheKey, response.clone()).catch(error => {
         console.warn("App shell response could not be cached:", error);
-    }
+    }));
     return response;
 }
 
@@ -76,5 +75,5 @@ self.addEventListener("fetch", event => {
     // Book JSON bypasses the worker. Only the explicit save action stores it.
     if (!isAppShellRequest(url)) return;
     url.search = "";
-    event.respondWith(networkFirst(event.request, url.href));
+    event.respondWith(networkFirst(event, url.href));
 });

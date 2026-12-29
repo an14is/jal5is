@@ -16,9 +16,12 @@ import com.google.firebase.messaging.RemoteMessage;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ReaderMessagingService extends FirebaseMessagingService {
     private static final String CHANNEL = "library_updates";
+    // Separate both notifications and their tap intents, even for same-millisecond deliveries.
+    private static final AtomicInteger NEXT_ID = new AtomicInteger((int) System.currentTimeMillis());
 
     static void createChannel(Context context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -57,7 +60,7 @@ public final class ReaderMessagingService extends FirebaseMessagingService {
         }
         if (body == null || body.trim().isEmpty()) return;
         createChannel(this);
-        int id = (int) System.currentTimeMillis();
+        int id = NEXT_ID.getAndIncrement();
         PendingIntent tap = PendingIntent.getActivity(this, id, destination(data.get("url")),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder notification = Build.VERSION.SDK_INT >= 26

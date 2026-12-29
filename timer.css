@@ -1,147 +1,44 @@
 .study-timer-view {
-    padding-bottom: 28px;
+    padding-bottom: calc(110px + var(--safe-bottom));
 }
 .timer-header {
-    max-width: 900px;
-    margin: 0 auto;
+    max-width: 560px;
+    justify-content: center;
+    text-align: center;
 }
 .study-timer-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
-    gap: 14px;
-    width: min(900px, calc(100% - 32px));
+    width: min(520px, calc(100% - 24px));
     margin: 0 auto;
-    align-items: start;
 }
-.timer-center-card,
-.timer-panel,
-.timer-hadith-card {
+.timer-center-card {
     border: 1px solid var(--gold-border);
     background: var(--surface-glass);
     color: var(--text-white);
     box-shadow: 0 12px 35px rgba(0, 0, 0, 0.16);
-}
-.timer-center-card {
     display: flex;
     flex-direction: column;
     align-items: center;
     padding: clamp(14px, 3vw, 26px);
     border-radius: 22px;
 }
-.timer-ring {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: min(100%, 310px);
-    aspect-ratio: 1;
-    margin: 2px auto 14px;
-}
-.timer-ring-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    transform: rotate(-90deg);
-    overflow: visible;
-}
-.timer-ring-track,
-.timer-ring-progress {
-    fill: none;
-    stroke-width: 4;
-}
-.timer-ring-track { stroke: var(--surface-border); }
-.timer-ring-progress {
-    stroke: var(--gold-main);
-    stroke-linecap: round;
-    stroke-dasharray: 791.68;
-    stroke-dashoffset: 791.68;
-    transition: stroke-dashoffset 0.5s linear;
-    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--gold-main) 40%, transparent));
-}
-.timer-ring-content {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    width: 78%;
-    height: 78%;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    background: radial-gradient(circle, color-mix(in srgb, var(--gold-main) 8%, var(--surface-glass-strong)), var(--surface-glass-strong) 72%);
-    text-align: center;
-}
-.timer-illustration {
-    display: grid;
-    width: 65px;
-    height: 78px;
-    place-items: center;
-    margin-bottom: 1px;
-}
-.timer-illustration svg { width: 100%; height: 100%; overflow: visible; }
-.timer-hourglass-svg path,
-.timer-lantern-svg > path,
-.timer-manuscript-svg > path {
-    fill: none;
-    stroke: var(--gold-main);
-    stroke-width: 2.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-.timer-hourglass-svg .hourglass-sand-top,
-.timer-hourglass-svg .hourglass-sand-bottom { fill: var(--gold-main); stroke-width: 0; }
-.timer-hourglass-svg .hourglass-stream {
-    stroke-width: 2;
-    stroke-dasharray: 2 4;
-    animation: timerSand 1s linear infinite;
-}
-.timer-lantern-svg .lantern-glow {
-    fill: color-mix(in srgb, var(--gold-main) 42%, transparent);
-    stroke: var(--gold-bright);
-    animation: timerGlow 2.8s ease-in-out infinite;
-}
-.timer-manuscript-svg .manuscript-ornament { fill: var(--gold-main); stroke-width: 1; }
-.timer-custom-image {
-    width: 70px;
-    height: 76px;
-    object-fit: contain;
-    border-radius: 12px;
-}
 .timer-countdown {
     direction: ltr;
     color: var(--text-white);
     font-family: var(--font-cairo);
-    font-size: clamp(35px, 8vw, 48px);
+    font-size: clamp(48px, 14vw, 76px);
+    margin-top: 16px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     letter-spacing: 1px;
     line-height: 1.15;
 }
-.timer-stage-label {
+.timer-status {
     min-height: 22px;
     margin-top: 3px;
     color: var(--gold-bright);
     font-size: 11px;
     font-weight: 700;
 }
-.timer-book-label {
-    margin: 0 0 5px;
-    color: var(--text-muted);
-    font-size: 10px;
-}
-.timer-book-input {
-    width: min(100%, 330px);
-    padding: 8px 12px;
-    border: 1px solid var(--surface-border);
-    border-radius: 10px;
-    outline: none;
-    background: color-mix(in srgb, var(--surface-glass-strong) 85%, transparent);
-    color: var(--text-white);
-    font: 700 12px var(--font-cairo);
-    text-align: center;
-}
-.timer-book-input:focus,
-.timer-audio-select:focus { border-color: var(--gold-main); }
 .timer-duration-pills {
     display: flex;
     justify-content: center;
@@ -150,8 +47,7 @@
     margin: 14px 0 10px;
 }
 .timer-duration-pill,
-.timer-quiet-btn,
-.timer-audio-toggle {
+.timer-quiet-btn {
     border: 1px solid var(--surface-border);
     border-radius: 10px;
     background: color-mix(in srgb, var(--surface-glass-strong) 80%, transparent);
@@ -208,169 +104,4 @@
     color: #1b1608;
     font: 800 12px var(--font-cairo);
     cursor: pointer;
-}
-.timer-chime-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    color: var(--text-muted);
-    font-size: 9.5px;
-}
-.timer-chime-toggle input { accent-color: var(--gold-main); }
-.timer-side-content { display: grid; gap: 12px; }
-.timer-panel,
-.timer-hadith-card { padding: 14px; border-radius: 17px; }
-.timer-panel-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 11px;
-    color: var(--gold-bright);
-}
-.timer-panel-title i { font-size: 13px; }
-.timer-panel-title h2 {
-    color: var(--text-white);
-    font: 800 12px var(--font-cairo);
-}
-.timer-audio-select {
-    width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--surface-border);
-    border-radius: 9px;
-    background: var(--surface-glass-strong);
-    color: var(--text-white);
-    font: 600 11px var(--font-cairo);
-}
-.timer-audio-select option { background: var(--surface-glass-strong); }
-.timer-audio-controls {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    margin-top: 11px;
-}
-.timer-audio-toggle {
-    display: grid;
-    flex: 0 0 30px;
-    width: 30px;
-    height: 30px;
-    place-items: center;
-    color: var(--gold-bright);
-}
-.timer-audio-toggle:disabled { opacity: 0.45; cursor: default; }
-.timer-audio-controls input[type="range"] { flex: 1; accent-color: var(--gold-main); }
-.timer-audio-time {
-    min-width: 68px;
-    color: var(--text-muted);
-    direction: ltr;
-    font: 10px var(--font-cairo);
-    text-align: left;
-}
-.timer-audio-notice {
-    min-height: 18px;
-    margin-top: 7px;
-    color: var(--text-muted);
-    font-size: 9px;
-}
-.timer-hadith-card blockquote {
-    color: var(--text-white);
-    font: 15px/1.95 var(--font-naskh);
-}
-.timer-hadith-source {
-    margin-top: 8px;
-    color: var(--gold-bright);
-    font-size: 9.5px;
-    font-weight: 700;
-}
-.timer-stat-row {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 9px;
-}
-.timer-stat-tile {
-    display: flex;
-    min-height: 68px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--surface-border);
-    border-radius: 14px;
-    background: var(--surface-glass);
-}
-.timer-stat-tile strong {
-    color: var(--gold-bright);
-    font: 800 20px var(--font-cairo);
-    font-variant-numeric: tabular-nums;
-}
-.timer-stat-tile span { color: var(--text-muted); font-size: 9px; }
-.timer-mini-pill {
-    position: fixed;
-    z-index: 1300;
-    right: 50%;
-    bottom: calc(82px + var(--safe-bottom));
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    padding: 4px;
-    border: 1px solid var(--gold-border);
-    border-radius: 999px;
-    background: var(--surface-glass-strong);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-    color: var(--text-white);
-    transform: translateX(50%);
-}
-.timer-mini-pill[hidden] { display: none; }
-.timer-mini-pill button {
-    border: 0;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-}
-.timer-mini-return {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 4px 9px;
-    font: 800 10px var(--font-cairo);
-}
-.timer-mini-return i { color: var(--gold-bright); }
-.timer-mini-time { direction: ltr; font-variant-numeric: tabular-nums; }
-.timer-mini-toggle {
-    display: grid;
-    width: 28px;
-    height: 28px;
-    place-items: center;
-    border-radius: 50% !important;
-    background: var(--gold-dim) !important;
-    color: var(--gold-bright) !important;
-}
-.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    clip-path: inset(50%);
-}
-@keyframes timerSand { to { stroke-dashoffset: -12; } }
-@keyframes timerGlow { 50% { opacity: 0.65; transform: scale(0.94); transform-origin: center; } }
-
-@media (max-width: 700px) {
-    .study-timer-layout {
-        grid-template-columns: minmax(0, 1fr);
-        width: min(calc(100% - 24px), 520px);
-        gap: 10px;
-    }
-    .timer-side-content { grid-row: 2; }
-    .timer-stat-row { grid-row: 3; }
-    .timer-center-card { padding: 13px 12px; }
-    .timer-ring { width: min(72vw, 290px); margin-bottom: 9px; }
-    .timer-illustration { width: 54px; height: 63px; }
-    .timer-countdown { font-size: clamp(32px, 10vw, 43px); }
-    .timer-panel, .timer-hadith-card { padding: 12px; }
-    .timer-hadith-card blockquote { font-size: 14px; }
-    .timer-stat-tile { min-height: 59px; }
-    .timer-mini-pill { bottom: calc(80px + var(--safe-bottom)); }
-    body.reader-view-active .timer-mini-pill { bottom: calc(14px + var(--safe-bottom)); }
 }

@@ -2,11 +2,20 @@ plugins {
     id("com.android.application")
 }
 
+// The admin app never consumes the reader's Firebase project.
+val hasPush = file("src/user/google-services.json").isFile
+if (hasPush) {
+    apply(plugin = "com.google.gms.google-services")
+    tasks.matching { it.name.startsWith("processAdmin") && it.name.endsWith("GoogleServices") }
+        .configureEach { enabled = false }
+}
+
 android {
     namespace = "io.jal5is.app"
     compileSdk = 34
 
     defaultConfig {
+        manifestPlaceholders["launcherActivity"] = ".MainActivity"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
@@ -19,6 +28,7 @@ android {
         create("user") {
             dimension = "edition"
             applicationId = "io.jal5is.app"
+            if (hasPush) manifestPlaceholders["launcherActivity"] = ".PushActivity"
             buildConfigField(
                 "String",
                 "START_URL",
@@ -37,6 +47,13 @@ android {
         }
     }
 
+    if (hasPush) {
+        sourceSets.getByName("user") {
+            java.srcDir("src/fcm/java")
+            manifest.srcFile("src/fcm/AndroidManifest.xml")
+        }
+    }
+
     buildFeatures {
         buildConfig = true
     }
@@ -44,5 +61,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+if (hasPush) {
+    dependencies {
+        add("userImplementation", "com.google.firebase:firebase-messaging:24.0.3")
     }
 }

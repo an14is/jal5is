@@ -61,6 +61,238 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  const form = element("config-form");
+  const publishButtons = [element("publish-top"), element("publish-bottom")];
+  const catalogPath = "data/audio.json";
+  const mediaLimit = 20 * 1024 * 1024;
+  let catalog = null;
+  let configBaseline = "";
+  let dirty = false;
+
+  function initAccordions() {
+    form.querySelectorAll(".control-card").forEach((card, index) => {
+      const heading = card.querySelector(".card-heading h2");
+      const content = card.querySelector(".card-content");
+      if (!heading || !content) return;
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "card-toggle";
+      toggle.textContent = heading.textContent;
+      heading.replaceChildren(toggle);
+      content.id ||= "panel-" + index;
+      content.hidden = !card.matches(".stats-card, .announcement-card");
+      toggle.setAttribute("aria-controls", content.id);
+      toggle.setAttribute("aria-expanded", String(!content.hidden));
+      toggle.addEventListener("click", () => {
+        content.hidden = !content.hidden;
+        toggle.setAttribute("aria-expanded", String(!content.hidden));
+        if (!content.hidden && card.id === "catalog-audio-card") loadCatalog();
+      });
+    });
+  }
+
+  // Only settings and catalog edits participate in Publish. Push and book upload
+  // are independent actions. No credentials or drafts are persisted here.
+  function configSnapshot() {
+    const fields = [...form.querySelectorAll("input, select, textarea")]
+      .filter(field => !field.closest("#catalog-audio-card, #push-card, .upload-book-card"))
+      .map(field => field.type === "checkbox" ? field.checked : field.value);
+    return JSON.stringify([fields, state.editors, state.newAnnouncementId]);
+  }
+
+  function catalogChanged() {
+    return catalog && (catalog.files.size > 0 || JSON.stringify(catalog.items) !== catalog.baseline);
+  }
+
+  function updateDirty() {
+    dirty = Boolean(state.config && (configSnapshot() !== configBaseline || catalogChanged()));
+    element("unsaved").hidden = !dirty;
+    publishButtons.forEach(button => button.classList.toggle("has-changes", dirty));
+  }
+
+  function mayDiscard() {
+    return !dirty || window.confirm("لديك تغييرات لم تُنشر. هل تريد تجاهلها؟");
+  }
+
+  window.confirmAdminExit = mayDiscard;
+
+  function resetCatalog() {
+    catalog = null;
+    element("catalog-audio-list").replaceChildren();
+    element("catalog-add").disabled = true;
+    setStatus("catalog-status", "");
+    if (!element("catalog-audio-card").querySelector(".card-content").hidden) loadCatalog();
+  }
+
+  async function loadCatalog() {
+    if (catalog || !state.settings) return;
+    const loading = { items: [], files: new Map(), baseline: "[]" };
+    catalog = loading;
+    setStatus("catalog-status", "جارٍ تحميل الفهرس…");
+    try {
+      const url = contentsUrl(state.settings, catalogPath);
+      const meta = await request(url, { cache: "no-store" });
+      const items = meta.encoding === "base64"
+        ? JSON.parse(decodeBase64Utf8(meta.content))
+        : await request(url, { cache: "no-store", headers: { Accept: "application/vnd.github.raw+json" } });
+      if (catalog !== loading) return;
+      if (!meta.sha || !Array.isArray(items)) throw Error("فهرس الصوتيات غير صالح.");
+      Object.assign(catalog, { items, sha: meta.sha, baseline: JSON.stringify(items) });
+      items.forEach(appendAudioRow);
+      element("catalog-add").disabled = false;
+      setStatus("catalog-status", items.length ? "" : "أضف أول مقطع للمكتبة.");
+    } catch (error) {
+      if (catalog !== loading) return;
+      catalog = null;
+      setStatus("catalog-status", error.message + " أعد فتح القسم للمحاولة.", "error");
+    }
+  }
+
+  function appendAudioRow(item) {
+    const row = makeManagedRow("catalog-row", [
+      { key: "title", label: "العنوان", value: item.title || "" },
+      { key: "reciter", label: "المتحدث أو القارئ", value: item.reciter || "" },
+      { key: "category", label: "التصنيف أو اسم الكتاب", value: item.category || "" },
+      { key: "cover", label: "رابط الغلاف (اختياري)", value: item.cover || "", dir: "ltr" },
+      { key: "url", label: "رابط الصوت المباشر", value: item.url || "", dir: "ltr" },
+    ], (key, value) => { item[key] = value; }, () => {
+      catalog.files.delete(item);
+      catalog.items.splice(catalog.items.indexOf(item), 1);
+      row.remove();
+      updateDirty();
+    });
+    const label = document.createElement("label");
+    label.textContent = "أو ملف صوتي من الهاتف";
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "audio/*,.mp3,.m4a,.ogg,.wav,.aac,.opus,.flac,.webm";
+    file.addEventListener("change", () => {
+      if (file.files[0]) catalog.files.set(item, file.files[0]);
+      else catalog.files.delete(item);
+    });
+    label.append(file);
+    row.insertBefore(label, row.lastElementChild);
+    element("catalog-audio-list").append(row);
+    return row;
+  }
+
+  function httpsUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password;
+    } catch { return false; }
+  }
+
+  function checkFile(file, video) {
+    if (!file.size || file.size > mediaLimit) throw Error("اختر ملفًا غير فارغ حتى 20 MB.");
+    const allowed = video ? /\.mp4$/i : /\.(mp3|m4a|ogg|wav|aac|opus|flac|webm)$/i;
+    const mime = file.type.toLowerCase();
+    const matchesType = !mime || mime === "application/octet-stream" ||
+      (video ? mime === "video/mp4" : mime.startsWith("audio/") || mime === "application/ogg");
+    if (!matchesType || !allowed.test(file.name)) throw Error(video ? "اختر فيديو MP4." : "صيغة الملف الصوتي غير مدعومة.");
+  }
+
+  function validateMedia() {
+    const file = element("splash-file").files[0];
+    const url = element("splash-url").value.trim();
+    if (file) checkFile(file, true);
+    else if (url && !httpsUrl(url) && !/^assets\/splash\/[\w.-]+\.mp4$/i.test(url)) {
+      throw Error("أدخل رابط فيديو HTTPS مباشرًا.");
+    }
+    const seconds = Number(element("splash-seconds").value);
+    if (!(seconds >= 1 && seconds <= 15)) throw Error("حدّد مدة شاشة الإطلاق بين ثانية و١٥ ثانية.");
+    if (!catalogChanged()) return;
+    for (const item of catalog.items) {
+      if (!item.title?.trim()) throw Error("أدخل عنوانًا لكل مقطع صوتي.");
+      if (item.cover && !httpsUrl(item.cover)) throw Error("رابط غلاف المقطع يجب أن يبدأ بـ https://");
+      const audio = catalog.files.get(item);
+      if (audio) checkFile(audio, false);
+      else if (!httpsUrl(item.url) && !/^assets\/audio\/[\w.-]+$/i.test(item.url)) {
+        throw Error("أدخل رابط صوت HTTPS مباشرًا أو اختر ملفًا.");
+      }
+    }
+  }
+
+  async function uploadMedia(file, folder) {
+    const ext = file.name.split(".").pop().toLowerCase();
+    const path = `assets/${folder}/${crypto.randomUUID()}.${ext}`;
+    await uploadContentsFile(path, file, folder === "audio" ? "catalog-status" : "splash-status", mediaLimit);
+    return path;
+  }
+
+  async function publishCatalog() {
+    if (!catalogChanged()) return;
+    for (const [item, file] of catalog.files) {
+      item.url = await uploadMedia(file, "audio");
+      // Keep successful paths editable even if a later upload or SHA check fails.
+      catalog.files.delete(item);
+      const row = element("catalog-audio-list").children[catalog.items.indexOf(item)];
+      row.querySelector('[data-field="url"]').value = item.url;
+      row.querySelector('input[type="file"]').value = "";
+    }
+    const result = await request(contentsUrl(state.settings, catalogPath), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        branch: state.settings.branch,
+        sha: catalog.sha,
+        message: "تحديث فهرس الصوتيات",
+        content: encodeUtf8Base64(JSON.stringify(catalog.items, null, 2) + "\n"),
+      }),
+    });
+    catalog.sha = result.content.sha;
+    catalog.baseline = JSON.stringify(catalog.items);
+    element("catalog-audio-list").replaceChildren();
+    catalog.items.forEach(appendAudioRow);
+    setStatus("catalog-status", "تم نشر الصوتيات.", "success");
+  }
+
+  async function dispatchPush() {
+    const button = element("send-push");
+    const title = element("push-title").value.trim();
+    const body = element("push-body").value.trim();
+    const url = element("push-url").value.trim();
+    if (!title || !body) return setStatus("push-status", "أدخل عنوان الإشعار ونصه.", "error");
+    if (url && !httpsUrl(url)) return setStatus("push-status", "أدخل رابط HTTPS صالحًا.", "error");
+    const data = { title, body };
+    if (url) data.url = new URL(url).href;
+    const message = { topic: "all_users", android: { priority: "HIGH" }, data };
+    if (new TextEncoder().encode(JSON.stringify({ message })).length > 2048) {
+      return setStatus("push-status", "قلّل طول النص أو الرابط ليتّسع الإشعار.", "error");
+    }
+    if (!confirm("إرسال هذا الإشعار إلى جميع المشتركين؟\n" + title)) return;
+    const [owner, repo] = repositoryParts(state.settings.repository);
+    setLoading([button], true);
+    try {
+      await request(`${API_ROOT}/repos/${owner}/${repo}/actions/workflows/send-push.yml/dispatches`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: state.settings.branch, inputs: { title, body, url } }),
+      });
+      setStatus("push-status", "قُبل طلب الإرسال. راجع النتيجة في GitHub Actions.", "success");
+    } catch (error) {
+      setStatus("push-status", error.status === 403 ? "يلزم منح المفتاح صلاحية الكتابة في Actions." : error.message, "error");
+    } finally {
+      setLoading([button], false);
+    }
+  }
+
+  initAccordions();
+  form.addEventListener("submit", event => event.preventDefault());
+  for (const name of ["input", "change", "click"]) form.addEventListener(name, updateDirty);
+  window.addEventListener("beforeunload", event => {
+    if (!dirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  element("send-push").addEventListener("click", dispatchPush);
+  element("catalog-add").addEventListener("click", () => {
+    const item = { id: crypto.randomUUID(), title: "", reciter: "", category: "", cover: "", url: "" };
+    catalog.items.push(item);
+    appendAudioRow(item).querySelector("input").focus();
+    setStatus("catalog-status", "");
+  });
+
   function getSavedSettings() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -163,6 +395,8 @@
     }
     state.config = config;
     state.sha = payload.sha;
+    state.newAnnouncementId = null;
+    resetCatalog();
     if (shouldRender) renderConfig(config);
   }
 
@@ -288,6 +522,10 @@
       announcementButtonUrl: firstKey(announcement, ["buttonUrl", "buttonURL"], "buttonUrl"),
     };
 
+    element("splash-enabled").checked = config.splash?.enabled !== false;
+    setValue("splash-url", config.splash?.videoUrl);
+    setValue("splash-seconds", (config.splash?.maxDurationMs || 6000) / 1000);
+    setValue("splash-file", "");
     element("announcement-enabled").checked = Boolean(announcement.enabled);
     setValue("announcement-style", announcement.style || "gold");
     setValue("announcement-title", announcement.title);
@@ -350,6 +588,8 @@
     element("preview-link").href = preview.href;
     showTab("home");
     loadLiveStats(analytics.firebaseDbUrl);
+    configBaseline = configSnapshot();
+    updateDirty();
   }
 
   function renderStatusOverview(config) {
@@ -383,6 +623,7 @@
       const label = document.createElement("label");
       label.textContent = field.label;
       const input = makeManagedInput(field.value, field.placeholder || "", field.dir || "auto", field.type || "text");
+      input.dataset.field = field.key;
       input.addEventListener("input", () => onChange(field.key, input.value));
       label.appendChild(input);
       row.appendChild(label);
@@ -548,6 +789,12 @@
       timerEnabled: element("timer-feature-enabled").checked,
       offlineSave: element("offline-save-enabled").checked,
     };
+    config.splash = {
+      ...config.splash,
+      enabled: element("splash-enabled").checked,
+      videoUrl: element("splash-url").value.trim(),
+      maxDurationMs: Math.round(Number(element("splash-seconds").value) * 1000),
+    };
     config.studyTimer = {
       ...(config.studyTimer || {}),
       enabled: element("timer-enabled").checked,
@@ -676,7 +923,11 @@
   }
 
   function logout() {
+    if (!mayDiscard()) return;
     clearSettings();
+    form.reset();
+    resetCatalog();
+    updateDirty();
     element("login-form").reset();
     element("repository").value = "jalisalkulayni-maker/jal5is";
     element("branch").value = "main";
@@ -717,10 +968,21 @@
 
   async function publish() {
     if (!state.settings || !state.sha || !state.config) return;
-    const buttons = [element("publish-top"), element("publish-bottom")];
+    const buttons = [...publishButtons, element("refresh-button"), element("logout-button")];
     setLoading(buttons, true);
+    form.inert = true;
     try {
+      validateMedia();
+      const file = element("splash-file").files[0];
+      if (file) {
+        setValue("splash-url", await uploadMedia(file, "splash"));
+        setValue("splash-file", "");
+      }
       const nextConfig = collectConfig(state.config);
+      const onlyCatalog = catalogChanged() && configSnapshot() === configBaseline;
+      await publishCatalog();
+      if (onlyCatalog) return showToast("تم نشر الصوتيات بنجاح.");
+
       const result = await request(contentsUrl(state.settings), {
         method: "PUT",
         headers: { "Content-Type": "application/vnd.github+json" },
@@ -740,6 +1002,8 @@
       if (error.status === 403) element("connection-badge").classList.add("is-offline");
       showToast(error.message, true);
     } finally {
+      form.inert = false;
+      updateDirty();
       setLoading(buttons, false);
     }
   }
@@ -959,14 +1223,17 @@
 
   document.querySelectorAll(".tab-button").forEach(button => button.addEventListener("click", () => showTab(button.dataset.tab)));
   element("refresh-button").addEventListener("click", async () => {
-    element("refresh-button").disabled = true;
+    if (!mayDiscard()) return;
+    setLoading([...publishButtons, element("refresh-button"), element("logout-button")], true);
+    form.inert = true;
     try {
       await fetchConfig();
       showToast("تم تحديث الإعدادات من GitHub.");
     } catch (error) {
       showToast(error.message, true);
     } finally {
-      element("refresh-button").disabled = false;
+      form.inert = false;
+      setLoading([...publishButtons, element("refresh-button"), element("logout-button")], false);
     }
   });
   element("stats-refresh").addEventListener("click", () => loadLiveStats(element("analytics-firebase-db-url").value.trim()));
@@ -1021,6 +1288,7 @@
     try {
       const url = await uploadImage(file, "assets/admin", "timer-image", "timer-image-upload-status");
       setValue("timer-image-url", url);
+      updateDirty();
       showToast("تم رفع صورة المؤقت وتعبئة رابطها.");
     } catch (error) {
       setStatus("timer-image-upload-status", error.message, "error");

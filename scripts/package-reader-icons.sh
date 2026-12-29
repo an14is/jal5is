@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run from the repository root with a square reader emblem (PNG, 512px or larger).
+# Run from the repository root. Resize every asset from the original PNG.
 set -euo pipefail
-source_png=${1:?Provide the square reader emblem PNG}
+source_png=${1:-assets/icons/sayyid-emblem-source.png}
 res=android-apps/app/src/user/res
 web=assets/reader
 mkdir -p "$web"

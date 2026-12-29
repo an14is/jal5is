@@ -64,7 +64,7 @@
   const form = element("config-form");
   const publishButtons = [element("publish-top"), element("publish-bottom")];
   const catalogPath = "data/audio.json";
-  const mediaLimit = 20 * 1024 * 1024;
+  const splashLimit = 20 * 1024 * 1024;
   let catalog = null;
   let configBaseline = "";
   let dirty = false;
@@ -101,7 +101,7 @@
   }
 
   function catalogChanged() {
-    return catalog && (catalog.files.size > 0 || JSON.stringify(catalog.items) !== catalog.baseline);
+    return catalog && JSON.stringify(catalog.items) !== catalog.baseline;
   }
 
   function updateDirty() {
@@ -126,7 +126,7 @@
 
   async function loadCatalog() {
     if (catalog || !state.settings) return;
-    const loading = { items: [], files: new Map(), baseline: "[]" };
+    const loading = { items: [], baseline: "[]" };
     catalog = loading;
     setStatus("catalog-status", "جارٍ تحميل الفهرس…");
     try {
@@ -154,48 +154,36 @@
       { key: "reciter", label: "المتحدث أو القارئ", value: item.reciter || "" },
       { key: "category", label: "التصنيف أو اسم الكتاب", value: item.category || "" },
       { key: "cover", label: "رابط الغلاف (اختياري)", value: item.cover || "", dir: "ltr" },
-      { key: "url", label: "رابط الصوت المباشر", value: item.url || "", dir: "ltr" },
+      { key: "url", label: "رابط الصوت الخارجي المباشر", value: item.url || "", dir: "ltr", type: "url", placeholder: "https://…" },
     ], (key, value) => { item[key] = value; }, () => {
-      catalog.files.delete(item);
       catalog.items.splice(catalog.items.indexOf(item), 1);
       row.remove();
       updateDirty();
     });
-    const label = document.createElement("label");
-    label.textContent = "أو ملف صوتي من الهاتف";
-    const file = document.createElement("input");
-    file.type = "file";
-    file.accept = "audio/*,.mp3,.m4a,.ogg,.wav,.aac,.opus,.flac,.webm";
-    file.addEventListener("change", () => {
-      if (file.files[0]) catalog.files.set(item, file.files[0]);
-      else catalog.files.delete(item);
-    });
-    label.append(file);
-    row.insertBefore(label, row.lastElementChild);
     element("catalog-audio-list").append(row);
     return row;
   }
 
-  function httpsUrl(value) {
+  function httpsUrl(value, { external = false } = {}) {
     try {
       const url = new URL(value);
-      return url.protocol === "https:" && !url.username && !url.password;
+      if (url.protocol !== "https:" || url.username || url.password) return false;
+      return !external || (/^https:\/\//i.test(value) && url.origin !== location.origin);
     } catch { return false; }
   }
 
-  function checkFile(file, video) {
-    if (!file.size || file.size > mediaLimit) throw Error("اختر ملفًا غير فارغ حتى 20 MB.");
-    const allowed = video ? /\.mp4$/i : /\.(mp3|m4a|ogg|wav|aac|opus|flac|webm)$/i;
+  function checkSplashFile(file) {
+    if (!file.size || file.size > splashLimit) throw Error("اختر ملفًا غير فارغ حتى 20 MB.");
     const mime = file.type.toLowerCase();
-    const matchesType = !mime || mime === "application/octet-stream" ||
-      (video ? mime === "video/mp4" : mime.startsWith("audio/") || mime === "application/ogg");
-    if (!matchesType || !allowed.test(file.name)) throw Error(video ? "اختر فيديو MP4." : "صيغة الملف الصوتي غير مدعومة.");
+    if (!/\.mp4$/i.test(file.name) || !["", "application/octet-stream", "video/mp4"].includes(mime)) {
+      throw Error("اختر فيديو MP4.");
+    }
   }
 
   function validateMedia() {
     const file = element("splash-file").files[0];
     const url = element("splash-url").value.trim();
-    if (file) checkFile(file, true);
+    if (file) checkSplashFile(file);
     else if (url && !httpsUrl(url) && !/^assets\/splash\/[\w.-]+\.mp4$/i.test(url)) {
       throw Error("أدخل رابط فيديو HTTPS مباشرًا.");
     }
@@ -205,31 +193,20 @@
     for (const item of catalog.items) {
       if (!item.title?.trim()) throw Error("أدخل عنوانًا لكل مقطع صوتي.");
       if (item.cover && !httpsUrl(item.cover)) throw Error("رابط غلاف المقطع يجب أن يبدأ بـ https://");
-      const audio = catalog.files.get(item);
-      if (audio) checkFile(audio, false);
-      else if (!httpsUrl(item.url) && !/^assets\/audio\/[\w.-]+$/i.test(item.url)) {
-        throw Error("أدخل رابط صوت HTTPS مباشرًا أو اختر ملفًا.");
+      if (!httpsUrl(item.url, { external: true })) {
+        throw Error("أدخل رابط صوت خارجيًا مباشرًا يبدأ بـ https://");
       }
     }
   }
 
-  async function uploadMedia(file, folder) {
-    const ext = file.name.split(".").pop().toLowerCase();
-    const path = `assets/${folder}/${crypto.randomUUID()}.${ext}`;
-    await uploadContentsFile(path, file, folder === "audio" ? "catalog-status" : "splash-status", mediaLimit);
+  async function uploadSplashVideo(file) {
+    const path = "assets/splash/" + crypto.randomUUID() + ".mp4";
+    await uploadContentsFile(path, file, "splash-status", splashLimit);
     return path;
   }
 
   async function publishCatalog() {
     if (!catalogChanged()) return;
-    for (const [item, file] of catalog.files) {
-      item.url = await uploadMedia(file, "audio");
-      // Keep successful paths editable even if a later upload or SHA check fails.
-      catalog.files.delete(item);
-      const row = element("catalog-audio-list").children[catalog.items.indexOf(item)];
-      row.querySelector('[data-field="url"]').value = item.url;
-      row.querySelector('input[type="file"]').value = "";
-    }
     const result = await request(contentsUrl(state.settings, catalogPath), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -623,7 +600,6 @@
       const label = document.createElement("label");
       label.textContent = field.label;
       const input = makeManagedInput(field.value, field.placeholder || "", field.dir || "auto", field.type || "text");
-      input.dataset.field = field.key;
       input.addEventListener("input", () => onChange(field.key, input.value));
       label.appendChild(input);
       row.appendChild(label);
@@ -975,7 +951,7 @@
       validateMedia();
       const file = element("splash-file").files[0];
       if (file) {
-        setValue("splash-url", await uploadMedia(file, "splash"));
+        setValue("splash-url", await uploadSplashVideo(file));
         setValue("splash-file", "");
       }
       const nextConfig = collectConfig(state.config);

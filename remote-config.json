@@ -34,28 +34,14 @@
     "audios": [
       {
         "id": "audio-1",
-        "title": "الزيارة الجامعة الكبيرة",
-        "reciter": "",
-        "duration": "",
-        "url": ""
+        "title": "شور - الزيارة الجامعة الكبيرة",
+        "reciter": "علي فاني",
+        "duration": "29:09",
+        "url": "https://c.top4top.io/m_40150e2li6.mp3"
       },
       {
         "id": "audio-2",
         "title": "دعاء أبي حمزة الثمالي",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      },
-      {
-        "id": "audio-3",
-        "title": "دعاء الجوشن الصغير",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      },
-      {
-        "id": "audio-4",
-        "title": "دعاء الجوشن الكبير",
         "reciter": "",
         "duration": "",
         "url": ""
@@ -68,22 +54,8 @@
         "url": ""
       },
       {
-        "id": "audio-6",
-        "title": "دعاء التوسل",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      },
-      {
         "id": "audio-7",
         "title": "دعاء الفرج",
-        "reciter": "",
-        "duration": "",
-        "url": ""
-      },
-      {
-        "id": "audio-8",
-        "title": "دعاء كميل",
         "reciter": "",
         "duration": "",
         "url": ""

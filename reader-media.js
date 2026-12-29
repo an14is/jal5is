@@ -1,100 +1,101 @@
 "use strict";
 
-// Published uploads are relative to the reader, not the admin directory.
-function readerMediaUrl(value) {
-    if (typeof value !== 'string' || !value.trim()) return '';
-    try {
-        const url = new URL(value.trim(), document.baseURI);
-        if (url.username || url.password) return '';
-        return url.protocol === 'https:' || url.origin === location.origin ? url.href : '';
-    } catch { return ''; }
-}
+// A single source owns both sets of transport controls. View navigation only
+// changes visibility. A real document exit, end or failed track releases them.
+let activeAudio = null;
+const mediaSession = navigator.mediaSession;
 
-async function showReaderSplash(settings) {
-    const screen = document.getElementById('launchScreen');
-    if (!screen) return;
-    try {
-        if (sessionStorage.getItem('readerLaunched')) return screen.remove();
-        sessionStorage.setItem('readerLaunched', '1');
-    } catch {
-        return screen.remove();
-    }
-
-    const src = settings?.enabled && readerMediaUrl(settings.videoUrl);
-    // Never interrupt someone who started using the reader while config was loading.
-    if (!src || !navigator.onLine || document.hidden || window.scrollY ||
-        navigator.userActivation?.hasBeenActive || !document.getElementById('homeView').classList.contains('active') ||
-        matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        return screen.remove();
-    }
-
-    const root = document.documentElement;
-    const video = screen.querySelector('video');
-    const unmute = document.getElementById('launchUnmute');
-    let finished = false;
-    const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(deadline);
-        window.removeEventListener('pagehide', finish);
-        video.muted = true;
-        video.pause();
-        root.classList.remove('launching');
-        screen.classList.add('leaving');
-        screen.inert = true;
-        setTimeout(() => {
-            video.removeAttribute('src');
-            video.load();
-            screen.remove();
-        }, 350);
-    };
-    unmute.addEventListener('click', event => {
-        event.stopPropagation();
-        if (finished) return;
-        video.muted = false;
-        unmute.hidden = true;
-    });
-    screen.addEventListener('click', finish);
-    window.addEventListener('pagehide', finish);
-    video.addEventListener('ended', finish);
-    video.addEventListener('error', finish);
-    video.addEventListener('playing', () => video.classList.add('playing'));
-
-    root.classList.add('launching');
-    const max = Math.max(1000, Math.min(15000, Number(settings.maxDurationMs) || 6000));
-    const deadline = setTimeout(finish, max);
-    video.src = src;
-    video.muted = false;
-    try {
-        await video.play();
-    } catch (error) {
-        if (finished || error.name !== 'NotAllowedError') return finish();
-        video.muted = true;
-        try {
-            await video.play();
-            if (!finished) unmute.hidden = false;
-        } catch {
-            finish();
+function reportPlayback() {
+    const player = activeAudio;
+    const state = !player ? 'none' : player.paused ? 'paused' : 'playing';
+    if (mediaSession) {
+        mediaSession.playbackState = state;
+        if (mediaSession.setPositionState) {
+            const duration = player?.duration;
+            mediaSession.setPositionState(Number.isFinite(duration) && duration > 0 ? {
+                duration, playbackRate: player.playbackRate,
+                position: Math.min(duration, Math.max(0, player.currentTime))
+            } : {});
         }
     }
+    // The Android service controls this element. It never receives a media URL.
+    window.ReaderPlayback?.postMessage(JSON.stringify({
+        state, title: player?.title, artist: player?.dataset.artist,
+        position: player?.currentTime, duration: player?.duration, rate: player?.playbackRate
+    }));
 }
 
-function pauseLibraryAudio(except) {
-    document.querySelectorAll('#audioView audio').forEach(player => {
-        if (player !== except) player.pause();
+function releasePlayback() {
+    if (!activeAudio) return;
+    activeAudio.pause();
+    activeAudio = null;
+    if (mediaSession) {
+        mediaSession.metadata = null;
+        for (const action of Object.keys(playbackActions)) {
+            try { mediaSession.setActionHandler(action, null); } catch { /* Unsupported action. */ }
+        }
+    }
+    reportPlayback();
+}
+
+function seekAudio(seconds) {
+    if (activeAudio && Number.isFinite(seconds) && Number.isFinite(activeAudio.duration)) {
+        activeAudio.currentTime = Math.max(0, Math.min(seconds, activeAudio.duration));
+    }
+}
+
+const playbackActions = {
+    play: () => activeAudio?.play().catch(reportPlayback),
+    pause: () => activeAudio?.pause(),
+    stop: () => { seekAudio(0); releasePlayback(); },
+    seekto: ({ seekTime }) => seekAudio(seekTime),
+    seekbackward: ({ seekOffset }) => seekAudio(activeAudio.currentTime - (seekOffset || 10)),
+    seekforward: ({ seekOffset }) => seekAudio(activeAudio.currentTime + (seekOffset || 10))
+};
+
+if (window.ReaderPlayback) {
+    window.ReaderPlayback.onmessage = ({ data }) => {
+        const command = JSON.parse(data);
+        if (activeAudio && Object.hasOwn(playbackActions, command.action)) playbackActions[command.action](command);
+    };
+}
+window.addEventListener('pagehide', releasePlayback);
+
+function bindPlayback(audio, item, cover) {
+    audio.title = item.title.trim();
+    audio.dataset.artist = item.reciter || '';
+    audio.addEventListener('play', () => {
+        if (audio.paused) return; // A newer play event may already have superseded this one.
+        if (activeAudio !== audio) {
+            activeAudio?.pause();
+            activeAudio = audio;
+            if (mediaSession) {
+                if (window.MediaMetadata) mediaSession.metadata = new MediaMetadata({
+                    title: audio.title, artist: audio.dataset.artist, album: item.category || document.title,
+                    artwork: [{ src: cover || new URL('./assets/reader/icon-512.png', document.baseURI).href }]
+                });
+                for (const [action, handler] of Object.entries(playbackActions)) {
+                    try { mediaSession.setActionHandler(action, handler); } catch { /* Unsupported action. */ }
+                }
+            }
+        }
+        reportPlayback();
     });
+    for (const event of ['playing', 'pause', 'seeked', 'durationchange', 'ratechange']) {
+        audio.addEventListener(event, () => {
+            if (audio === activeAudio) reportPlayback();
+        });
+    }
+    for (const event of ['ended', 'error']) {
+        audio.addEventListener(event, () => {
+            if (audio === activeAudio) releasePlayback();
+        });
+    }
 }
-
-const audioView = document.getElementById('audioView');
-audioView.addEventListener('play', event => {
-    if (!audioView.classList.contains('active')) event.target.pause();
-    else pauseLibraryAudio(event.target);
-}, true);
-window.addEventListener('pagehide', () => pauseLibraryAudio());
 
 function createAudioItem(item) {
     const src = readerMediaUrl(item?.url);
-    if (!src || !item.title) return null;
+    if (!src || typeof item.title !== 'string' || !item.title.trim()) return null;
     const card = document.createElement('article');
     card.className = 'audio-item glass-box';
     const cover = readerMediaUrl(item.cover);
@@ -112,12 +113,15 @@ function createAudioItem(item) {
     title.textContent = item.title;
     const details = document.createElement('p');
     details.textContent = [item.reciter, item.category, item.duration].filter(Boolean).join(' · ');
+    const description = details.textContent;
     info.append(title, details);
     const audio = document.createElement('audio');
     audio.controls = true;
     audio.preload = 'none';
     audio.setAttribute('aria-label', item.title);
+    bindPlayback(audio, item, cover);
     audio.src = src;
+    audio.addEventListener('playing', () => { details.textContent = description; });
     audio.addEventListener('error', () => {
         details.textContent = 'تعذّر تشغيل المقطع. تحقق من الاتصال أو رابط الصوت.';
     });

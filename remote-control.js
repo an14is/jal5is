@@ -1,7 +1,6 @@
 (function () {
     "use strict";
 
-    var CONFIG_URL = "./remote-config.json";
     var CONFIG_CACHE_KEY = "jal5is_remote_config_cache";
     var ANNOUNCEMENT_DISMISSED_KEY = "jal5is_remote_announcement_dismissed";
     var ANONYMOUS_UID_KEY = "jal5is_anon_uid";
@@ -237,18 +236,7 @@
         var pinned = config.pinnedHadith;
         if (!pinned || pinned.enabled !== true || typeof pinned.text !== "string" || !pinned.text.trim()) return;
         var text = document.getElementById("dailyHadithText");
-        var source = document.getElementById("dailyHadithSource");
-        if (!text || !source) return;
-
-        if (text.textContent !== pinned.text) text.textContent = pinned.text;
-        var sourceIcon = source.querySelector("i");
-        var sourceLabel = pinned.source ? " المصدر: " + pinned.source : " المصدر: ";
-        if (!sourceIcon || source.textContent !== sourceLabel) {
-            source.replaceChildren();
-            if (sourceIcon) source.appendChild(sourceIcon);
-            source.appendChild(document.createTextNode(sourceLabel));
-        }
-
+        if (!text) return;
         var cardTop = text.closest(".daily-hadith-card");
         var heading = cardTop && cardTop.querySelector(".daily-hadith-top");
         if (heading && !heading.querySelector(".remote-pinned-badge")) {
@@ -278,7 +266,7 @@
         var subtitle = document.querySelector("#homeView .header-brand-wrap .tag-gold");
         if (title && typeof branding.headerTitle === "string" && branding.headerTitle.trim()) {
             title.textContent = branding.headerTitle.trim();
-            document.title = branding.headerTitle.trim();
+            if (!document.body.classList.contains('reader-view-active')) document.title = branding.headerTitle.trim();
         }
         if (subtitle && typeof branding.headerSubtitle === "string" && branding.headerSubtitle.trim()) {
             subtitle.textContent = branding.headerSubtitle.trim();
@@ -346,20 +334,11 @@
         applyPinnedHadith(config);
         applyChannel(config);
         if (typeof window.applyRemoteDailyHadiths === "function") {
-            window.applyRemoteDailyHadiths(config.dailyHadiths);
+            window.applyRemoteDailyHadiths(config.dailyHadiths, config.pinnedHadith);
         }
         if (typeof window.applyRemoteBookControls === "function") {
             window.applyRemoteBookControls(config);
         }
-        var timerTitle = document.querySelector("#timerView .main-title");
-        if (timerTitle && typeof config.studyTimer?.title === "string" && config.studyTimer.title.trim()) {
-            timerTitle.textContent = config.studyTimer.title.trim();
-        }
-        var timerNavButton = document.getElementById("navTimerBtn");
-        if (timerNavButton) timerNavButton.hidden = !!(
-            config.studyTimer && config.studyTimer.enabled === false
-            || config.features && config.features.timerEnabled === false
-        );
         if (config.features && config.features.studioEnabled === false) {
             document.documentElement.classList.add("remote-studio-disabled");
         } else {
@@ -367,25 +346,10 @@
         }
         document.documentElement.classList.toggle("remote-offline-disabled", !!(config.features && config.features.offlineSave === false));
         renderUpdatePrompt(config);
-
-        if (config.pinnedHadith && config.pinnedHadith.enabled === true) {
-            var hadithCard = document.querySelector(".daily-hadith-card");
-            var observer = new MutationObserver(function () {
-                applyPinnedHadith(config);
-            });
-            if (hadithCard) observer.observe(hadithCard, { childList: true, subtree: true, characterData: true });
-        }
     }
 
     async function loadConfig() {
-        var config = null;
-        try {
-            var response = await window.fetch(CONFIG_URL + "?ts=" + Date.now(), { cache: "no-store" });
-            if (response.ok) config = parseConfig(await response.json());
-        } catch (error) {
-            config = null;
-        }
-
+        var config = parseConfig(await window.readerConfigRequest);
         if (config) {
             remoteState.source = "remote";
             safeStorageSet(CONFIG_CACHE_KEY, JSON.stringify(config));
@@ -393,7 +357,6 @@
             config = readCachedConfig();
             remoteState.source = config ? "cache" : "default";
         }
-        window.showReaderSplash?.(config?.splash);
         if (config) applyConfig(config);
     }
 

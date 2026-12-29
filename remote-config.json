@@ -23,10 +23,6 @@
     "text": "",
     "source": ""
   },
-  "studyTimer": {
-    "enabled": true,
-    "title": "جلسة حضور ومطالعة"
-  },
   "channel": {
     "label": "",
     "url": ""
@@ -55,12 +51,11 @@
   "hiddenBooks": [],
   "features": {
     "studioEnabled": true,
-    "timerEnabled": true,
     "offlineSave": true
   },
   "splash": {
     "enabled": true,
-    "videoUrl": "assets/splash/4c8ceb1c-7719-47e1-afbd-b6012d448ff8.mp4",
+    "videoUrl": "assets/splash/4c8ceb1c-7719-47e1-afbd-b6012d448ff8-avc.mp4",
     "maxDurationMs": 6000
   },
   "analytics": {

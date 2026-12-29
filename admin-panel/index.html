@@ -95,7 +95,6 @@
             <div class="card-content status-overview">
               <span class="status-chip"><i class="connection-dot"></i> متصل بالمستودع</span>
               <span id="status-studio" class="status-chip">استوديو البطاقات</span>
-              <span id="status-timer" class="status-chip">المؤقت</span>
               <span id="status-offline" class="status-chip">الحفظ دون إنترنت</span>
             </div>
           </section>
@@ -135,7 +134,7 @@
             </div>
             <div class="card-content">
               <label>رابط الفيديو<input id="splash-url" type="text" dir="ltr" placeholder="https://"></label>
-              <label>أو ارفع فيديو عموديًا (MP4، حتى 20 MB — يدعم الصوت داخل التطبيق)<input id="splash-file" type="file" accept="video/mp4,.mp4"></label>
+              <label>أو ارفع فيديو عموديًا (MP4 بترميز H.264، حتى 20 MB — يدعم الصوت داخل التطبيق)<input id="splash-file" type="file" accept="video/mp4,.mp4"></label>
               <label>المدة القصوى بالثواني (١–١٥)<input id="splash-seconds" type="number" min="1" max="15" step="0.1" inputmode="decimal"></label>
               <p id="splash-status" class="field-note upload-status" role="status">تُتخطّى شاشة الإطلاق إذا تُرك الرابط فارغًا. يُرفع الملف عند النشر.</p>
             </div>
@@ -181,7 +180,7 @@
           </section>
         </section>
 
-        <section class="tab-panel" data-panel="library" aria-label="المكتبة والمؤقت" hidden>
+        <section class="tab-panel" data-panel="library" aria-label="المكتبة" hidden>
           <section class="control-card" id="catalog-audio-card">
             <div class="card-heading"><div class="section-icon">♫</div><div><p class="eyebrow">مكتبة الاستماع</p><h2>الصوتيات</h2></div></div>
             <div class="card-content">
@@ -191,16 +190,6 @@
               <p id="catalog-status" class="field-note upload-status" role="status"></p>
             </div>
           </section>
-          <section class="control-card">
-            <div class="card-heading">
-              <div class="section-icon">⏱</div><div><p class="eyebrow">المؤقت الرقمي</p><h2>ميقات المطالعة</h2></div>
-              <label class="switch" aria-label="تفعيل المؤقت"><input id="timer-enabled" type="checkbox"><span class="switch-track"></span></label>
-            </div>
-            <div class="card-content">
-              <label>عنوان المؤقت<input id="timer-title" type="text" maxlength="150"></label>
-            </div>
-          </section>
-
           <section class="control-card">
             <div class="card-heading"><div class="section-icon">▣</div><div><p class="eyebrow">مظهر الرفوف</p><h2>تخصيص أغلفة الكتب</h2></div></div>
             <div class="card-content">
@@ -264,7 +253,6 @@
             <div class="card-heading"><div class="section-icon">◉</div><div><p class="eyebrow">إتاحة المزايا</p><h2>مفاتيح الميزات</h2></div></div>
             <div class="card-content">
               <label class="switch-row feature-toggle"><span><strong>استوديو بطاقات الحديث</strong><small>إنشاء بطاقات الأحاديث</small></span><span class="switch"><input id="studio-enabled" type="checkbox"><span class="switch-track"></span></span></label>
-              <label class="switch-row feature-toggle"><span><strong>ميقات المطالعة</strong><small>إظهار المؤقت في التنقل</small></span><span class="switch"><input id="timer-feature-enabled" type="checkbox"><span class="switch-track"></span></span></label>
               <label class="switch-row feature-toggle"><span><strong>حفظ الكتب دون إنترنت</strong><small>التخزين المحلي للقراءة لاحقاً</small></span><span class="switch"><input id="offline-save-enabled" type="checkbox"><span class="switch-track"></span></span></label>
             </div>
           </section>
@@ -298,7 +286,7 @@
   <nav id="bottom-nav" class="bottom-nav" aria-label="أقسام لوحة الإدارة" hidden>
     <button type="button" class="tab-button active" data-tab="home" aria-current="page"><span>⌂</span><small>الرئيسية</small></button>
     <button type="button" class="tab-button" data-tab="content"><span>✦</span><small>المحتوى</small></button>
-    <button type="button" class="tab-button" data-tab="library"><span>▤</span><small>المكتبة والمؤقت</small></button>
+    <button type="button" class="tab-button" data-tab="library"><span>▤</span><small>المكتبة</small></button>
     <button type="button" class="tab-button" data-tab="system"><span>⚙</span><small>النظام</small></button>
   </nav>
   <script src="./admin.js" defer></script>

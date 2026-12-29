@@ -10,7 +10,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.util.Log;
 
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
@@ -22,6 +24,16 @@ public final class ReaderMessagingService extends FirebaseMessagingService {
     private static final String CHANNEL = "library_updates";
     // Separate both notifications and their tap intents, even for same-millisecond deliveries.
     private static final AtomicInteger NEXT_ID = new AtomicInteger((int) System.currentTimeMillis());
+
+    static void subscribe() {
+        FirebaseMessaging.getInstance().subscribeToTopic("all_users")
+                .addOnFailureListener(error -> Log.w("Reader", "Topic registration failed", error));
+    }
+
+    @Override
+    public void onNewToken(String token) {
+        subscribe();
+    }
 
     static void createChannel(Context context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -65,7 +77,7 @@ public final class ReaderMessagingService extends FirebaseMessagingService {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder notification = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        getSystemService(NotificationManager.class).notify(id, notification
+        getSystemService(NotificationManager.class).notify(CHANNEL, id, notification
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title == null ? getString(R.string.app_name) : title)
                 .setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))

@@ -124,7 +124,7 @@ const FALLBACK_BOOK_FOLDERS = [
     "./books/",
     "./data/books/root/"
 ];
-const CLOUD_FALLBACK_URL = "https://cdn.jsdelivr.net/gh/jalisalkulayni-maker/-@main/";
+const CLOUD_FALLBACK_URL = "https://cdn.jsdelivr.net/gh/jalisalkulayni-maker/jal5is@main/";
 
 let allBooksManifest = {};
 let allBookGroupsMap = {};
@@ -176,7 +176,8 @@ let savedScrollPosition = 0;
 let currentActiveSearchHighlight = "";
 let currentDeepLinkQuote = "";
 let currentPersonalLibraryTab = 'recent';
-let readingHistory = [];
+let readerRequest = 0;
+let previewRequest = 0;
 
 const RECENT_SEARCH_KEY = 'recent_searches_v2';
 const FAVORITE_BOOKS_KEY = 'favorite_books_v2';
@@ -344,7 +345,6 @@ const GUIDE_TEXT = {
     '#navCatalogBtn': 'التصنيفات: تصفح جميع الكتب مبوبة حسب العلوم والمواضيع.',
     '#navSearchBtn': 'البحث العلمي: ابحث في العناوين أو نصوص الصفحات أو تناظر الأبواب.',
     '#navTagsBtn': 'الوسوم: استعرض الشواهد والنصوص التي قمت بتصنيفها.',
-    '#navTimerBtn': 'المؤقت: نظّم جلسة مطالعتك وتابع وقتها.',
     '#headerAppearanceBtn': 'الألوان: غيّر ثيم الواجهة والسطوع بتناسق.',
     '#openAudio': 'الصوتيات: استمع للمقاطع والأدعية داخل هذا القسم.',
     '#openResearchBag': 'حقيبة البحث: سجل قراءاتك، المفضلة، الشواهد، والتعليقات البحثية.',
@@ -360,11 +360,11 @@ const GUIDE_TEXT = {
 
 function getVisibleGuideTargets(viewId) {
     const root = document.getElementById(viewId) || document;
-    let selectors = ['#navHomeBtn', '#navCatalogBtn', '#navSearchBtn', '#navTagsBtn', '#navTimerBtn'];
+    let selectors = ['#navHomeBtn', '#navCatalogBtn', '#navSearchBtn', '#navTagsBtn'];
     if (viewId === 'readerView') {
         selectors = ['button[onclick*="openInBookSearch"]', '#openTocBtn', 'button[onclick*="openSettings"]', '#bookmarkBtn', '#inlineJumpInput'];
     } else if (viewId === 'homeView') {
-        selectors = ['#openAudio', '#openResearchBag', '#headerAppearanceBtn', '#navCatalogBtn', '#navSearchBtn', '#navTimerBtn'];
+        selectors = ['#openAudio', '#openResearchBag', '#headerAppearanceBtn', '#navCatalogBtn', '#navSearchBtn'];
     } else if (viewId === 'searchView') {
         selectors = ['#searchInput', '#toggleAdvancedSearchBtn', '#navHomeBtn'];
     } else if (viewId === 'catalogView') {
@@ -645,9 +645,16 @@ window.addEventListener('resize', () => {
 
 // ==================== إدارة التبويبات والشاشات ====================
 function showView(viewId, pushHistory = true) {
-    if (viewId !== 'searchView' && activeTextSearch) stopGlobalSearch();
-    if (viewId !== 'audioView') pauseLibraryAudio();
-    else loadAudioCatalog();
+    if (!document.getElementById(viewId)?.classList.contains('stage-view')) viewId = 'homeView';
+    if (viewId !== 'searchView') {
+        clearTimeout(searchDebounceTimer);
+        if (activeTextSearch) stopGlobalSearch();
+    }
+    if (viewId !== 'readerView') {
+        readerRequest++;
+        document.title = document.querySelector('#homeView .main-title').textContent;
+    }
+    if (viewId === 'audioView') loadAudioCatalog();
     if (document.getElementById('homeView')?.classList.contains('active') && viewId !== 'homeView') {
         savedScrollPosition = window.scrollY || document.documentElement.scrollTop || 0;
     }
@@ -671,7 +678,11 @@ function showView(viewId, pushHistory = true) {
     updateGuideContext(viewId);
 
     if (pushHistory) {
-        history.pushState({ view: viewId }, '', '');
+        const url = new URL(location.href);
+        if (viewId !== 'readerView') {
+            for (const key of ['book', 'page', 'occ', 'quote']) url.searchParams.delete(key);
+        }
+        history.pushState({ view: viewId }, '', url);
     }
 
     if (viewId === 'homeView') {
@@ -681,14 +692,13 @@ function showView(viewId, pushHistory = true) {
     }
     const navByView = {
         homeView: 'navHomeBtn', catalogView: 'navCatalogBtn', searchView: 'navSearchBtn',
-        tagsView: 'navTagsBtn', timerView: 'navTimerBtn'
+        tagsView: 'navTagsBtn'
     };
     document.querySelectorAll('.nav-item').forEach(button => {
         button.classList.toggle('active', button.id === navByView[viewId]);
     });
     if (viewId === 'searchView') renderSearchFilterPills(allBookGroupsMap);
     if (viewId === 'catalogView') renderCatalogAccordion();
-    window.onStudyTimerViewChange?.(viewId);
 }
 
 function switchTab(tabKey) {
@@ -698,7 +708,6 @@ function switchTab(tabKey) {
         showView('tagsView');
         renderTagsView(currentTagFilter);
     } else if (tabKey === 'search') openSearch();
-    else if (tabKey === 'timer') showView('timerView');
 }
 
 window.addEventListener('popstate', (event) => {
@@ -729,6 +738,11 @@ window.addEventListener('popstate', (event) => {
     hideGuideBubble();
 
     showView(event.state?.view || 'homeView', false);
+    if (event.state?.view === 'readerView' && event.state.book) {
+        const { book, page, pageIndex, occurrence } = event.state;
+        const info = allBooksManifest[book];
+        if (info) loadAndOpenBook(book, info.title, info.toc, info.total_pages, page, '', pageIndex, occurrence);
+    }
 });
 
 // ==================== التطبيع اللغوي والجذور العربية المرنة ====================
@@ -1048,6 +1062,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 7000, consume = r
     }
 }
 
+const pendingOfflineChanges = new Set();
 const OFFLINE_BOOKS_CACHE = 'jal5is-offline-books-v1';
 const OFFLINE_BOOKS_STORAGE_KEY = 'jal5is_offline_book_ids_v1';
 const OFFLINE_BOOK_URLS_STORAGE_KEY = 'jal5is_offline_book_urls_v1';
@@ -1093,7 +1108,8 @@ async function toggleOfflineBook(bookId, event) {
         return;
     }
     const id = String(bookId || '').trim();
-    if (!id) return;
+    if (!id || pendingOfflineChanges.has(id)) return;
+    pendingOfflineChanges.add(id);
     try {
         if (!window.caches) throw new Error('التخزين دون اتصال غير مدعوم في هذا المتصفح');
         const cache = await caches.open(OFFLINE_BOOKS_CACHE);
@@ -1129,6 +1145,8 @@ async function toggleOfflineBook(bookId, event) {
     } catch (error) {
         console.error('Offline book storage failed:', error);
         showToast(error.message || 'تعذر حفظ الكتاب دون إنترنت', 'fa-triangle-exclamation');
+    } finally {
+        pendingOfflineChanges.delete(id);
     }
 }
 
@@ -1179,26 +1197,18 @@ async function loadLibraryManifest() {
     };
 
     try {
-        const results = await Promise.all(MANIFEST_FILES.map(async (fileUrl) => {
-            try {
-                const res = await fetchWithTimeout(fileUrl, {}, 7000);
-                if (!res.ok) return { url: fileUrl, data: {} };
-                return { url: fileUrl, data: await res.json() };
-            } catch (err) {
-                return { url: fileUrl, data: {} };
-            }
-        }));
-        results.forEach(r => mergeBooks(r.data, r.url));
-
-        if (!Object.keys(allBooksManifest).length) {
-            for (const fileUrl of MANIFEST_FILES) {
+        const results = await Promise.all(MANIFEST_FILES.map(async fileUrl => {
+            const remote = CLOUD_FALLBACK_URL + fileUrl.replace(/^\.\//, '');
+            for (const url of navigator.onLine ? [fileUrl, remote] : [fileUrl]) {
                 try {
-                    const remote = CLOUD_FALLBACK_URL + fileUrl.replace(/^\.\//, '');
-                    const res = await fetchWithTimeout(remote, {}, 9000);
-                    if (res.ok) mergeBooks(await res.json(), fileUrl);
-                } catch (err) {}
+                    const data = await fetchWithTimeout(url, {}, 7000,
+                        response => response.ok ? response.json() : null);
+                    if (data) return data;
+                } catch { /* Fall back independently so a single lost manifest can recover. */ }
             }
-        }
+            return null;
+        }));
+        results.forEach((data, i) => mergeBooks(data, MANIFEST_FILES[i]));
 
         if (Object.keys(allBooksManifest).length === 0) throw new Error('لم يتم العثور على أي بيانات في ملفات manifest');
 
@@ -1212,7 +1222,7 @@ async function loadLibraryManifest() {
         const targetOccurrence = Number(toWesternDigits(urlParams.get('occ') || '1'));
         const targetQuote = urlParams.get('quote');
         const initialQuery = urlParams.get('q');
-        if (targetBookId && allBooksManifest[targetBookId]) {
+        if (targetBookId && Object.hasOwn(allBooksManifest, targetBookId)) {
             const b = allBooksManifest[targetBookId];
             if (b.pdf_url) window.open(b.pdf_url, '_blank', 'noopener,noreferrer');
             else loadAndOpenBook(targetBookId, b.title, b.toc, b.total_pages, targetPage ? Number(targetPage) : null, targetQuote || '', null, targetOccurrence);
@@ -1220,7 +1230,7 @@ async function loadLibraryManifest() {
             const searchInput = document.getElementById('searchInput');
             if (searchInput) searchInput.value = initialQuery;
             openSearch();
-            setTimeout(() => handleSearchInput(initialQuery), 60);
+            handleSearchInput(initialQuery);
         }
     } catch (err) {
         console.error(err);
@@ -1455,7 +1465,14 @@ function applyRemoteBookControls(config) {
     if (libraryManifestReady) processAndRenderBooks(allBooksManifest);
 }
 
-function applyRemoteDailyHadiths(items) {
+function applyRemoteDailyHadiths(items, pinned) {
+    if (pinned?.enabled === true && typeof pinned.text === 'string' && pinned.text.trim()) {
+        // Search, share and Studio must consume the same hadith that is on screen.
+        clearInterval(hadithIntervalTimer);
+        dailyHadithCollection = [{ text: pinned.text.trim(), source: String(pinned.source || '') }];
+        loadRandomDailyHadith();
+        return;
+    }
     const customItems = Array.isArray(items) ? items.filter(item =>
         item && typeof item.text === 'string' && item.text.trim()
     ).map(item => ({ text: item.text.trim(), source: String(item.source || '').trim() })) : [];
@@ -1468,9 +1485,9 @@ function renderHomeCategoryPills(categoriesCount, favorites, offline) {
     const host = document.getElementById('homeCategoryPills');
     if (!host) return;
     const totalGroups = Object.keys(allBookGroupsMap).length;
-    let html = `<button class="filter-pill ${currentHomeCategoryFilter === 'all' ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('all')">الكل (${totalGroups})</button>`;
+    let html = `<button class="filter-pill ${currentHomeCategoryFilter === 'all' ? 'active' : ''} tactile-btn" data-home-filter="all" onclick="setHomeCategoryFilter('all')">الكل (${totalGroups})</button>`;
     const favoriteGroups = Object.values(allBookGroupsMap).filter(group => group[0] && favorites.has(group[0].id)).length;
-    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'favorites' ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('favorites')">المفضّلة <svg class="favorite-filter-star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.2 2.95 6 6.62.96-4.78 4.66 1.13 6.59L12 17.3l-5.92 3.11 1.13-6.59-4.78-4.66L9.05 8.2z"/></svg> (${favoriteGroups})</button>`;
+    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'favorites' ? 'active' : ''} tactile-btn" data-home-filter="favorites" onclick="setHomeCategoryFilter('favorites')">المفضّلة <svg class="favorite-filter-star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.2 2.95 6 6.62.96-4.78 4.66 1.13 6.59L12 17.3l-5.92 3.11 1.13-6.59-4.78-4.66L9.05 8.2z"/></svg> (${favoriteGroups})</button>`;
     html += `<button class="filter-pill ${currentHomeCategoryFilter === 'offline' ? 'active' : ''} tactile-btn" data-home-filter="offline" onclick="setHomeCategoryFilter('offline')">المحفوظة بدون نت (${offline.size})</button>`;
     const categoryOrder = [
         "الكتب الأربعة", "تفسير أهل البيت", "الحديث والرواية", "كتب الغيبة",
@@ -1479,7 +1496,7 @@ function renderHomeCategoryPills(categoriesCount, favorites, offline) {
     ];
     categoryOrder.forEach(cat => {
         if (!categoriesCount[cat]) return;
-        html += `<button class="filter-pill ${currentHomeCategoryFilter === cat ? 'active' : ''} tactile-btn" onclick="setHomeCategoryFilter('${escapeJsAttr(cat)}')">${escapeHtml(cat)} (${categoriesCount[cat]})</button>`;
+        html += `<button class="filter-pill ${currentHomeCategoryFilter === cat ? 'active' : ''} tactile-btn" data-home-filter="${escapeHtml(cat)}" onclick="setHomeCategoryFilter('${escapeJsAttr(cat)}')">${escapeHtml(cat)} (${categoriesCount[cat]})</button>`;
     });
     host.innerHTML = html;
 }
@@ -1487,23 +1504,22 @@ function renderHomeCategoryPills(categoriesCount, favorites, offline) {
 function setHomeCategoryFilter(catName) {
     currentHomeCategoryFilter = catName;
     document.querySelectorAll('#homeCategoryPills .filter-pill').forEach(btn => {
-        btn.classList.toggle('active', catName === 'offline'
-            ? btn.dataset.homeFilter === 'offline'
-            : (catName === 'all' ? btn.textContent.startsWith('الكل') : btn.textContent.startsWith(catName)));
+        btn.classList.toggle('active', btn.dataset.homeFilter === catName);
     });
     filterHomeBooksGrid(document.getElementById('homeQuickFilterInput')?.value || '');
 }
 
 function filterHomeBooksGrid(query = '') {
     const normQ = normalizeArabicText(query);
+    const saved = currentHomeCategoryFilter === 'offline' ? new Set(getOfflineBookIds()) : null;
     const cards = document.querySelectorAll('#dynamicBooksContainer .book-card');
     cards.forEach(card => {
         const matchText = !normQ || (card.dataset.groupTitle || '').includes(normQ);
         let matchCat = currentHomeCategoryFilter === 'all' ||
             (currentHomeCategoryFilter === 'favorites' ? isFavoriteBook(card.dataset.bookId) : card.dataset.category === currentHomeCategoryFilter);
-        if (currentHomeCategoryFilter === 'offline') {
+        if (saved) {
             const ids = JSON.parse(card.dataset.bookIds || '[]');
-            matchCat = ids.some(isBookSavedOffline);
+            matchCat = ids.some(id => saved.has(id));
         }
         card.style.display = (matchText && matchCat) ? '' : 'none';
     });
@@ -1825,7 +1841,15 @@ async function readBookData(id, signal) {
     if (window.caches && isBookSavedOffline(id)) {
         try {
             const saved = await caches.match(getOfflineBookCacheUrl(id), { cacheName: OFFLINE_BOOKS_CACHE });
-            if (saved) return await saved.json();
+            if (saved) {
+                const data = await saved.json();
+                if (Array.isArray(data?.pages)) return data;
+            }
+            // Storage eviction can remove the payload without clearing localStorage.
+            if (!pendingOfflineChanges.has(id)) {
+                writeJsonStorage(OFFLINE_BOOKS_STORAGE_KEY, getOfflineBookIds().filter(savedId => savedId !== id));
+                syncOfflineBookButtons(id);
+            }
         } catch (error) {
             console.warn('Offline cache lookup failed; trying the network:', error);
         }
@@ -1848,7 +1872,7 @@ async function readBookData(id, signal) {
             const data = await fetchWithTimeout(url, { cache: 'no-store', signal },
                 url.startsWith(CLOUD_FALLBACK_URL) ? 7000 : 6500,
                 response => response.ok ? response.json() : null);
-            if (data) return data;
+            if (Array.isArray(data?.pages)) return data;
         } catch (error) {
             if (signal?.aborted) throw error;
         }
@@ -1859,7 +1883,14 @@ async function readBookData(id, signal) {
 
 async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPageNumber = null, highlightQuery = "", targetPageIndex = null, targetOccurrence = 1) {
     showView('readerView', !document.getElementById('readerView').classList.contains('active'));
+    const request = ++readerRequest;
     currentBookId = bookId;
+    currentBookPages = [];
+    currentBookToc = [];
+    currentPageIndex = 1;
+    history.replaceState({
+        view: 'readerView', book: bookId, page: targetPageNumber, pageIndex: targetPageIndex, occurrence: targetOccurrence
+    }, '');
     const selectedBook = allBooksManifest[bookId] || { id: bookId, title: bookTitle || bookId };
     currentBookTitle = getBookDisplayTitle(selectedBook, bookTitle || bookId);
     const offlineReaderButton = document.querySelector('.offline-reader-btn');
@@ -1870,7 +1901,6 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     const titleEl = document.getElementById('readerTitle');
     if (titleEl) titleEl.innerText = currentBookTitle;
     document.title = `${currentBookTitle} | مكتبة سيد الساجدين`;
-    rememberRecentBook(bookId, currentBookTitle, bookTotal(bookId));
 
     const contentDiv = document.getElementById('pageContent');
     if (contentDiv) {
@@ -1879,12 +1909,14 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
 
     try {
         const bookData = await fetchBookData(bookId);
+        if (request !== readerRequest) return;
         currentBookPages = bookData.pages || [];
         currentBookToc = bookData.toc || bookToc || allBooksManifest[bookId]?.toc || [];
         currentBookTotalPages = bookData.total_pages || totalPages || currentBookPages.length;
 
         initReaderEngine(targetPageNumber, targetPageIndex, targetOccurrence);
     } catch (err) {
+        if (request !== readerRequest) return;
         if (contentDiv) {
             contentDiv.innerHTML = `<div style="text-align:center; color:#ff6b6b; padding:30px;">⚠️ تعذر فتح الكتاب (${escapeHtml(bookId)}.json). تأكد من اتصال الإنترنت أو رفع الأجزاء.</div>`;
         }
@@ -1925,7 +1957,7 @@ function initReaderEngine(targetPageNumber = null, targetPageIndex = null, targe
     } else if (Number.isInteger(Number(targetPageIndex)) && Number(targetPageIndex) >= 1 && Number(targetPageIndex) <= currentBookPages.length) {
         currentPageIndex = Number(targetPageIndex);
     } else {
-        const savedLastPage = parseInt(localStorage.getItem(`last_page_${currentBookId}`), 10);
+        const savedLastPage = parseInt(readJsonStorage(`last_page_${currentBookId}`, 0), 10);
         if (Number.isFinite(savedLastPage) && savedLastPage >= 1 && savedLastPage <= currentBookPages.length) {
             currentPageIndex = savedLastPage;
         } else {
@@ -2056,7 +2088,7 @@ function renderCurrentPage() {
     const progressFill = document.getElementById('readerProgressFill');
     if (progressFill) progressFill.style.width = `${pct}%`;
 
-    rememberRecentBook(currentBookId, currentBookTitle, currentBookTotalPages);
+    rememberRecentBook(currentBookId, currentBookTitle, currentBookPages.length);
     updateBookmarkIconState();
 }
 
@@ -2165,7 +2197,7 @@ function slidePageChanged(val) {
 
 function closeReader() {
     currentActiveSearchHighlight = "";
-    document.title = 'مكتبة سيد الساجدين';
+    document.title = document.querySelector('#homeView .main-title').textContent;
     if (isZenModeActive) toggleZenMode(false);
     if (history.state && history.state.view === 'readerView') {
         history.back();
@@ -2508,7 +2540,10 @@ function wrapHighlightOccurrence(textMap, start, text, className) {
 }
 
 function getHighlightPageKey(pageData) {
-    return String(pageData?.page_number || currentPageIndex);
+    // Keep legacy keys for the first occurrence. Later pages must not share ink.
+    const key = String(pageData?.page_number ?? currentPageIndex);
+    const first = getPageIndexByPrintedNumber(key);
+    return first >= 0 && currentPageIndex > first + 1 ? key + ':' + (currentPageIndex - first) : key;
 }
 
 function getStoredHighlights(pageData) {
@@ -2516,7 +2551,7 @@ function getStoredHighlights(pageData) {
     try {
         const stored = JSON.parse(localStorage.getItem(`reader_highlights_${currentBookId}`) || '{}');
         const pageKey = getHighlightPageKey(pageData);
-        const highlights = stored[pageKey] || stored[String(currentPageIndex)] || [];
+        const highlights = stored[pageKey];
         return Array.isArray(highlights) ? highlights : [];
     } catch (error) {
         console.warn('Reader highlights could not be loaded:', error);
@@ -2616,11 +2651,9 @@ function removeHighlight() {
     const storageKey = `reader_highlights_${currentBookId}`;
     try {
         const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
-        const keys = [pageKey, String(currentPageIndex)];
         let removed = false;
-        keys.forEach(key => {
-            if (!Array.isArray(stored[key])) return;
-            stored[key] = stored[key].filter(item => {
+        if (Array.isArray(stored[pageKey])) {
+            stored[pageKey] = stored[pageKey].filter(item => {
                 const matches = item && typeof item.text === 'string'
                     && item.text.trim() === savedSelectionText.trim()
                     && (!Number.isInteger(item.occurrence) || item.occurrence === savedSelectionOccurrence);
@@ -2630,7 +2663,7 @@ function removeHighlight() {
                 }
                 return true;
             });
-        });
+        }
         localStorage.setItem(storageKey, JSON.stringify(stored));
         renderCurrentPage();
         if (!removed) showToast('لا يوجد تظليل محفوظ على النص المحدد', 'fa-eraser');
@@ -2654,8 +2687,7 @@ function searchSelectedTextInLibrary() {
 }
 
 function getStoredTags() {
-    const data = localStorage.getItem('custom_tags_list');
-    return data ? JSON.parse(data) : defaultTags;
+    return readJsonStorage('custom_tags_list', [...defaultTags]);
 }
 
 function saveStoredTags(tags) {
@@ -2663,8 +2695,7 @@ function saveStoredTags(tags) {
 }
 
 function getStoredTaggedSnippets() {
-    const data = localStorage.getItem('custom_tagged_snippets');
-    return data ? JSON.parse(data) : [];
+    return readJsonStorage('custom_tagged_snippets', []);
 }
 
 function saveStoredTaggedSnippets(items) {
@@ -2891,8 +2922,7 @@ function downloadPlainTextFile(content, filename) {
 
 // ==================== الإشارات المرجعية وفهرس الكتاب ====================
 function getStoredBookmarks() {
-    const data = localStorage.getItem(`bookmarks_${currentBookId}`);
-    return data ? JSON.parse(data) : [];
+    return readJsonStorage(`bookmarks_${currentBookId}`, []);
 }
 
 function toggleBookmark() {
@@ -3034,7 +3064,7 @@ function renderTocList(filterQuery = '') {
         `;
         attachTactilePhysics(div);
         div.onclick = () => {
-            const targetIdx = currentBookPages.findIndex(p => Number(p.page_number) === Number(item.page_number));
+            const targetIdx = getPageIndexByPrintedNumber(item.page_number);
             currentPageIndex = targetIdx !== -1 ? (targetIdx + 1) : 1;
             currentActiveSearchHighlight = "";
             renderCurrentPage();
@@ -3254,7 +3284,8 @@ function resetCustomAppearance() {
     try { saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || 'null'); } catch (e) {}
     if (saved) applyAppearance(saved, false);
 
-    const savedTheme = localStorage.getItem('reading_theme');
+    let savedTheme;
+    try { savedTheme = localStorage.getItem('reading_theme'); } catch { return; }
     if (savedTheme && ['theme-royal', 'theme-sepia', 'theme-dark', 'theme-light'].includes(savedTheme)) {
         setReadingTheme(savedTheme);
     }
@@ -3553,7 +3584,8 @@ function sanitizeFileName(name) {
 function readJsonStorage(key, fallback) {
     try {
         const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : fallback;
+        const value = raw ? JSON.parse(raw) : fallback;
+        return Array.isArray(fallback) && !Array.isArray(value) ? fallback : value ?? fallback;
     } catch (_) { return fallback; }
 }
 
@@ -3585,18 +3617,18 @@ function toggleFavoriteBook(id, event) {
 function rememberRecentBook(id, title, totalPages) {
     if (!id || !title) return;
     const history = readJsonStorage(READING_HISTORY_KEY, []).filter(x => x.id !== id);
-    const page = Number(localStorage.getItem(`last_page_${id}`)) || 1;
+    const page = Number(readJsonStorage(`last_page_${id}`, 0)) || 1;
     const item = { id, title, totalPages: totalPages || 1, page, updatedAt: Date.now() };
     history.unshift(item);
-    readingHistory = history.slice(0, 20);
-    writeJsonStorage(READING_HISTORY_KEY, readingHistory);
+    writeJsonStorage(READING_HISTORY_KEY, history.slice(0, 20));
     renderContinueReading();
     window.dispatchEvent(new CustomEvent('jal5is:book-opened', { detail: { id, title } }));
 }
 
 function getBookProgressPercent(id) {
-    const total = Number(allBooksManifest[id]?.total_pages) || Number(readJsonStorage(READING_HISTORY_KEY, []).find(x => x.id === id)?.totalPages) || 1;
-    const page = Number(localStorage.getItem(`last_page_${id}`)) || 0;
+    const page = Number(readJsonStorage(`last_page_${id}`, 0)) || 0;
+    if (!page) return 0;
+    const total = Number(readJsonStorage(READING_HISTORY_KEY, []).find(x => x.id === id)?.totalPages) || Number(allBooksManifest[id]?.total_pages) || 1;
     return Math.min(100, Math.max(0, Math.round((page / total) * 100)));
 }
 
@@ -3609,7 +3641,6 @@ function renderContinueReading() {
     const card = document.getElementById('continueReadingCard');
     if (!section || !card) return;
     const history = readJsonStorage(READING_HISTORY_KEY, []).filter(x => getBookById(x.id));
-    readingHistory = history;
     if (!history.length) {
         section.style.display = 'none';
         return;
@@ -3617,8 +3648,8 @@ function renderContinueReading() {
     const item = history[0];
     const book = getBookById(item.id);
     const group = getGroupName(book, item.id);
-    const total = Number(book.total_pages) || item.totalPages || 1;
-    const page = Number(localStorage.getItem(`last_page_${item.id}`)) || item.page || 1;
+    const total = item.totalPages || Number(book.total_pages) || 1;
+    const page = Number(readJsonStorage(`last_page_${item.id}`, 0)) || item.page || 1;
     const pct = Math.min(100, Math.max(0, Math.round((page / total) * 100)));
     section.style.display = 'block';
     card.innerHTML = `
@@ -3698,7 +3729,7 @@ function saveSelectedQuote() {
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageNum = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
     const quotes = getSavedQuotes();
-    const key = `${currentBookId}|${pageNum}|${text}`;
+    const key = `${currentBookId}|${getHighlightPageKey(pageData)}|${text}`;
     if (quotes.some(q => q.key === key)) { showToast('الشاهد محفوظ مسبقاً في حقيبتك', 'fa-bookmark'); return; }
     quotes.unshift({
         id: 'q_' + Date.now(),
@@ -3730,7 +3761,7 @@ function syncReaderUrl(pageIndex = currentPageIndex, replace = true) {
             ...(window.history.state || {}),
             view: 'readerView',
             book: currentBookId,
-            page: getCurrentRealPageNumber(pageIndex)
+            page: getCurrentRealPageNumber(pageIndex), pageIndex
         };
         if (replace) window.history.replaceState(state, '', url);
         else window.history.pushState(state, '', url);
@@ -3965,7 +3996,7 @@ function renderPersonalLibrary() {
             const book = item.book || getBookById(id);
             const title = book?.title || getGroupName(book || {}, id);
             const group = getGroupName(book || {}, id);
-            const page = currentPersonalLibraryTab === 'bookmarks' ? (item.pageNum || item.pageIndex || 1) : (Number(localStorage.getItem(`last_page_${id}`)) || item.page || 1);
+            const page = currentPersonalLibraryTab === 'bookmarks' ? (item.pageNum || item.pageIndex || 1) : (Number(readJsonStorage(`last_page_${id}`, 0)) || item.page || 1);
             row.innerHTML = `<div class="v2-library-icon"><i class="fas ${currentPersonalLibraryTab === 'favorites' ? 'fa-star' : 'fa-book'}"></i></div><div class="v2-library-row-main"><b>${escapeHtml(group)}</b><span>${escapeHtml(title)} · صـ ${escapeHtml(page)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
             row.onclick = () => {
                 closePersonalLibrary();
@@ -4067,7 +4098,7 @@ function openSearch() {
     showView('searchView');
     setTimeout(() => {
         const input = document.getElementById('searchInput');
-        if (input) input.focus();
+        if (input && document.getElementById('searchView').classList.contains('active')) input.focus();
     }, 150);
 }
 
@@ -4305,6 +4336,11 @@ function resetTextResults(message = 'اضغط «بحث» لفحص نصوص ال�
     document.getElementById('searchResultsContainer').replaceChildren(hint);
 }
 
+window.addEventListener('pagehide', () => {
+    clearTimeout(searchDebounceTimer);
+    if (activeTextSearch) stopGlobalSearch();
+});
+
 function stopGlobalSearch() {
     cancelSearchRequest();
     resetTextResults('توقف البحث. يمكنك تعديل العبارة أو بدء بحث جديد.');
@@ -4331,16 +4367,7 @@ function clearSearch() {
 }
 
 function getScopedSearchIndex() {
-    let items = searchIndex.length ? searchIndex : Object.keys(allBooksManifest).map(id => ({
-        id,
-        title: allBooksManifest[id]?.title || '',
-        author: allBooksManifest[id]?.author || allBooksManifest[id]?.writer || '',
-        category: getBookCategory(allBooksManifest[id]),
-        group: getGroupName(allBooksManifest[id], id),
-        toc: Array.isArray(allBooksManifest[id]?.toc) ? allBooksManifest[id].toc : [],
-        pdf: !!allBooksManifest[id]?.pdf_url
-    }));
-
+    const items = searchIndex;
     if (currentSearchScope === 'all') return items;
     if (currentSearchScope === 'custom' && customSelectedGroups.size > 0) {
         return items.filter(x => customSelectedGroups.has(x.group));
@@ -4388,6 +4415,7 @@ async function executeGlobalSearch(requestId, submitted = false) {
     const effectiveQuery = query || chapterQuery;
 
     if (!effectiveQuery) {
+        lastSearchResultsCache = [];
         if (statusInfo) statusInfo.style.display = 'none';
         if (distBar) distBar.style.display = 'none';
         container.innerHTML = `
@@ -4877,8 +4905,9 @@ async function openQuickPreviewModal(bookId, pageNum, query = '', event = null, 
     const modal = document.getElementById('quickPreviewModal');
     const bodyEl = document.getElementById('previewModalContent');
     const titleEl = document.getElementById('previewModalBookTitle');
-    const metaEl = document.getElementById('previewModalMetaTag');
     if (!modal || !bodyEl) return;
+    const request = ++previewRequest;
+    currentPreviewState = null;
 
     const book = allBooksManifest[bookId] || {};
     if (titleEl) titleEl.textContent = book.title || getGroupName(book, bookId);
@@ -4887,6 +4916,7 @@ async function openQuickPreviewModal(bookId, pageNum, query = '', event = null, 
 
     try {
         const data = await fetchBookData(bookId);
+        if (request !== previewRequest || modal.style.display !== 'flex') return;
         const pages = sortedBookPages(data.pages || []);
         const idx = Math.max(0, getPageIndexByPrintedNumber(pageNum, 1, pages, pageIndex));
 
@@ -4900,6 +4930,7 @@ async function openQuickPreviewModal(bookId, pageNum, query = '', event = null, 
         };
         renderQuickPreviewModalContent();
     } catch (e) {
+        if (request !== previewRequest) return;
         bodyEl.innerHTML = '<div style="text-align:center; color:#ff6b6b; padding:25px;">تعذر تحميل محتوى الصفحة للمعاينة.</div>';
     }
 }
@@ -5047,6 +5078,7 @@ function loadRandomDailyHadith() {
     const sourceEl = document.getElementById('dailyHadithSource');
     if (!textEl || !sourceEl || dailyHadithCollection.length === 0) return;
 
+    if (dailyHadithCollection.length === 1 && currentDailyHadith === dailyHadithCollection[0]) return;
     const randomIndex = Math.floor(Math.random() * dailyHadithCollection.length);
     currentDailyHadith = dailyHadithCollection[randomIndex];
 
@@ -5198,7 +5230,9 @@ function whenReaderIdle(callback) {
     const originalRenderCurrentPage = renderCurrentPage;
     renderCurrentPage = function () {
         cancelAnimationFrame(pageFrame);
+        const request = readerRequest;
         pageFrame = requestAnimationFrame(() => {
+            if (request !== readerRequest) return;
             try { originalRenderCurrentPage(); }
             catch (error) {
                 console.error('[Reader] renderCurrentPage failed', error);

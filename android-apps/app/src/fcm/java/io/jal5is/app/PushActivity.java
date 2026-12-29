@@ -5,19 +5,15 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.util.Log;
-
-import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.net.URI;
 
-public final class PushActivity extends MainActivity {
+public final class PushActivity extends ReaderActivity {
     @Override
     protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
         ReaderMessagingService.createChannel(this);
-        FirebaseMessaging.getInstance().subscribeToTopic("all_users")
-                .addOnFailureListener(error -> Log.w("Reader", "Topic registration failed", error));
+        ReaderMessagingService.subscribe();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 && !getPreferences(MODE_PRIVATE).getBoolean("askedNotifications", false)) {
@@ -29,6 +25,7 @@ public final class PushActivity extends MainActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (Intent.ACTION_MAIN.equals(intent.getAction())) return;
         setIntent(intent);
         loadStartPage();
     }

@@ -45,6 +45,12 @@ let lastSearchResultsCache = [];
 let searchRequestId = 0;
 let searchIndex = [];
 let searchDebounceTimer = null;
+const SEARCH_RESULTS_PAGE_SIZE = 36;
+let searchVisibleCount = 0;
+let searchRenderedGroupBlocks = new Map();
+let topicSearchClusters = [];
+let topicVisibleClusterCount = 0;
+let failedSearchBookIds = new Set();
 
 // متغيرات التحديد والتحقيق والمقارنة
 let savedSelectionRange = null;
@@ -1462,31 +1468,38 @@ function closeVolumesModal() {
 // ==================== محرك القارئ وجلب البيانات ====================
 async function fetchBookData(bookId) {
     const cleanId = (bookId || "").trim();
-    const encodedId = encodeURIComponent(cleanId);
+    if (!cleanId) throw new Error("معرّف الكتاب فارغ");
+    const manifestBook = allBooksManifest[cleanId] || {};
+    const fallbackId = cleanId.replace(/_[0-9]+$/, '').replace(/_ج[0-9]+$/, '');
+    const ids = [...new Set([cleanId, fallbackId].filter(Boolean))];
+    const manifestUrls = [
+        manifestBook.json_url, manifestBook.url, manifestBook.json,
+        manifestBook.file, manifestBook.file_path, manifestBook.path, manifestBook.src
+    ].filter(value => typeof value === 'string' && /\.json(?:$|\?)/i.test(value));
+    const candidates = [
+        `./data/books/${encodeURIComponent(cleanId)}.json`,
+        ...manifestUrls
+    ];
+    ids.forEach(id => SEARCH_FOLDERS.forEach(folder => {
+        candidates.push(`${folder}${encodeURIComponent(id)}.json`);
+    }));
+    candidates.push(`${CLOUD_FALLBACK_URL}${encodeURIComponent(cleanId)}.json`);
 
-    for (let folder of SEARCH_FOLDERS) {
+    const seen = new Set();
+    for (const candidate of candidates) {
+        let url;
         try {
-            let res = await fetchWithTimeout(`${folder}${cleanId}.json`, {}, 6000);
-            if (!res.ok) res = await fetchWithTimeout(`${folder}${encodedId}.json`, {}, 6000);
-            if (res.ok) return await res.json();
-        } catch (e) {}
-    }
-
-    let fallbackId = cleanId.replace(/_[0-9]+$/, '').replace(/_ج[0-9]+$/, '');
-    if (fallbackId && fallbackId !== cleanId) {
-        for (let folder of SEARCH_FOLDERS) {
-            try {
-                let res = await fetchWithTimeout(`${folder}${fallbackId}.json`, {}, 6000);
-                if (!res.ok) res = await fetchWithTimeout(`${folder}${encodeURIComponent(fallbackId)}.json`, {}, 6000);
-                if (res.ok) return await res.json();
-            } catch (e) {}
+            url = new URL(candidate, document.baseURI).href;
+        } catch (_) {
+            continue;
         }
+        if (seen.has(url)) continue;
+        seen.add(url);
+        try {
+            const response = await fetchWithTimeout(url, { cache: 'default' }, url.startsWith(CLOUD_FALLBACK_URL) ? 7000 : 6500);
+            if (response.ok) return await response.json();
+        } catch (_) {}
     }
-
-    try {
-        let res = await fetchWithTimeout(`${CLOUD_FALLBACK_URL}${encodedId}.json`, {}, 7000);
-        if (res.ok) return await res.json();
-    } catch (e) {}
 
     throw new Error("تعذر جلب ملف الكتاب");
 }
@@ -3755,11 +3768,14 @@ async function executeGlobalSearch(requestId = searchRequestId) {
 
     currentSearchBookFilter = 'all';
     lastSearchResultsCache = [];
+    searchVisibleCount = 0;
+    topicSearchClusters = [];
+    topicVisibleClusterCount = 0;
+    failedSearchBookIds = new Set();
     const matcher = query ? createSearchMatcher(query) : (() => true);
     const items = getScopedSearchIndex();
 
     container.innerHTML = '';
-    const resultLimit = currentSearchTarget === 'fulltext' ? 180 : 300;
 
     // ==================== 1. نمط مستكشف تناظر الأبواب الموضوعية (Topic Clusters) ====================
     if (currentSearchTarget === 'topics') {
@@ -3796,36 +3812,10 @@ async function executeGlobalSearch(requestId = searchRequestId) {
             }
         }
 
-        const clusters = Array.from(clustersMap.values()).sort((a, b) => b.entries.length - a.entries.length);
-        let totalMatchedChapters = 0;
-
-        clusters.slice(0, 45).forEach(cluster => {
-            totalMatchedChapters += cluster.entries.length;
-            cluster.entries.forEach(e => lastSearchResultsCache.push(e));
-
-            const card = document.createElement('div');
-            card.className = 'topic-cluster-card';
-            card.innerHTML = `
-                <div class="topic-cluster-head">
-                    <h4><i class="fas fa-sitemap text-gold"></i> محور موضوعي: ${highlightArabicText(escapeHtml(cluster.heading), effectiveQuery)}</h4>
-                    <span class="results-badge">${cluster.entries.length} باب مناظر</span>
-                </div>
-                <div class="topic-cluster-items">
-                    ${cluster.entries.map(e => `
-                        <div class="topic-branch-item tactile-btn" onclick="loadAndOpenBook('${escapeJsAttr(e.bookId)}', '${escapeJsAttr(e.bookTitle)}', null, null, ${Number(e.pageNum) || 1}, '${escapeJsAttr(effectiveQuery)}')">
-                            <div style="min-width:0; flex:1;">
-                                <div style="font-size:12px; font-weight:700; color:var(--text-white);">${highlightArabicText(escapeHtml(e.chapterTitle), effectiveQuery)}</div>
-                                <div style="font-size:10px; color:var(--gold-main); margin-top:2px;"><i class="fas fa-book"></i> ${escapeHtml(e.bookTitle)}</div>
-                            </div>
-                            <span class="search-page-badge">ص ${escapeHtml(e.pageNum)}</span>
-                        </div>
-                    `).join('')}
-                </div>
-            `;
-            container.appendChild(card);
-        });
-
-        updateSearchStatusHeader(totalMatchedChapters, effectiveQuery);
+        topicSearchClusters = Array.from(clustersMap.values()).sort((a, b) => b.entries.length - a.entries.length);
+        topicSearchClusters.forEach(cluster => cluster.entries.forEach(entry => lastSearchResultsCache.push(entry)));
+        const totalMatchedChapters = topicSearchClusters.reduce((total, cluster) => total + cluster.entries.length, 0);
+        renderTopicSearchClusters(effectiveQuery, false);
         renderSearchDistributionBar(effectiveQuery);
         if (!totalMatchedChapters) renderEmptySearchState(effectiveQuery);
         return;
@@ -3863,12 +3853,10 @@ async function executeGlobalSearch(requestId = searchRequestId) {
                     chapterTitle: tTitle,
                     pageNum: tocItem.page_number ?? 1
                 });
-                if (lastSearchResultsCache.length >= resultLimit) break;
             }
-            if (lastSearchResultsCache.length >= resultLimit) break;
         }
 
-        updateSearchStatusHeader(lastSearchResultsCache.length, effectiveQuery);
+        updateSearchStatusHeader(lastSearchResultsCache.length, effectiveQuery, Math.min(lastSearchResultsCache.length, SEARCH_RESULTS_PAGE_SIZE));
         renderSearchDistributionBar(effectiveQuery);
         renderSearchResultsList(effectiveQuery);
         return;
@@ -3885,12 +3873,12 @@ async function executeGlobalSearch(requestId = searchRequestId) {
     let processed = 0;
     const batchSize = 5;
 
-    for (let i = 0; i < items.length && lastSearchResultsCache.length < resultLimit; i += batchSize) {
+    for (let i = 0; i < items.length; i += batchSize) {
         if (requestId !== searchRequestId) return;
         const batch = items.slice(i, i + batchSize);
 
         await Promise.all(batch.map(async item => {
-            if (requestId !== searchRequestId || lastSearchResultsCache.length >= resultLimit || item.pdf) return;
+            if (requestId !== searchRequestId || item.pdf) return;
 
             // إذا اشترط الباحث باباً معيناً، نفحص أولاً هل هذا الكتاب يحتوي على باب يطابق الشرط
             let allowedRanges = null;
@@ -3901,10 +3889,17 @@ async function executeGlobalSearch(requestId = searchRequestId) {
 
             try {
                 const bookData = await fetchBookData(item.id);
-                if (!bookData?.pages) return;
+                if (!Array.isArray(bookData?.pages)) {
+                    if (requestId === searchRequestId) failedSearchBookIds.add(item.id);
+                    return;
+                }
 
-                for (const page of bookData.pages) {
-                    if (requestId !== searchRequestId || lastSearchResultsCache.length >= resultLimit) break;
+                for (let pageIndex = 0; pageIndex < bookData.pages.length; pageIndex++) {
+                    if (requestId !== searchRequestId) return;
+                    if (pageIndex > 0 && pageIndex % 100 === 0) {
+                        await new Promise(resolve => setTimeout(resolve, 0));
+                    }
+                    const page = bookData.pages[pageIndex];
                     const pNum = Number(page.page_number) || 1;
 
                     let matchedChapterName = "";
@@ -3936,7 +3931,9 @@ async function executeGlobalSearch(requestId = searchRequestId) {
                         snippet: generateSearchSnippet(raw, effectiveQuery)
                     });
                 }
-            } catch (_) {}
+            } catch (_) {
+                if (requestId === searchRequestId) failedSearchBookIds.add(item.id);
+            }
         }));
 
         processed += batch.length;
@@ -3948,19 +3945,82 @@ async function executeGlobalSearch(requestId = searchRequestId) {
     progress.remove();
 
     if (requestId !== searchRequestId) return;
-    updateSearchStatusHeader(lastSearchResultsCache.length, effectiveQuery);
+    updateSearchStatusHeader(lastSearchResultsCache.length, effectiveQuery, Math.min(lastSearchResultsCache.length, SEARCH_RESULTS_PAGE_SIZE));
     renderSearchDistributionBar(effectiveQuery);
     renderSearchResultsList(effectiveQuery);
 }
 
-function updateSearchStatusHeader(count, query) {
+function renderTopicSearchClusters(query, append) {
+    const container = document.getElementById('searchResultsContainer');
+    if (!container) return;
+    if (!append) {
+        container.innerHTML = '';
+        topicVisibleClusterCount = 0;
+    }
+    container.querySelector('.search-show-more')?.remove();
+    const start = topicVisibleClusterCount;
+    const end = Math.min(topicSearchClusters.length, start + 8);
+    const fragment = document.createDocumentFragment();
+    for (let index = start; index < end; index++) {
+        const cluster = topicSearchClusters[index];
+        const card = document.createElement('div');
+        card.className = 'topic-cluster-card';
+        card.innerHTML = `
+            <div class="topic-cluster-head">
+                <h4><i class="fas fa-sitemap text-gold"></i> محور موضوعي: ${highlightArabicText(escapeHtml(cluster.heading), query)}</h4>
+                <span class="results-badge">${cluster.entries.length} باب مناظر</span>
+            </div>
+            <div class="topic-cluster-items">
+                ${cluster.entries.map(e => `
+                    <div class="topic-branch-item tactile-btn" onclick="loadAndOpenBook('${escapeJsAttr(e.bookId)}', '${escapeJsAttr(e.bookTitle)}', null, null, ${Number(e.pageNum) || 1}, '${escapeJsAttr(query)}')">
+                        <div style="min-width:0; flex:1;">
+                            <div style="font-size:12px; font-weight:700; color:var(--text-white);">${highlightArabicText(escapeHtml(e.chapterTitle), query)}</div>
+                            <div style="font-size:10px; color:var(--gold-main); margin-top:2px;"><i class="fas fa-book"></i> ${escapeHtml(e.bookTitle)}</div>
+                        </div>
+                        <span class="search-page-badge">ص ${escapeHtml(e.pageNum)}</span>
+                    </div>
+                `).join('')}
+            </div>`;
+        fragment.appendChild(card);
+    }
+    container.appendChild(fragment);
+    topicVisibleClusterCount = end;
+    const total = topicSearchClusters.reduce((count, cluster) => count + cluster.entries.length, 0);
+    const shown = topicSearchClusters.slice(0, end).reduce((count, cluster) => count + cluster.entries.length, 0);
+    updateSearchStatusHeader(total, query, shown);
+    addSearchFailureNote(container);
+    if (end < topicSearchClusters.length) {
+        const button = createShowMoreButton(topicSearchClusters.length - end, () => renderTopicSearchClusters(query, true));
+        container.appendChild(button);
+    }
+}
+
+function createShowMoreButton(remaining, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'search-show-more';
+    button.textContent = `عرض المزيد (${remaining})`;
+    button.addEventListener('click', onClick, { once: true });
+    return button;
+}
+
+function addSearchFailureNote(container) {
+    container.querySelector('.search-failure-note')?.remove();
+    if (!failedSearchBookIds.size) return;
+    const note = document.createElement('div');
+    note.className = 'search-failure-note';
+    note.textContent = `تعذر تحميل ${failedSearchBookIds.size} ${failedSearchBookIds.size === 1 ? 'كتاب' : 'كتب'} أثناء البحث؛ قد تكون بعض النتائج غير مكتملة.`;
+    container.prepend(note);
+}
+
+function updateSearchStatusHeader(count, query, visibleCount = count) {
     const statusInfo = document.getElementById('searchStatusInfo');
     const countBadge = document.getElementById('searchResultCount');
     const filterBadge = document.getElementById('searchFilterName');
     const chapterQuery = document.getElementById('chapterTopicFilterInput')?.value.trim() || '';
 
     if (statusInfo) statusInfo.style.display = 'flex';
-    if (countBadge) countBadge.textContent = `${count} نتيجة`;
+    if (countBadge) countBadge.textContent = `عرض ${visibleCount} من ${count} نتيجة`;
 
     let scopeLabel = 'كل المكتبة';
     if (currentSearchScope === 'custom' && customSelectedGroups.size > 0) {
@@ -4012,11 +4072,15 @@ function toggleSearchResultsGrouping() {
     renderSearchResultsList(q);
 }
 
-function renderSearchResultsList(query) {
+function renderSearchResultsList(query, append = false) {
     const container = document.getElementById('searchResultsContainer');
     if (!container) return;
-    container.innerHTML = '';
-    container.classList.toggle('grouped-mode', isSearchGroupedByBook);
+    if (!append) {
+        container.innerHTML = '';
+        container.classList.toggle('grouped-mode', isSearchGroupedByBook);
+        searchVisibleCount = 0;
+        searchRenderedGroupBlocks = new Map();
+    }
 
     const filtered = currentSearchBookFilter === 'all'
         ? lastSearchResultsCache
@@ -4024,37 +4088,47 @@ function renderSearchResultsList(query) {
 
     if (!filtered.length) {
         renderEmptySearchState(query);
+        addSearchFailureNote(container);
         return;
     }
 
+    container.querySelector('.search-show-more')?.remove();
+    const start = searchVisibleCount;
+    const end = Math.min(filtered.length, start + SEARCH_RESULTS_PAGE_SIZE);
     if (isSearchGroupedByBook) {
-        const grouped = {};
-        filtered.forEach(r => {
-            const g = r.group || r.bookTitle;
-            if (!grouped[g]) grouped[g] = [];
-            grouped[g].push(r);
+        const countsByGroup = new Map();
+        filtered.forEach(item => {
+            const group = item.group || item.bookTitle;
+            countsByGroup.set(group, (countsByGroup.get(group) || 0) + 1);
         });
-
-        Object.entries(grouped).forEach(([gName, list]) => {
-            const block = document.createElement('div');
-            block.className = 'search-group-block';
-            block.innerHTML = `
-                <div class="search-group-header">
-                    <span><i class="fas fa-book-bookmark"></i> ${escapeHtml(gName)}</span>
-                    <span class="results-badge">${list.length} موضع</span>
-                </div>
-                <div class="search-group-items"></div>
-            `;
-            const itemsHost = block.querySelector('.search-group-items');
-            list.forEach(item => itemsHost.appendChild(createResultCardNode(item, query)));
-            container.appendChild(block);
-        });
-        return;
+        for (const item of filtered.slice(start, end)) {
+            const group = item.group || item.bookTitle;
+            let block = searchRenderedGroupBlocks.get(group);
+            if (!block) {
+                block = document.createElement('div');
+                block.className = 'search-group-block';
+                block.innerHTML = `
+                    <div class="search-group-header">
+                        <span><i class="fas fa-book-bookmark"></i> ${escapeHtml(group)}</span>
+                        <span class="results-badge">${countsByGroup.get(group)} موضع</span>
+                    </div>
+                    <div class="search-group-items"></div>`;
+                searchRenderedGroupBlocks.set(group, block);
+                container.appendChild(block);
+            }
+            block.querySelector('.search-group-items').appendChild(createResultCardNode(item, query));
+        }
+    } else {
+        const fragment = document.createDocumentFragment();
+        filtered.slice(start, end).forEach(item => fragment.appendChild(createResultCardNode(item, query)));
+        container.appendChild(fragment);
     }
-
-    const fragment = document.createDocumentFragment();
-    filtered.forEach(item => fragment.appendChild(createResultCardNode(item, query)));
-    container.appendChild(fragment);
+    searchVisibleCount = end;
+    updateSearchStatusHeader(filtered.length, query, end);
+    addSearchFailureNote(container);
+    if (end < filtered.length) {
+        container.appendChild(createShowMoreButton(filtered.length - end, () => renderSearchResultsList(query, true)));
+    }
 }
 
 function createResultCardNode(item, query) {
@@ -4557,26 +4631,6 @@ document.addEventListener('keydown', (event) => {
                     return data;
                 }
             } catch (_) {}
-
-            const manifestBook = allBooksManifest[id] || {};
-            const directCandidates = [
-                manifestBook.json_url, manifestBook.url, manifestBook.json,
-                manifestBook.file, manifestBook.file_path, manifestBook.path, manifestBook.src
-            ].filter(v => typeof v === 'string' && /\.json(?:$|\?)/i.test(v));
-
-            for (const candidate of [...new Set(directCandidates)]) {
-                try {
-                    const res = await fetchWithTimeout(candidate, { cache: 'default' }, 6500);
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data) {
-                            PERF.memory.set(id, data);
-                            void idbPut(id, data);
-                            return data;
-                        }
-                    }
-                } catch (_) {}
-            }
 
             const data = await originalFetchBookData(id);
             PERF.memory.set(id, data);

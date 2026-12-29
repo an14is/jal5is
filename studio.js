@@ -39,6 +39,7 @@
     };
     const dimensions = {
         portrait: { width: 1080, height: 1350, label: '4:5 • 1080×1350 px' },
+        portraitHD: { width: 2000, height: 2500, label: '4:5 • 2000×2500 px' },
         story: { width: 1080, height: 1920, label: '9:16 • 1080×1920 px' },
         square: { width: 1080, height: 1080, label: '1:1 • 1080×1080 px' },
         wide: { width: 1920, height: 1080, label: '16:9 • 1920×1080 px' }
@@ -155,7 +156,7 @@
     }
 
     function updateDimensionPill(dimension, scale = 1) {
-        const ratio = { portrait: '4:5', story: '9:16', square: '1:1', wide: '16:9' }[state.ratio];
+        const ratio = { portrait: '4:5', portraitHD: '4:5', story: '9:16', square: '1:1', wide: '16:9' }[state.ratio];
         document.getElementById('dimensionPill').textContent = window.matchMedia('(max-width: 500px)').matches
             ? ratio
             : `${dimension.width * scale}×${dimension.height * scale} px • ${ratio}`;
@@ -258,7 +259,8 @@
 
         const marginX = width * (state.ratio === 'wide' ? .12 : .09);
         const headerY = height * .09;
-        const sourceY = height * .83;
+        const stampY = height - Math.min(width, height) * .075;
+        const sourceY = Math.min(height * .83, stampY - Math.min(width, height) * .14);
         const usableTop = height * .205;
         const usableBottom = height * .76;
         const maxPanelWidth = width - marginX * 2;
@@ -338,10 +340,15 @@
     }
 
     function expandHonorifics(text) {
-        return String(text).replace(/\s*\(\s*عج\s*\)\s*/gu, ' عجل الله فرجه ')
-            .replace(/\s*\(\s*ص\s*\)\s*/gu, ' صلى الله عليه وآله ')
-            .replace(/\s*\(\s*ع\s*\)\s*/gu, ' عليه السلام ')
-            .replace(/[ \t]{2,}/gu, ' ')
+        return String(text).replace(/\s*\(\s*(عج|ص|ع)\s*\)\s*/gu, (_, honorific) => {
+            const expansions = {
+                عج: 'عجل الله فرجه',
+                ص: 'صلى الله عليه وآله',
+                ع: 'عليه السلام'
+            };
+            return ` ${expansions[honorific]} `;
+        }).replace(/[^\S\n]+/gu, ' ')
+            .replace(/ *\n */gu, '\n')
             .replace(/\s+([،.:؛!؟»])/gu, '$1')
             .trim();
     }
@@ -400,7 +407,7 @@
         ctx.fillStyle = theme.text;
         const lightTheme = ['ivory', 'pearl', 'sand'].includes(state.theme);
         runs.forEach(run => {
-            ctx.fillStyle = run.gold ? (lightTheme ? '#8A5A14' : '#F3D58E') : theme.text;
+            ctx.fillStyle = run.gold ? (lightTheme ? '#704A0B' : '#F3D58E') : theme.text;
             ctx.shadowColor = run.gold && !lightTheme ? '#D6B46C88' : 'transparent';
             ctx.shadowBlur = run.gold && !lightTheme ? 9 : 0;
             ctx.fillText(run.text, x, y);
@@ -414,7 +421,7 @@
         const normalized = [];
         const originalPositions = [];
         for (let index = 0; index < value.length; index++) {
-            if (/[\u064B-\u065F\u0670]/u.test(value[index])) continue;
+            if (/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/u.test(value[index])) continue;
             normalized.push(value[index]);
             originalPositions.push(index);
         }
@@ -703,7 +710,7 @@
         if ('letterSpacing' in ctx) ctx.letterSpacing = `${shortSide * .0018}px`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.direction = 'ltr';
-        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .085);
+        ctx.fillText('pathElya | Jali4s', width / 2, height - shortSide * .075);
         ctx.restore();
     }
 
@@ -970,7 +977,7 @@
     function autoBalance() {
         remember();
         const count = [...state.text].length;
-        const ratioFactor = { portrait: 1, story: .9, square: .85, wide: .82 }[state.ratio];
+        const ratioFactor = { portrait: 1, portraitHD: 1, story: .9, square: .85, wide: .82 }[state.ratio];
         state.fontSize = Math.max(24, Math.min(68, Math.round((64 - Math.max(0, count - 180) * .055) * ratioFactor)));
         state.lineHeight = count > 500 ? 2 : count > 260 ? 2.1 : 2.15;
         state.padding = count > 500 ? 38 : count > 250 ? 46 : 56;

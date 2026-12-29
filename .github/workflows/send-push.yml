@@ -22,41 +22,85 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Authenticate to Firebase
-        id: auth
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          create_credentials_file: false
-          export_environment_variables: false
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/firebase.messaging
       - name: Send topic message via FCM HTTP v1
         env:
-          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-          PROJECT: ${{ steps.auth.outputs.project_id }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           TITLE: ${{ inputs.title }}
           BODY: ${{ inputs.body }}
           TARGET: ${{ inputs.url }}
         run: |
           node --input-type=module <<'JS'
-          const { PROJECT, ACCESS_TOKEN, TITLE, BODY, TARGET } = process.env;
-          if (!PROJECT || !ACCESS_TOKEN) throw Error('Check FIREBASE_SERVICE_ACCOUNT');
-          const data = { title: TITLE.trim(), body: BODY.trim() };
-          if (!data.title || !data.body) throw Error('Title and body are required');
-          if (TARGET.trim()) {
-            const target = new URL(TARGET.trim());
-            if (target.protocol !== 'https:' || target.username || target.password) throw Error('Use an HTTPS link');
+          import crypto from 'node:crypto';
+
+          const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
+          const projectId = sa.project_id;
+          const clientEmail = sa.client_email;
+          const privateKey = (sa.private_key || '').replace(/\\n/g, '\n');
+          const tokenUri = sa.token_uri || 'https://oauth2.googleapis.com/token';
+          if (!projectId || !clientEmail || !privateKey) {
+            throw new Error('Check FIREBASE_SERVICE_ACCOUNT secret');
+          }
+
+          const b64url = (v) => Buffer.from(v).toString('base64url');
+          const now = Math.floor(Date.now() / 1000);
+          const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+          const claim = b64url(JSON.stringify({
+            iss: clientEmail,
+            scope: 'https://www.googleapis.com/auth/firebase.messaging',
+            aud: tokenUri,
+            iat: now,
+            exp: now + 3600
+          }));
+          const unsigned = `${header}.${claim}`;
+          const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(privateKey, 'base64url');
+
+          const tokenRes = await fetch(tokenUri, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+              assertion: `${unsigned}.${signature}`
+            })
+          });
+          const tokenData = await tokenRes.json();
+          if (!tokenRes.ok || !tokenData.access_token) {
+            throw new Error('OAuth failed: ' + (tokenData.error_description || tokenData.error || tokenRes.status));
+          }
+
+          const data = {
+            title: (process.env.TITLE || '').trim(),
+            body: (process.env.BODY || '').trim()
+          };
+          if (!data.title || !data.body) throw new Error('Title and body are required');
+          const targetRaw = (process.env.TARGET || '').trim();
+          if (targetRaw) {
+            const target = new URL(targetRaw);
+            if (target.protocol !== 'https:' || target.username || target.password) {
+              throw new Error('Use an HTTPS link');
+            }
             data.url = target.href;
           }
-          // Data-only delivery keeps tap handling identical in background and foreground.
-          const body = JSON.stringify({ message: { topic: 'all_users', android: { priority: 'HIGH' }, data } });
-          if (Buffer.byteLength(body) > 2048) throw Error('Message exceeds the FCM topic size limit');
-          const response = await fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(PROJECT) + '/messages:send', {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + ACCESS_TOKEN, 'Content-Type': 'application/json' },
-            body
+
+          const payload = JSON.stringify({
+            message: { topic: 'all_users', android: { priority: 'HIGH' }, data }
           });
-          if (!response.ok) throw Error('FCM rejected the message: HTTP ' + response.status);
+          if (Buffer.byteLength(payload) > 2048) {
+            throw new Error('Message exceeds the FCM topic size limit');
+          }
+
+          const fcmRes = await fetch(
+            'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(projectId) + '/messages:send',
+            {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + tokenData.access_token,
+                'Content-Type': 'application/json'
+              },
+              body: payload
+            }
+          );
+          if (!fcmRes.ok) {
+            throw new Error('FCM rejected: HTTP ' + fcmRes.status + ' ' + await fcmRes.text());
+          }
           console.log('FCM accepted the notification.');
           JS

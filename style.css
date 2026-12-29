@@ -88,9 +88,9 @@
 .reader-paper-section #pageContent .note,
 .reader-paper-section #pageContent .footnote-item { color: var(--reader-fn) !important; }
 
-.reader-paper-section #pageContent .hl-yellow { background-color: var(--highlight-yellow) !important; border-radius: 3px; padding: 0 2px; }
-.reader-paper-section #pageContent .hl-green  { background-color: var(--highlight-green) !important; border-radius: 3px; padding: 0 2px; }
-.reader-paper-section #pageContent .hl-pink   { background-color: var(--highlight-pink) !important; border-radius: 3px; padding: 0 2px; }
+.reader-paper-section #pageContent .hl-yellow { background-color: var(--highlight-yellow) !important; border-radius: 3px; padding: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.reader-paper-section #pageContent .hl-green  { background-color: var(--highlight-green) !important; border-radius: 3px; padding: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.reader-paper-section #pageContent .hl-pink   { background-color: var(--highlight-pink) !important; border-radius: 3px; padding: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .reader-paper-section #pageContent .search-highlight {
     background-color: var(--selection-bg) !important;
     color: var(--reader-text) !important;
@@ -1684,6 +1684,13 @@ body.comparison-open .reader-paper-section {
 .toc-item:hover {
     border-color: var(--gold-border);
     background: var(--gold-dim);
+}
+.volume-override-cover {
+    width: 28px;
+    height: 40px;
+    flex: 0 0 28px;
+    border-radius: 3px;
+    object-fit: cover;
 }
 .toc-item-title {
     font-size: 12.5px;

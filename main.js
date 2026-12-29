@@ -55,7 +55,7 @@ let failedSearchBookIds = new Set();
 // متغيرات التحديد والتحقيق والمقارنة
 let savedSelectionRange = null;
 let savedSelectionText = "";
-let savedSelectionOffsets = null;
+let savedSelectionOccurrence = 0;
 let pinnedComparisonData = null;
 let currentPreviewState = null;
 let isZenModeActive = false;
@@ -1141,6 +1141,47 @@ async function loadLibraryManifest() {
 }
 
 // ==================== بناء واجهة الكتب والرفوف التفاعلية ====================
+function normalizedBookTitle(value) {
+    return normalizeArabicText(value).replace(/\s+/g, ' ').trim();
+}
+
+function getBookOverrideValue(overrides, titles) {
+    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return '';
+    const entries = Object.entries(overrides);
+    for (const title of titles.map(normalizedBookTitle).filter(Boolean)) {
+        const match = entries.find(([key, value]) =>
+            normalizedBookTitle(key) === title && typeof value === 'string' && value.trim()
+        );
+        if (match) return match[1].trim();
+    }
+    return '';
+}
+
+function matchesConfiguredBookTitle(title, configuredTitles) {
+    const normalized = normalizedBookTitle(title);
+    return !!normalized && configuredTitles.some(item => normalizedBookTitle(item) === normalized);
+}
+
+function getBookGroupDisplayTitle(groupTitle, booksInGroup = []) {
+    return getBookOverrideValue(remoteBookControls.bookTitleOverrides, [
+        groupTitle,
+        ...booksInGroup.map(book => book.title)
+    ]) || groupTitle;
+}
+
+function getBookGroupCoverOverride(groupTitle, booksInGroup = []) {
+    return getBookOverrideValue(remoteBookControls.bookCoverOverrides, [
+        groupTitle,
+        ...booksInGroup.map(book => book.title)
+    ]);
+}
+
+function getBookDisplayTitle(book, fallbackTitle = '') {
+    const bookTitle = String(book?.title || fallbackTitle || '').trim();
+    const groupTitle = book?._groupName || getGroupName(book || { title: bookTitle }, book?.id || '');
+    return getBookGroupDisplayTitle(groupTitle || fallbackTitle || bookTitle, book ? [book] : []);
+}
+
 function processAndRenderBooks(data) {
     const container = document.getElementById('dynamicBooksContainer');
     const track = document.getElementById('heroSliderTrack');
@@ -1151,12 +1192,11 @@ function processAndRenderBooks(data) {
     if (track) track.innerHTML = "";
     if (indicators) indicators.innerHTML = "";
 
-    const hiddenTitles = new Set((Array.isArray(remoteBookControls.hiddenBooks) ? remoteBookControls.hiddenBooks : [])
-        .map(item => typeof item === 'string' ? item.trim() : '').filter(Boolean));
+    const hiddenTitles = Array.isArray(remoteBookControls.hiddenBooks) ? remoteBookControls.hiddenBooks : [];
     const bookKeys = Object.keys(data).filter(bookId => {
         const book = data[bookId];
-        return !hiddenTitles.has(String(book?.title || '').trim())
-            && !hiddenTitles.has(String(getGroupName(book, bookId) || '').trim());
+        return !matchesConfiguredBookTitle(book?.title, hiddenTitles)
+            && !matchesConfiguredBookTitle(getGroupName(book, bookId), hiddenTitles);
     });
     searchIndex = [];
     allBookGroupsMap = {};
@@ -1208,11 +1248,8 @@ function processAndRenderBooks(data) {
         const isSeries = booksInGroup.length > 1;
         const isPdfManuscript = !!mainBook.pdf_url;
 
-        const coverOverrides = remoteBookControls.bookCoverOverrides || {};
-        const matchingOverride = booksInGroup
-            .map(book => coverOverrides[String(book.title || '').trim()])
-            .find(value => typeof value === 'string' && value.trim());
-        let coverSrc = typeof matchingOverride === 'string' ? matchingOverride.trim() : "";
+        const displayTitle = getBookGroupDisplayTitle(groupTitle, booksInGroup);
+        let coverSrc = getBookGroupCoverOverride(groupTitle, booksInGroup);
         if (!coverSrc) {
             for (const book of booksInGroup) {
                 const candidate = (book.cover || "").trim();
@@ -1220,14 +1257,14 @@ function processAndRenderBooks(data) {
             }
         }
 
-        let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript, groupCategory);
+        let coverHtml = createCoverHtml(coverSrc, displayTitle, isPdfManuscript, groupCategory);
         let subtitle = isPdfManuscript
             ? `${mainBook.total_pages || 0} لوحة (مخطوط PDF)`
             : (isSeries ? `${booksInGroup.length} أجزاء / مجلدات` : `${mainBook.total_pages || 0} صفحة`);
 
         let cleanTitleForSearch = normalizeArabicText(groupTitle);
         const featuredTitles = Array.isArray(remoteBookControls.featuredBooks) ? remoteBookControls.featuredBooks : [];
-        let isFeatured = featuredTitles.includes(groupTitle) || featuredTitles.includes(mainBook.title) ||
+        let isFeatured = matchesConfiguredBookTitle(groupTitle, featuredTitles) || matchesConfiguredBookTitle(mainBook.title, featuredTitles) ||
             cleanTitleForSearch.includes("الهجوم") ||
             cleanTitleForSearch.includes("نعماني") ||
             cleanTitleForSearch.includes("الكافي") ||
@@ -1243,7 +1280,7 @@ function processAndRenderBooks(data) {
                 ${coverHtml}
                 <div class="hero-slide-content">
                     <span class="hero-slide-tag">${escapeHtml(groupCategory)}</span>
-                    <h4 class="hero-slide-title">${escapeHtml(groupTitle)}</h4>
+                    <h4 class="hero-slide-title">${escapeHtml(displayTitle)}</h4>
                     <p class="hero-slide-desc">${escapeHtml(subtitle)}</p>
                     <button class="hero-slide-btn"><i class="fas fa-book-open" aria-hidden="true"></i> مطالعة وبحث</button>
                 </div>
@@ -1273,7 +1310,7 @@ function processAndRenderBooks(data) {
             ${isPdfManuscript ? '' : offlineBookButton(mainBook.id)}
             ${coverHtml}
             <div class="book-info">
-                <h4 class="text-white">${escapeHtml(groupTitle)}</h4>
+                <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
                 <p class="text-muted">${escapeHtml(subtitle)}</p>
                 <div class="progress-bar v2-book-progress" style="width: 100%;"><div class="progress-fill" style="width: ${getBookProgressPercent(mainBook.id)}%;"></div></div>
             </div>
@@ -1464,14 +1501,16 @@ function renderCatalogAccordion() {
             const { groupTitle, booksInGroup, mainBook } = item;
             const isSeries = booksInGroup.length > 1;
             const isPdfManuscript = !!mainBook.pdf_url;
+            const displayTitle = getBookGroupDisplayTitle(groupTitle, booksInGroup);
 
-            let coverSrc = "";
+            let coverSrc = getBookGroupCoverOverride(groupTitle, booksInGroup);
             for (let b of booksInGroup) {
+                if (coverSrc) break;
                 let candidate = (b.cover || "").trim();
                 if (candidate !== "") { coverSrc = candidate; break; }
             }
 
-            let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript, getBookCategory(mainBook));
+            let coverHtml = createCoverHtml(coverSrc, displayTitle, isPdfManuscript, getBookCategory(mainBook));
             let subtitle = isPdfManuscript
                 ? `${mainBook.total_pages || 0} لوحة (مخطوط PDF)`
                 : (isSeries ? `${booksInGroup.length} أجزاء` : `${mainBook.total_pages || 0} صفحة`);
@@ -1486,7 +1525,7 @@ function renderCatalogAccordion() {
                 ${isPdfManuscript ? '' : offlineBookButton(mainBook.id)}
                 ${coverHtml}
                 <div class="book-info">
-                    <h4 class="text-white">${escapeHtml(groupTitle)}</h4>
+                    <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
                     <p class="text-muted">${escapeHtml(subtitle)}</p>
                     <div class="progress-bar v2-book-progress" style="width: 100%;"><div class="progress-fill" style="width: ${getBookProgressPercent(mainBook.id)}%;"></div></div>
                 </div>
@@ -1552,7 +1591,8 @@ function openVolumesModal(seriesTitle, volumesList) {
     const modalTitle = document.getElementById('volumesModalTitle');
     const container = document.getElementById('volumesListContainer');
     const searchSeriesBtn = document.getElementById('searchInSeriesBtn');
-    if (modalTitle) modalTitle.innerText = seriesTitle;
+    const displayTitle = getBookGroupDisplayTitle(seriesTitle, volumesList);
+    if (modalTitle) modalTitle.innerText = displayTitle;
     if (!container) return;
 
     if (searchSeriesBtn) {
@@ -1569,16 +1609,21 @@ function openVolumesModal(seriesTitle, volumesList) {
 
     volumesList.sort((a, b) => getVolumeNumber(a) - getVolumeNumber(b));
     container.innerHTML = '';
+    const coverOverride = getBookGroupCoverOverride(seriesTitle, volumesList);
 
     volumesList.forEach(vol => {
         let volNum = getVolumeNumber(vol);
-        let volLabel = (volNum !== 999 && !isNaN(volNum)) ? `الجزء ${volNum} — ${vol.title || seriesTitle}` : (vol.title || seriesTitle);
+        let volLabel = (volNum !== 999 && !isNaN(volNum)) ? `الجزء ${volNum} — ${displayTitle}` : displayTitle;
+        const volumeCover = coverOverride || String(vol.cover || '').trim();
+        const volumeCoverHtml = volumeCover
+            ? `<img class="volume-override-cover" src="${escapeHtml(volumeCover)}" alt="${escapeHtml(displayTitle)}" loading="lazy">`
+            : '<i class="fas fa-book text-gold" aria-hidden="true"></i>';
 
         const item = document.createElement('div');
         item.className = 'toc-item tactile-btn';
         item.innerHTML = `
             <div style="display: flex; align-items: center; gap: 10px; overflow: hidden;">
-                <i class="fas fa-book text-gold"></i>
+                ${volumeCoverHtml}
                 <span class="toc-item-title" style="font-weight: bold; font-size: 13px;">${escapeHtml(volLabel)}</span>
             </div>
             <span class="toc-item-page">${vol.total_pages || 0} ص</span>
@@ -1672,7 +1717,8 @@ async function fetchBookData(bookId) {
 async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPageNumber = null, highlightQuery = "", targetPageIndex = null) {
     showView('readerView');
     currentBookId = bookId;
-    currentBookTitle = bookTitle || allBooksManifest[bookId]?.title || bookId;
+    const selectedBook = allBooksManifest[bookId] || { id: bookId, title: bookTitle || bookId };
+    currentBookTitle = getBookDisplayTitle(selectedBook, bookTitle || bookId);
     const offlineReaderButton = document.querySelector('.offline-reader-btn');
     if (offlineReaderButton) offlineReaderButton.dataset.bookId = String(bookId);
     syncOfflineBookButtons(String(bookId));
@@ -2106,15 +2152,9 @@ document.addEventListener('selectionchange', () => {
         document.getElementById('readerView')?.classList.contains('active')) {
         try {
             savedSelectionRange = selection.getRangeAt(0).cloneRange();
-            const rawText = selection.toString();
-            const trimmedText = rawText.trim();
-            const pageRange = document.createRange();
-            pageRange.selectNodeContents(pageContent);
-            pageRange.setEnd(savedSelectionRange.startContainer, savedSelectionRange.startOffset);
-            const trimStart = rawText.length - rawText.trimStart().length;
-            const start = pageRange.toString().length + trimStart;
-            savedSelectionText = trimmedText;
-            savedSelectionOffsets = { start, end: start + trimmedText.length };
+            savedSelectionText = selection.toString().trim();
+            const textMap = getPageTextMap(pageContent);
+            savedSelectionOccurrence = getSelectionHighlightOccurrence(savedSelectionRange, textMap, savedSelectionText);
             toolbar.style.display = 'flex';
         } catch (e) {}
     } else {
@@ -2129,28 +2169,98 @@ document.addEventListener('selectionchange', () => {
 });
 
 function getPageTextMap(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
+    const characters = [];
+    const blockTags = new Set(['ADDRESS', 'ARTICLE', 'BLOCKQUOTE', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'P', 'PRE', 'SECTION']);
+    const appendBreak = () => {
+        if (characters.length && !/\s/.test(characters[characters.length - 1].value)) {
+            characters.push({ value: '\n', node: null, offset: 0 });
+        }
+    };
+    const visit = (node, isRoot = false) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            const value = node.nodeValue || '';
+            for (let offset = 0; offset < value.length; offset += 1) {
+                characters.push({ value: value[offset], node, offset });
+            }
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
+        if (node.nodeType === Node.ELEMENT_NODE &&
+            (node.matches('script, style, noscript, [hidden]') || node.getAttribute('aria-hidden') === 'true'
+                || node.style?.display === 'none')) return;
+        if (node.nodeType === Node.ELEMENT_NODE && node.tagName === 'BR') {
+            appendBreak();
+            characters.push({ value: '\n', node: null, offset: 0 });
+            return;
+        }
+        const isBlock = !isRoot && node.nodeType === Node.ELEMENT_NODE && blockTags.has(node.tagName);
+        if (isBlock) appendBreak();
+        node.childNodes.forEach(child => visit(child));
+        if (isBlock) appendBreak();
+    };
+    visit(root, true);
+
     let text = '';
-    while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (!node.nodeValue) continue;
-        nodes.push({ node, start: text.length, end: text.length + node.nodeValue.length });
-        text += node.nodeValue;
+    const mappedCharacters = [];
+    characters.forEach(character => {
+        if (/\s/.test(character.value)) {
+            if (text && !text.endsWith(' ')) {
+                text += ' ';
+                mappedCharacters.push(character);
+            }
+        } else {
+            text += character.value;
+            mappedCharacters.push(character);
+        }
+    });
+    if (text.endsWith(' ')) {
+        text = text.slice(0, -1);
+        mappedCharacters.pop();
     }
-    return { nodes, text };
+    return { text, characters: mappedCharacters };
 }
 
-function createRangeFromPageOffsets(root, start, end) {
-    const map = getPageTextMap(root);
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > map.text.length) return null;
-    const startNode = map.nodes.find(item => start >= item.start && start < item.end);
-    const endNode = map.nodes.find(item => end > item.start && end <= item.end);
-    if (!startNode || !endNode) return null;
-    const range = document.createRange();
-    range.setStart(startNode.node, start - startNode.start);
-    range.setEnd(endNode.node, end - endNode.start);
-    return range;
+function normalizeHighlightText(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+function findHighlightOccurrences(text, selectedText) {
+    const query = normalizeHighlightText(selectedText);
+    if (!query) return [];
+    const matches = [];
+    let index = text.indexOf(query);
+    while (index >= 0) {
+        matches.push(index);
+        index = text.indexOf(query, index + 1);
+    }
+    return matches;
+}
+
+function compareDomPoints(nodeA, offsetA, nodeB, offsetB) {
+    const pointA = document.createRange();
+    const pointB = document.createRange();
+    pointA.setStart(nodeA, offsetA);
+    pointA.collapse(true);
+    pointB.setStart(nodeB, offsetB);
+    pointB.collapse(true);
+    return pointA.compareBoundaryPoints(Range.START_TO_START, pointB);
+}
+
+function getSelectionHighlightOccurrence(selectionRange, textMap, selectedText) {
+    const matches = findHighlightOccurrences(textMap.text, selectedText);
+    if (!matches.length) return 0;
+    const selectedLength = normalizeHighlightText(selectedText).length;
+    const selectionStart = selectionRange.startContainer;
+    const selectionEnd = selectionRange.endContainer;
+    const containedMatch = matches.find(start => {
+        const first = textMap.characters[start];
+        const last = textMap.characters[start + selectedLength - 1];
+        if (!first?.node || !last?.node) return false;
+        return compareDomPoints(first.node, first.offset, selectionStart, selectionRange.startOffset) >= 0
+            && compareDomPoints(last.node, last.offset + 1, selectionEnd, selectionRange.endOffset) <= 0;
+    });
+    if (containedMatch === undefined) return 0;
+    return matches.indexOf(containedMatch);
 }
 
 function wrapRangeWithHighlight(range, className) {
@@ -2165,6 +2275,35 @@ function wrapRangeWithHighlight(range, className) {
         console.warn('Reader highlight could not be rendered:', error);
         return false;
     }
+}
+
+function wrapHighlightOccurrence(textMap, start, text, className) {
+    const normalizedText = normalizeHighlightText(text);
+    const end = start + normalizedText.length;
+    const segments = [];
+    let segment = null;
+    for (let index = start; index < end; index += 1) {
+        const character = textMap.characters[index];
+        if (!character?.node || /\s/.test(character.value)) {
+            segment = null;
+            continue;
+        }
+        if (segment && segment.node === character.node && segment.end === character.offset) {
+            segment.end += 1;
+        } else {
+            segment = { node: character.node, start: character.offset, end: character.offset + 1 };
+            segments.push(segment);
+        }
+    }
+    segments.sort((a, b) => compareDomPoints(b.node, b.start, a.node, a.start));
+    let wrapped = false;
+    segments.forEach(item => {
+        const range = document.createRange();
+        range.setStart(item.node, item.start);
+        range.setEnd(item.node, item.end);
+        wrapped = wrapRangeWithHighlight(range, className) || wrapped;
+    });
+    return wrapped;
 }
 
 function getHighlightPageKey(pageData) {
@@ -2186,16 +2325,14 @@ function getStoredHighlights(pageData) {
 
 function renderStoredHighlights(contentDiv, pageData) {
     getStoredHighlights(pageData).forEach(item => {
-        if (!item || !['hl-yellow', 'hl-green', 'hl-pink'].includes(item.color)) return;
-        let range = createRangeFromPageOffsets(contentDiv, item.start, item.end);
-        if (range && range.toString() === item.text) {
-            wrapRangeWithHighlight(range, item.color);
-            return;
+        const text = typeof item?.text === 'string' ? item.text.trim() : '';
+        if (!text || !text.trim() || !['hl-yellow', 'hl-green', 'hl-pink'].includes(item.color)) return;
+        const textMap = getPageTextMap(contentDiv);
+        const matches = findHighlightOccurrences(textMap.text, text);
+        const occurrence = Number.isInteger(item.occurrence) && item.occurrence >= 0 ? item.occurrence : 0;
+        if (matches[occurrence] !== undefined) {
+            wrapHighlightOccurrence(textMap, matches[occurrence], text, item.color);
         }
-        const contentText = getPageTextMap(contentDiv).text;
-        const query = String(item.text || '');
-        const start = query ? contentText.indexOf(query) : -1;
-        if (start >= 0) wrapRangeWithHighlight(createRangeFromPageOffsets(contentDiv, start, start + query.length), item.color);
     });
 }
 
@@ -2207,7 +2344,7 @@ function saveHighlight(item) {
         const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
         const current = Array.isArray(stored[pageKey]) ? stored[pageKey] : [];
         stored[pageKey] = [...current.filter(existing =>
-            !(existing.start === item.start && existing.end === item.end)
+            !(existing.text === item.text && existing.occurrence === item.occurrence)
         ), item];
         localStorage.setItem(storageKey, JSON.stringify(stored));
         return true;
@@ -2258,14 +2395,13 @@ function openSelectedExcerptInStudio() {
 }
 
 function applyHighlight(className) {
-    if (!savedSelectionOffsets || !['hl-yellow', 'hl-green', 'hl-pink'].includes(className)) return;
-    const content = document.getElementById('pageContent');
-    const range = content && createRangeFromPageOffsets(content, savedSelectionOffsets.start, savedSelectionOffsets.end);
-    if (!range) {
-        showToast('تعذر تحديد النص للتظليل؛ أعد تحديده وحاول مجدداً', 'fa-triangle-exclamation');
+    const text = savedSelectionText.trim();
+    if (!['hl-yellow', 'hl-green', 'hl-pink'].includes(className)) return;
+    if (!text) {
+        showToast('حدد نصاً غير فارغ للتظليل', 'fa-highlighter');
         return;
     }
-    const item = { ...savedSelectionOffsets, text: range.toString(), color: className };
+    const item = { text, occurrence: savedSelectionOccurrence, color: className };
     if (!saveHighlight(item)) return;
     renderCurrentPage();
     hideSelectionToolbar();
@@ -2273,7 +2409,7 @@ function applyHighlight(className) {
 }
 
 function removeHighlight() {
-    if (!savedSelectionOffsets || !currentBookId) return;
+    if (!savedSelectionText.trim() || !currentBookId) return;
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageKey = getHighlightPageKey(pageData);
     const storageKey = `reader_highlights_${currentBookId}`;
@@ -2284,10 +2420,10 @@ function removeHighlight() {
         keys.forEach(key => {
             if (!Array.isArray(stored[key])) return;
             stored[key] = stored[key].filter(item => {
-                const overlaps = item && Number.isInteger(item.start) && Number.isInteger(item.end)
-                    && item.start < savedSelectionOffsets.end && item.end > savedSelectionOffsets.start;
-                const matches = item && item.text === savedSelectionText;
-                if (overlaps || matches) {
+                const matches = item && typeof item.text === 'string'
+                    && item.text.trim() === savedSelectionText.trim()
+                    && (!Number.isInteger(item.occurrence) || item.occurrence === savedSelectionOccurrence);
+                if (matches) {
                     removed = true;
                     return false;
                 }

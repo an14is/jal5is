@@ -193,11 +193,14 @@
             <div class="card-heading"><div class="section-icon">▣</div><div><p class="eyebrow">مظهر الرفوف</p><h2>تخصيص أغلفة الكتب</h2></div></div>
             <div class="card-content">
               <div class="field-grid">
-                <label>عنوان الكتاب<input id="cover-title" type="text" maxlength="240"></label>
+                <label>عنوان الكتاب<input id="cover-title" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"></label>
                 <label>رابط الغلاف<input id="cover-url" type="url" dir="ltr" placeholder="https://"></label>
               </div>
+              <label>الاسم الجديد للكتاب (اختياري)<input id="book-title-override" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"></label>
               <label>أو ارفع غلافاً من الهاتف<input id="cover-file" type="file" accept="image/*"><span id="cover-upload-status" class="field-note" role="status"></span></label>
               <button id="save-cover-override" class="button button-outline" type="button">حفظ الغلاف في القائمة</button>
+              <datalist id="book-title-suggestions"></datalist>
+              <p id="book-title-suggestions-status" class="field-note" role="status" aria-live="polite">ستظهر اقتراحات الكتب بعد الاتصال.</p>
               <div id="cover-override-list" class="managed-list"></div>
             </div>
           </section>
@@ -206,8 +209,8 @@
             <div class="card-heading"><div class="section-icon">★</div><div><p class="eyebrow">ترتيب الظهور</p><h2>الكتب المميّزة والمخفية</h2></div></div>
             <div class="card-content">
               <div class="field-grid">
-                <div class="list-manager"><label for="featured-book-input">كتب مميّزة</label><div class="input-action"><input id="featured-book-input" type="text" maxlength="240"><button id="add-featured-book" class="button button-outline" type="button">＋</button></div><div id="featured-book-list" class="chip-list"></div></div>
-                <div class="list-manager"><label for="hidden-book-input">كتب مخفية</label><div class="input-action"><input id="hidden-book-input" type="text" maxlength="240"><button id="add-hidden-book" class="button button-outline" type="button">＋</button></div><div id="hidden-book-list" class="chip-list"></div></div>
+                <div class="list-manager"><label for="featured-book-input">كتب مميّزة</label><div class="input-action"><input id="featured-book-input" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"><button id="add-featured-book" class="button button-outline" type="button">＋</button></div><div id="featured-book-list" class="chip-list"></div></div>
+                <div class="list-manager"><label for="hidden-book-input">كتب مخفية</label><div class="input-action"><input id="hidden-book-input" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"><button id="add-hidden-book" class="button button-outline" type="button">＋</button></div><div id="hidden-book-list" class="chip-list"></div></div>
               </div>
               <p class="field-note">استخدم عنوان الكتاب كما يظهر في الفهرس للمطابقة الدقيقة.</p>
             </div>

@@ -4,12 +4,22 @@
   const API_ROOT = "https://api.github.com";
   const CONFIG_PATH = "remote-config.json";
   const MANIFEST_PATH = "manifest.json";
+  const BOOK_MANIFEST_FILES = [
+    "../manifest.json",
+    "../data/manifests/root/manifest_2.json",
+    "../data/manifests/data/manifest_2.json",
+    "../data/manifests/data3/manifest.json",
+    "../data/manifests/data3/manifest_3.json",
+    "../data/manifests/data4/manifest_4.json",
+    "../data/manifests/data5/manifest_5.json",
+    "../data/manifests/data6/manifest_6.json",
+  ];
   const STORAGE_KEY = "atirah-admin-settings-v1";
   const MAX_BOOK_BYTES = 20 * 1024 * 1024;
   const element = (id) => document.getElementById(id);
   const state = {
     settings: null, config: null, sha: null, toastTimer: null, newAnnouncementId: null,
-    editors: { dailyHadiths: [], audios: [], covers: {}, featuredBooks: [], hiddenBooks: [] },
+    editors: { dailyHadiths: [], audios: [], covers: {}, titles: {}, featuredBooks: [], hiddenBooks: [] },
   };
   const tabs = {
     home: "الرئيسية",
@@ -182,6 +192,85 @@
     return Array.isArray(value) ? value : [];
   }
 
+  function normalizeBookTitle(value) {
+    return String(value || "")
+      .replace(/[\u064B-\u065F\u0670ـ]/g, "")
+      .replace(/[أإآٱ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function normalizeManifest(raw) {
+    if (Array.isArray(raw)) {
+      return raw.map((book, index) => [String(book?.id || book?.book_id || book?.slug || `book_${index + 1}`), book]);
+    }
+    if (!raw || typeof raw !== "object") return [];
+    if (raw.books && typeof raw.books === "object") return normalizeManifest(raw.books);
+    if (raw.data && typeof raw.data === "object") return normalizeManifest(raw.data);
+    return Object.entries(raw);
+  }
+
+  function getGroupedBookTitle(book, bookId) {
+    const title = String(book?.title || "").trim();
+    if (!title) return "";
+    if (book?.series && String(book.series).trim()) return String(book.series).trim();
+    const normalized = normalizeBookTitle(title);
+    const id = String(bookId || "").toLowerCase();
+    if (book?.pdf_url || normalized.includes("مخطوط") || normalized.includes("وثيقه") || id.includes("mkh")) return title;
+    if (normalized.includes("الاستبصار") || id.startsWith("stb")) return "الاستبصار";
+    if (normalized.includes("ارشاد القلوب")) return "إرشاد القلوب";
+    if (normalized.includes("الكافي") && !normalized.includes("شرح اصول") && !normalized.includes("مراه")) return "الكافي الشريف";
+    const cleanTitle = title
+      .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x06F0))
+      .replace(/[-–—_:\/,،؛().]+/g, " ");
+    return cleanTitle
+      .replace(/(?:^|\s)(?:الجزء|المجلد|جزء|مجلد|vol|v|ج|م)\s*[-:ـ.]*\s*(?:\d+|الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|الحادي عشر|الثاني عشر|الثالث عشر|الرابع عشر|الخامس عشر)?/gi, " ")
+      .replace(/\s+(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|الحادي عشر|الثاني عشر|الثالث عشر|الرابع عشر|الخامس عشر)\s*$/i, "")
+      .replace(/\s+\d+\s*$/g, "")
+      .replace(/\s+/g, " ")
+      .trim() || title;
+  }
+
+  async function loadBookTitleSuggestions() {
+    const list = element("book-title-suggestions");
+    const status = element("book-title-suggestions-status");
+    if (!list || !status) return;
+    status.textContent = "جارٍ تحميل عناوين الكتب…";
+    const results = await Promise.allSettled(BOOK_MANIFEST_FILES.map(async path => {
+      const response = await fetch(path, { cache: "no-store" });
+      if (!response.ok) throw new Error(`تعذّر جلب ${path} (HTTP ${response.status}).`);
+      return response.json();
+    }));
+    const titles = new Map();
+    let loaded = 0;
+    results.forEach(result => {
+      if (result.status !== "fulfilled") return;
+      loaded += 1;
+      normalizeManifest(result.value).forEach(([id, book]) => {
+        if (!book || typeof book !== "object") return;
+        const title = getGroupedBookTitle(book, id);
+        const key = normalizeBookTitle(title);
+        if (key && !titles.has(key)) titles.set(key, title);
+      });
+    });
+    const sortedTitles = [...titles.values()].sort((a, b) => a.localeCompare(b, "ar", { numeric: true, sensitivity: "base" }));
+    list.replaceChildren(...sortedTitles.map(title => {
+      const option = document.createElement("option");
+      option.value = title;
+      return option;
+    }));
+    if (loaded) {
+      status.textContent = `اقتراحات الكتب جاهزة (${sortedTitles.length} عنواناً).`;
+    } else {
+      status.textContent = "تعذّر تحميل فهارس الكتب؛ يمكنك إدخال العنوان يدوياً.";
+      console.error("Book title suggestions could not be loaded:", results.map(result => result.status === "rejected" ? result.reason : null).filter(Boolean));
+    }
+  }
+
   function renderConfig(config) {
     const announcement = config.announcement || {};
     const [hadithKey, hadith] = firstObject(config, ["pinnedHadith", "dailyHadith", "hadithOfTheDay", "hadith"], "pinnedHadith");
@@ -246,9 +335,12 @@
     }));
     state.editors.covers = config.bookCoverOverrides && typeof config.bookCoverOverrides === "object" && !Array.isArray(config.bookCoverOverrides)
       ? { ...config.bookCoverOverrides } : {};
+    state.editors.titles = config.bookTitleOverrides && typeof config.bookTitleOverrides === "object" && !Array.isArray(config.bookTitleOverrides)
+      ? { ...config.bookTitleOverrides } : {};
     state.editors.featuredBooks = normalizeArray(config.featuredBooks).filter(item => typeof item === "string");
     state.editors.hiddenBooks = normalizeArray(config.hiddenBooks).filter(item => typeof item === "string");
     renderManagedLists();
+    loadBookTitleSuggestions();
     renderStatusOverview(config);
 
     element("connection-badge").classList.remove("is-offline");
@@ -337,31 +429,49 @@
   function renderCoverOverrides() {
     const host = element("cover-override-list");
     host.replaceChildren();
-    Object.entries(state.editors.covers).forEach(([title, url]) => {
+    const titles = new Set([...Object.keys(state.editors.covers), ...Object.keys(state.editors.titles)]);
+    titles.forEach(title => {
+      const url = typeof state.editors.covers[title] === "string" ? state.editors.covers[title].trim() : "";
+      const displayTitle = typeof state.editors.titles[title] === "string" ? state.editors.titles[title].trim() : "";
       const row = document.createElement("div");
       row.className = "managed-row cover-row";
       const copy = document.createElement("div");
       copy.className = "cover-row-copy";
       const name = document.createElement("strong");
-      name.textContent = title;
+      name.textContent = displayTitle ? `${title} ← ${displayTitle}` : title;
       copy.appendChild(name);
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = url;
-      copy.appendChild(link);
+      if (url) {
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = url;
+        copy.appendChild(link);
+      }
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "remove-item";
       remove.textContent = "حذف";
       remove.addEventListener("click", () => {
         delete state.editors.covers[title];
+        delete state.editors.titles[title];
         renderCoverOverrides();
       });
       row.append(copy, remove);
       host.appendChild(row);
     });
+  }
+
+  function removeMatchingBookOverride(overrides, title) {
+    const normalized = normalizeBookTitle(title);
+    Object.keys(overrides).forEach(key => {
+      if (normalizeBookTitle(key) === normalized) delete overrides[key];
+    });
+  }
+
+  function matchingBookOverride(overrides, title) {
+    const normalized = normalizeBookTitle(title);
+    return Object.entries(overrides).find(([key]) => normalizeBookTitle(key) === normalized)?.[1];
   }
 
   function renderStringList(key, hostId) {
@@ -459,6 +569,7 @@
       text: item.text.trim(), source: item.source.trim(),
     })).filter(item => item.text);
     config.bookCoverOverrides = { ...state.editors.covers };
+    config.bookTitleOverrides = { ...state.editors.titles };
     config.featuredBooks = [...new Set(state.editors.featuredBooks.map(item => item.trim()).filter(Boolean))];
     config.hiddenBooks = [...new Set(state.editors.hiddenBooks.map(item => item.trim()).filter(Boolean))];
     config.minAppVersion = element("min-app-version").value.trim();
@@ -878,13 +989,20 @@
   element("save-cover-override").addEventListener("click", () => {
     const title = element("cover-title").value.trim();
     const url = element("cover-url").value.trim();
-    if (!title || !url) {
-      showToast("أدخل عنوان الكتاب ورابط الغلاف أولاً.", true);
+    const displayTitle = element("book-title-override").value.trim();
+    if (!title || (!url && !displayTitle)) {
+      showToast("أدخل عنوان الكتاب ورابط الغلاف أو اسماً جديداً.", true);
       return;
     }
-    state.editors.covers[title] = url;
+    const previousCover = matchingBookOverride(state.editors.covers, title);
+    const previousTitle = matchingBookOverride(state.editors.titles, title);
+    removeMatchingBookOverride(state.editors.covers, title);
+    removeMatchingBookOverride(state.editors.titles, title);
+    if (url || previousCover) state.editors.covers[title] = url || previousCover;
+    if (displayTitle || previousTitle) state.editors.titles[title] = displayTitle || previousTitle;
     element("cover-title").value = "";
     element("cover-url").value = "";
+    element("book-title-override").value = "";
     renderCoverOverrides();
   });
   element("add-featured-book").addEventListener("click", () => addTitleToList("featured-book-input", "featuredBooks", "featured-book-list"));

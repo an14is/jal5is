@@ -57,12 +57,11 @@
     
     <style>
         html.launching { overflow: hidden; background: #F7F9FC; }
-        html.launching::before, #launchScreen {
+        #launchScreen {
+            display: none;
             position: fixed; inset: 0; z-index: 2147483645;
             background: #F7F9FC url('./assets/reader/icon-192.png') center / min(42vw, 176px) auto no-repeat;
         }
-        html.launching::before { content: ""; }
-        #launchScreen { display: none; }
         html.launching #launchScreen, #launchScreen.leaving {
             display: grid; place-items: center; z-index: 2147483646;
             border: 0; width: 100%; height: 100%; padding: 0; transition: opacity .32s;
@@ -70,21 +69,11 @@
         #launchScreen.leaving { opacity: 0; pointer-events: none; }
         #launchScreen video { width: min(100vw, 56.25vh); aspect-ratio: 9/16; max-height: 100%; object-fit: cover; opacity: 0; }
         #launchScreen video.playing { opacity: 1; }
-        #launchScreen span { position: absolute; bottom: max(5%, 26px); padding: 7px 18px; border-radius: 20px; background: #ffffffdf; color: #26476c; font: 14px sans-serif; }
+        #launchSkip { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+        #launchSkip span, #launchUnmute { position: absolute; bottom: max(5%, 26px); padding: 7px 18px; border-radius: 20px; background: #ffffffdf; color: #26476c; font: 14px sans-serif; }
+        #launchSkip span { left: 50%; transform: translateX(-50%); }
+        #launchUnmute { inset-inline-end: 18px; border: 0; width: 36px; height: 36px; padding: 0; font-size: 16px; }
     </style>
-    <script>
-        // Reader session only. Never block entry if storage or the other scripts fail.
-        try {
-            if (!sessionStorage.getItem('readerLaunched')) {
-                sessionStorage.setItem('readerLaunched', '1');
-                const cached = JSON.parse(localStorage.getItem('jal5is_remote_config_cache') || '{}');
-                if (cached?.splash?.enabled !== false) {
-                    document.documentElement.classList.add('launching');
-                    window.launchDeadline = setTimeout(() => document.documentElement.classList.remove('launching'), 4000);
-                }
-            }
-        } catch {}
-    </script>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&amp;family=Amiri:ital,wght@0,400;0,700;1,400&amp;family=Noto+Naskh+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css">
@@ -92,10 +81,11 @@
 </head>
 <body id="appBody" class="theme-royal">
 
-    <button id="launchScreen" type="button" aria-label="تخطّي شاشة الإطلاق">
-        <video muted autoplay playsinline disablepictureinpicture></video>
-        <span>اضغط للدخول</span>
-    </button>
+    <div id="launchScreen">
+        <video playsinline disablepictureinpicture></video>
+        <button id="launchSkip" type="button" aria-label="تخطّي شاشة الإطلاق"><span>اضغط للدخول</span></button>
+        <button id="launchUnmute" type="button" title="تشغيل الصوت" aria-label="تشغيل الصوت" hidden>🔇</button>
+    </div>
     <!-- الخلفيات الضوئية الملكية -->
     <div class="bg-orb orb-1"></div>
     <div class="bg-orb orb-2"></div>
@@ -116,7 +106,7 @@
         <header class="royal-header">
             <div class="header-brand-wrap">
                 <div class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> خزانة علوم العترة · الإصدار البحثي</div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="library-title-row">
                     <h1 class="main-title">مكتبة سيد الساجدين</h1>
                     <div class="v10-library-status" title="إحصائيات الخزانة">
                         <i class="fas fa-database"></i>
@@ -126,7 +116,10 @@
             </div>
             <div class="header-actions-v2">
                 <button id="openAudio" class="tactile-btn icon-btn" onclick="showView('audioView')" title="الصوتيات" aria-label="الصوتيات">
-                    <i class="fas fa-headphones text-gold"></i><span>الصوتيات</span>
+                    <i class="fas fa-headphones text-gold" aria-hidden="true"></i>
+                </button>
+                <button id="openResearchBag" class="tactile-btn icon-btn" onclick="openPersonalLibrary()" title="حقيبة البحث" aria-label="حقيبة البحث">
+                    <i class="fas fa-briefcase text-gold" aria-hidden="true"></i>
                 </button>
                 <button id="headerAppearanceBtn" class="tactile-btn icon-btn" onclick="openAppearanceSettings()" title="ألوان الواجهة" aria-label="ألوان الواجهة">
                     <i class="fas fa-palette text-gold"></i>
@@ -188,7 +181,6 @@
                 <div>
                     <span class="tag-gold"><svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> الخزانة الشاملة</span>
                     <h3 class="text-white" style="font-size: 16px;">خزانة المتون والمؤلفات</h3>
-                    <button class="v2-link-btn tactile-btn" onclick="openPersonalLibrary()">حقيبة البحث <i class="fas fa-briefcase"></i></button>
                 </div>
                 <div class="shelf-controls">
                     <div class="shelf-filter-box">
@@ -368,59 +360,29 @@
     <!-- ميقات المطالعة -->
     <main id="timerView" class="stage-view study-timer-view">
         <header class="royal-header timer-header">
-            <div>
-                <div class="tag-gold"><i class="fas fa-hourglass-half"></i> ميقات المطالعة</div>
-                <h1 class="main-title">جلسة حضور ومطالعة</h1>
-            </div>
+            <h1 class="main-title">جلسة حضور ومطالعة</h1>
         </header>
         <section class="study-timer-layout" aria-label="ميقات المطالعة">
             <div class="timer-center-card glass-box">
-                <div class="timer-ring" id="timerRing" role="timer" aria-live="polite">
-                    <svg class="timer-ring-svg" viewBox="0 0 280 280" aria-hidden="true">
-                        <circle class="timer-ring-track" cx="140" cy="140" r="126"></circle>
-                        <circle class="timer-ring-progress" id="timerRingProgress" cx="140" cy="140" r="126"></circle>
-                    </svg>
-                    <div class="timer-ring-content">
-                        <div id="timerIllustration" class="timer-illustration" aria-hidden="true"></div>
-                        <div id="timerCountdown" class="timer-countdown">25:00</div>
-                        <div id="timerStageLabel" class="timer-stage-label">٠٪ — بداية مباركة</div>
-                    </div>
-                </div>
-                <label class="timer-book-label" for="timerBookName">محل الدراسة</label>
-                <input id="timerBookName" class="timer-book-input" type="text" maxlength="100" placeholder="اسم الكتاب أو موضوع المطالعة">
+                <div id="timerCountdown" class="timer-countdown" role="timer" aria-label="الوقت المتبقي">25:00</div>
+                <div id="timerStatus" class="timer-status" role="status"></div>
                 <div class="timer-duration-pills" role="group" aria-label="مدة الجلسة">
                     <button type="button" class="timer-duration-pill" data-minutes="10">١٠ د</button>
                     <button type="button" class="timer-duration-pill active" data-minutes="25">٢٥ د</button>
                     <button type="button" class="timer-duration-pill" data-minutes="45">٤٥ د</button>
                     <button type="button" class="timer-duration-pill" data-minutes="60">٦٠ د</button>
                 </div>
-                <div class="timer-custom-duration">
+                <form class="timer-custom-duration">
                     <label for="timerCustomMinutes">مدة أخرى</label>
-                    <input id="timerCustomMinutes" type="number" min="1" max="180" inputmode="numeric" placeholder="دقائق">
-                    <button type="button" id="timerSetCustomBtn" class="timer-quiet-btn">تطبيق</button>
-                </div>
+                    <input id="timerCustomMinutes" type="number" min="1" max="180" inputmode="numeric" placeholder="دقائق" required>
+                    <button type="submit" id="timerSetCustomBtn" class="timer-quiet-btn">تطبيق</button>
+                </form>
                 <div class="timer-controls">
                     <button type="button" id="timerStartPauseBtn" class="timer-primary-btn"><i class="fas fa-play"></i><span>ابدأ</span></button>
                     <button type="button" id="timerResetBtn" class="timer-quiet-btn"><i class="fas fa-rotate-right"></i> إعادة</button>
-                    <label class="timer-chime-toggle"><input type="checkbox" id="timerChimeToggle" checked><span>تنبيه صوتي</span></label>
                 </div>
             </div>
-
-            <div class="timer-side-content">
-                <button type="button" class="glass-btn" onclick="showView('audioView')"><i class="fas fa-headphones"></i> الصوتيات والأدعية</button>
-                <section class="timer-hadith-card glass-box">
-                    <div class="timer-panel-title"><i class="fas fa-feather-pointed"></i><h2>زاد المطالعة</h2></div>
-                    <blockquote id="timerHadithText"></blockquote>
-                    <p id="timerHadithSource" class="timer-hadith-source"></p>
-                </section>
-            </div>
-            <div class="timer-stat-row" aria-label="إحصاءات المطالعة">
-                <div class="timer-stat-tile glass-box"><strong id="timerSessionsStat">٠</strong><span>جلسات</span></div>
-                <div class="timer-stat-tile glass-box"><strong id="timerMinutesStat">٠</strong><span>دقائق</span></div>
-                <div class="timer-stat-tile glass-box"><strong id="timerBenefitsStat">٠</strong><span>فوائد</span></div>
-            </div>
         </section>
-        <div style="height: 110px;"></div>
     </main>
 
     <main id="audioView" class="stage-view">
@@ -430,20 +392,6 @@
         </header>
         <div class="audio-sections">
             <div id="audioCatalog" aria-live="polite"></div>
-            <section class="timer-panel glass-box">
-                <div class="timer-panel-title"><i class="fas fa-volume-high"></i><h2>دعاء / زيارة مسموعة</h2></div>
-                <label class="sr-only" for="timerAudioSelect">اختر دعاءً أو زيارة</label>
-                <select id="timerAudioSelect" class="timer-audio-select">
-                    <option value="">بدون صوت</option>
-                </select>
-                <audio id="timerAudio" preload="none" playsinline></audio>
-                <div class="timer-audio-controls">
-                    <button type="button" id="timerAudioToggle" class="timer-audio-toggle" aria-label="تشغيل الصوت" disabled><i class="fas fa-play"></i></button>
-                    <input type="range" id="timerAudioProgress" min="0" max="100" value="0" aria-label="موضع الصوت" disabled>
-                    <span id="timerAudioTime" class="timer-audio-time">0:00</span>
-                </div>
-                <p id="timerAudioNotice" class="timer-audio-notice" role="status">اختر مقطعاً للاستماع أثناء المطالعة.</p>
-            </section>
         </div>
     </main>
 
@@ -911,7 +859,7 @@
                 <span>الوسوم</span>
             </button>
             <button id="navTimerBtn" class="nav-item tactile-btn" onclick="switchTab('timer')" title="ميقات المطالعة">
-                <i class="fas fa-hourglass-half"></i>
+                <i class="fas fa-clock"></i>
                 <span>المؤقت</span>
             </button>
         </div>

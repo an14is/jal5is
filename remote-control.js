@@ -339,7 +339,7 @@
 
     function applyConfig(config) {
         remoteState.config = config;
-        sendAnalytics(config);
+        whenReaderIdle(() => sendAnalytics(config));
         renderMaintenance(config);
         renderAnnouncement(config);
         applyBranding(config);
@@ -351,8 +351,9 @@
         if (typeof window.applyRemoteBookControls === "function") {
             window.applyRemoteBookControls(config);
         }
-        if (typeof window.applyStudyTimerConfig === "function") {
-            window.applyStudyTimerConfig(config.studyTimer || {});
+        var timerTitle = document.querySelector("#timerView .main-title");
+        if (timerTitle && typeof config.studyTimer?.title === "string" && config.studyTimer.title.trim()) {
+            timerTitle.textContent = config.studyTimer.title.trim();
         }
         var timerNavButton = document.getElementById("navTimerBtn");
         if (timerNavButton) timerNavButton.hidden = !!(
@@ -396,5 +397,8 @@
         if (config) applyConfig(config);
     }
 
+    // Reuse only the book settings while the live configuration loads independently.
+    var cached = readCachedConfig();
+    if (cached) window.applyRemoteBookControls?.(cached);
     remoteState.ready = loadConfig();
 }());

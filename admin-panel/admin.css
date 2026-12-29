@@ -119,7 +119,6 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .status-chip.is-off { border-color: #633b39; color: #e7a19a; background: #211312; }
 .managed-list { display: grid; gap: 9px; }
 .managed-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 9px; padding: 11px; border: 1px solid #292c31; border-radius: 11px; background: #0d1013; }
-.managed-row.audio-row { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
 .managed-row.cover-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .managed-row label { font-size: 11px; }
 .managed-row input:not([type="checkbox"]) { min-height: 40px; font-size: 12px; }
@@ -167,7 +166,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .card-heading { padding: 13px; }
   .card-content { padding: 0 13px 14px; }
   .compact-heading { padding-bottom: 7px; }
-  .managed-row, .managed-row.audio-row { grid-template-columns: minmax(0, 1fr); }
+  .managed-row { grid-template-columns: minmax(0, 1fr); }
   .managed-row.cover-row { grid-template-columns: minmax(0, 1fr) auto; }
   .remove-item { justify-self: end; }
   .inline-controls { align-items: stretch; flex-direction: column; }

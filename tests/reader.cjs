@@ -1,0 +1,419 @@
+// Run from any directory with Playwright available. CHROMIUM can point to a system binary.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const root = path.resolve(__dirname, '..');
+const config = require('../remote-config.json');
+const video = { enabled: true, videoUrl: 'assets/splash/4c8ceb1c-7719-47e1-afbd-b6012d448ff8-avc.mp4' };
+const fixture = { ...config, analytics: {}, splash: { enabled: false } };
+const errors = [];
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
+    '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.mp4': 'video/mp4', '.png': 'image/png' };
+
+// Silence keeps tests independent of hosting providers and autoplay restrictions.
+function silence() {
+    const wav = Buffer.alloc(44 + 8000 * 30, 128);
+    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28);
+    wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34);
+    wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+    return wav;
+}
+
+const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname).replace(/^\/jal5is\//, '');
+    const file = path.resolve(root, name + (name.endsWith('/') || !name ? 'index.html' : ''));
+    if (name === 'remote-config.json') {
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify(fixture));
+    }
+    const wav = name === 'silence.wav';
+    const type = wav ? 'audio/wav' : types[path.extname(file)];
+    if (!type || !file.startsWith(root + path.sep) || !wav && !fs.existsSync(file)) return res.writeHead(404).end();
+    const data = wav ? silence() : fs.readFileSync(file);
+    const start = Number(req.headers.range?.match(/bytes=(\d+)/)?.[1] || 0);
+    if (req.headers.range) res.setHeader('Content-Range', `bytes ${start}-${data.length - 1}/${data.length}`);
+    res.writeHead(req.headers.range ? 206 : 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
+    res.end(data.subarray(start));
+});
+
+let base;
+async function makePage(browser, workers = 'block') {
+    const page = await browser.newPage({ viewport: { width: 360, height: 810 }, serviceWorkers: workers });
+    page.setDefaultTimeout(12000);
+    page.on('pageerror', error => { errors.push(error.message); console.error(error); });
+    await page.context().route('**/*', route => route.request().url().startsWith(base) ? route.continue() : route.abort());
+    return page;
+}
+
+async function splash(browser) {
+    const page = await makePage(browser);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/remote-config.json*', async route => {
+        await gate;
+        await route.fulfill({ json: fixture });
+    });
+    await page.addInitScript(settings => {
+        if (!localStorage.getItem('jal5is_remote_config_cache')) {
+            localStorage.setItem('jal5is_remote_config_cache', JSON.stringify({ splash: settings }));
+        }
+        window.firstLaunchFrame = new Promise(resolve => {
+            function sample() {
+                const screen = document.getElementById('launchScreen');
+                if (!screen) return requestAnimationFrame(sample);
+                const video = screen.querySelector('video');
+                const css = getComputedStyle(video);
+                resolve([getComputedStyle(screen).display, getComputedStyle(screen).backgroundColor,
+                    css.objectFit, video.offsetWidth, video.offsetHeight, video.getAttribute('src')]);
+            }
+            requestAnimationFrame(sample);
+        });
+    }, { ...video, maxDurationMs: 15000 });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    assert.deepEqual(await page.evaluate(() => firstLaunchFrame),
+        ['grid', 'rgb(247, 249, 252)', 'cover', 360, 810, new URL(video.videoUrl, base).href]);
+    await page.waitForSelector('#launchScreen video.playing');
+    assert.equal(await page.locator('video').evaluate(v => v.muted), false);
+    assert.ok(await page.locator('video').evaluate(v => v.videoWidth > 0 && v.videoHeight > 0));
+    await page.click('#launchSkip');
+    await page.waitForSelector('#launchScreen', { state: 'detached' });
+    release();
+    await page.waitForFunction(() => JSON.parse(localStorage.jal5is_remote_config_cache).splash.enabled === false);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    assert.equal(await page.locator('#launchScreen').count(), 0);
+    await page.close();
+
+    const cold = await makePage(browser);
+    await cold.route('**/remote-config.json*', route => route.fulfill({ json: {
+        ...fixture, splash: { ...video, maxDurationMs: 2500 }
+    } }));
+    await cold.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () {
+            if (!this.muted) return Promise.reject(new DOMException('', 'NotAllowedError'));
+            return play.call(this);
+        };
+    });
+    await cold.goto(base, { waitUntil: 'domcontentloaded' });
+    await cold.waitForSelector('#launchUnmute:visible', { state: 'attached' });
+    await cold.waitForSelector('#launchScreen', { state: 'detached', timeout: 3500 });
+    await cold.close();
+    console.log('PASS cached and cold launch, first frame, unmuted play, muted fallback, skip, timeout and next launch');
+}
+
+async function launchGuards(browser) {
+    const page = await makePage(browser);
+    await page.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
+    });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/remote-config.json*', async route => {
+        await gate;
+        await route.fulfill({ json: { ...fixture, splash: video } });
+    });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#launchScreen', { state: 'detached', timeout: 4500 });
+    release();
+    await page.waitForFunction(() => libraryManifestReady && window.Jal5isRemoteConfig.source === 'remote');
+    assert.equal(await page.locator('video').count(), 0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    assert.equal(await page.locator('video').count(), 0);
+    await page.close();
+    console.log('PASS unavailable storage, late config and reduced motion');
+}
+
+async function audio(browser) {
+    const page = await makePage(browser);
+    await page.addInitScript(() => {
+        window.nativeReports = [];
+        window.ReaderPlayback = { postMessage: value => nativeReports.push(JSON.parse(value)) };
+    });
+    let requests = 0;
+    await page.route('**/audio.json', route => {
+        if (++requests === 1) return route.fulfill({ status: 503 });
+        return route.fulfill({ json: [
+            { title: 'أ', reciter: 'قارئ', url: './silence.wav' }, { title: 'ب', url: './silence.wav?b' },
+            { title: 'bad', url: 'javascript:void(0)' }, { title: 'bad', url: 'http://test.invalid/a.mp3' },
+            { title: 'bad', url: 'https://a:b@test.invalid/audio' }, null
+        ] });
+    });
+    await page.goto(base);
+    await page.click('#openAudio');
+    await page.click('#audioCatalog button');
+    await page.waitForSelector('audio');
+    assert.equal(await page.locator('audio').count(), 2);
+    await page.locator('audio').first().evaluate(a => a.play());
+    await page.waitForFunction(() => navigator.mediaSession.metadata?.title === 'أ');
+    await page.click('#navHomeBtn');
+    await page.waitForFunction(() => libraryManifestReady);
+    await page.evaluate(() => loadAndOpenBook('qmy_01'));
+    await page.waitForFunction(() => activeAudio.currentTime > .3);
+    assert.equal(await page.locator('audio:visible').count(), 0);
+    assert.equal(await page.evaluate(() => activeAudio.paused), false);
+    const command = action => page.evaluate(action => ReaderPlayback.onmessage({ data: JSON.stringify(action) }), action);
+    await command({ action: 'pause' });
+    await page.waitForFunction(() => nativeReports.at(-1).state === 'paused');
+    await command({ action: 'seekto', seekTime: 5 });
+    await command({ action: 'play' });
+    await page.waitForFunction(() => activeAudio.currentTime > 5 && nativeReports.at(-1).state === 'playing');
+    await page.goBack();
+    await page.click('#openAudio');
+    await page.locator('audio').last().evaluate(a => a.play());
+    await page.waitForFunction(() => navigator.mediaSession.metadata?.title === 'ب');
+    assert.equal(await page.locator('audio').first().evaluate(a => a.paused), true);
+    assert.equal(requests, 2);
+    await command({ action: 'stop' });
+    assert.equal(await page.evaluate(() => navigator.mediaSession.metadata), null);
+    await page.close();
+    console.log('PASS audio retry, URL filtering, navigation, transport, single player and session cleanup');
+}
+
+async function reader(browser) {
+    const page = await makePage(browser, 'allow');
+    await page.goto(base + '?book=qmy_01&page=١&occ=٢');
+    await page.waitForFunction(() => currentBookPages.length && location.search.includes('occ=2'));
+    const paths = await page.evaluate(() => Object.values(allBooksManifest).map(book => book._bookPath));
+    assert.ok(paths.length > 500);
+    for (const file of paths) assert.ok(fs.existsSync(path.resolve(root, decodeURIComponent(file))), file);
+    const pages = JSON.parse(fs.readFileSync(path.resolve(root, 'data/books/root/qmy_01.json'))).pages;
+    assert.equal(await page.evaluate(() => currentBookPages[currentPageIndex - 1].content),
+        pages.filter(p => Number(p.page_number) === 1)[1].content);
+    await page.evaluate(() => {
+        saveHighlight({ text: 'نص', color: 'hl-yellow', occurrence: 0 });
+        prevPage();
+    });
+    await page.waitForFunction(() => location.search.includes('occ=1'));
+    assert.equal(await page.evaluate(() => getStoredHighlights(currentBookPages[currentPageIndex - 1]).length), 0);
+    await page.fill('#inlineJumpInput', '١');
+    await page.press('#inlineJumpInput', 'Enter');
+    await page.selectOption('#inlineOccurrence', '2');
+    await page.waitForFunction(() => location.search.includes('occ=2'));
+    await page.evaluate(() => Promise.all([toggleOfflineBook('qmy_01'), toggleOfflineBook('qmy_01')]));
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.context().setOffline(true);
+    await page.reload();
+    await page.waitForFunction(() => currentPageIndex === 2 && currentBookPages.length > 0);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.reading_history_v2)[0].totalPages), pages.length);
+    await page.evaluate(() => showView('audioView'));
+    await page.waitForSelector('#audioCatalog audio');
+    await page.evaluate(() => toggleOfflineBook('qmy_01'));
+    assert.equal(await page.evaluate(() => isBookSavedOffline('qmy_01')), false);
+    await page.close();
+    console.log('PASS repeated printed pages, highlight isolation, real worker, offline reload, progress and removal');
+}
+
+async function navigation(browser) {
+    const page = await makePage(browser);
+    await page.addInitScript(() => {
+        const original = window.fetch;
+        window.bookSignals = [];
+        window.fetch = (url, options) => {
+            if (String(url).includes('/data/books/')) window.bookSignals.push(options.signal);
+            return original(url, options);
+        };
+    });
+    await page.goto(base);
+    await page.waitForFunction(() => libraryManifestReady);
+    await page.click('[data-home-filter=favorites]');
+    assert.equal(await page.locator('#homeCategoryPills .active').getAttribute('data-home-filter'), 'favorites');
+    await page.click('[data-home-filter=all]');
+    assert.deepEqual(await page.locator('.nav-item span').allTextContents(),
+        ['الرواق', 'التصنيفات', 'البحث العلمي', 'الوسوم']);
+    for (const width of [320, 390, 860]) {
+        await page.setViewportSize({ width, height: 800 });
+        const widths = await page.locator('.nav-item').evaluateAll(items => items.map(el => el.offsetWidth));
+        assert.equal(new Set(widths).size, 1);
+        assert.equal(await page.locator('.header-actions-v2 button:visible').count(), 3);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let reading = false;
+    await page.route('**/data/books/**', async route => {
+        if (!reading || !route.request().url().endsWith('qmy_01.json')) await gate;
+        await route.continue();
+    });
+    await page.evaluate(() => {
+        openSearchWithMode('fulltext');
+        document.getElementById('searchInput').value = 'كتاب';
+        submitGlobalSearch();
+    });
+    await page.waitForFunction(() => bookSignals.length >= 5);
+    await page.click('#stopSearch');
+    assert.ok(await page.evaluate(() => bookSignals.every(signal => signal.aborted)));
+    reading = true;
+    await page.evaluate(() => {
+        submitGlobalSearch();
+        showView('homeView');
+        loadAndOpenBook('jml_01');
+        return loadAndOpenBook('qmy_01', '', [], 0, 1, '', null, 2);
+    });
+    release();
+    await page.waitForFunction(() => !pendingBookLoads.size && location.search.includes('occ=2'));
+    assert.ok(await page.evaluate(() => currentBookId === 'qmy_01' && !activeTextSearch &&
+        !lastSearchResultsCache.length && currentBookPages.length === 416));
+    await page.goBack();
+    await page.waitForSelector('#homeView.active');
+    await page.goForward();
+    await page.waitForFunction(() => currentBookPages.length && currentPageIndex === 2);
+    await page.close();
+    console.log('PASS responsive navigation, abort, stop/restart, out-of-order loads and forward history');
+}
+
+async function admin(browser) {
+    const page = await makePage(browser);
+    const written = [];
+    const requests = [];
+    let conflict = true;
+    const meta = (value, sha) => ({ sha, encoding: 'base64', content: Buffer.from(JSON.stringify(value)).toString('base64') });
+    await page.route('https://api.github.com/**', async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const file = url.pathname.split('/contents/')[1];
+        if (req.method() === 'GET') {
+            if (file === 'remote-config.json') return route.fulfill({ json: meta(config, 'config-1') });
+            if (file === 'data/audio.json') return route.fulfill({ json: meta([], 'catalog-1') });
+            if (file === 'manifest.json') return route.fulfill({ json: { encoding: 'none', sha: 'manifest-1' } });
+            if (url.pathname.endsWith('/git/blobs/manifest-1')) return route.fulfill({ json: { books: {} } });
+        }
+        const data = req.postDataJSON();
+        if (req.method() === 'POST') {
+            requests.push([url.pathname, data]);
+            return route.fulfill({ status: 204 });
+        }
+        written.push({ file, ...data });
+        if (file === 'remote-config.json' && conflict) {
+            conflict = false;
+            return route.fulfill({ status: 409, json: {} });
+        }
+        return route.fulfill({ json: { content: { path: file, sha: file + '-2' } } });
+    });
+    page.on('dialog', dialog => dialog.accept());
+    await page.goto(base + 'admin-panel/');
+    await page.fill('#token', 'mock-credential');
+    await page.click('#login-form button');
+    await page.waitForSelector('#dashboard');
+    const token = await page.evaluate(() => localStorage.getItem('atirah-admin-settings-v1'));
+    assert.equal(JSON.parse(token).token, 'mock-credential');
+    await page.click('[data-tab=library]');
+    assert.equal((await page.textContent('#active-tab-title')).trim(), 'المكتبة');
+    await page.click('#catalog-audio-card .card-toggle');
+    await page.click('#catalog-add');
+    await page.locator('.catalog-row input').first().fill('عنوان');
+    await page.fill('.catalog-row input[type=url]', 'https://example.org/speech.mp3');
+    await page.click('#publish-bottom');
+    await page.waitForFunction(() => !document.getElementById('publish-bottom').disabled);
+    assert.deepEqual(written.map(row => [row.file, row.sha]), [['data/audio.json', 'catalog-1']]);
+
+    await page.click('[data-tab=content]');
+    await page.click('#splash-card .card-toggle');
+    await page.setInputFiles('#splash-file', { name: 'bad.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(1) });
+    await page.click('#publish-bottom');
+    assert.equal(written.length, 1);
+    await page.setInputFiles('#splash-file', { name: 'bad.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(128) });
+    await page.click('#publish-bottom');
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('H.264'));
+    assert.equal(written.length, 1);
+    await page.setInputFiles('#splash-file', path.resolve(root, video.videoUrl));
+    await page.click('#publish-bottom');
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('تعارض'));
+    assert.equal(await page.isVisible('#unsaved'), true);
+    await page.click('#publish-bottom');
+    await page.waitForSelector('#unsaved', { state: 'hidden' });
+    assert.equal(written.length, 4);
+    assert.match(written[1].file, /^assets\/splash\/[\da-f-]+\.mp4$/);
+    assert.equal(written[2].sha, 'config-1');
+    assert.equal(written[3].sha, 'config-1');
+    const saved = JSON.parse(Buffer.from(written[3].content, 'base64'));
+    assert.equal(saved.splash.videoUrl, written[1].file);
+    assert.deepEqual(saved.analytics, config.analytics);
+    await page.click('[data-tab=content]');
+    await page.fill('#splash-seconds', '8');
+    await page.click('#publish-bottom');
+    await page.waitForSelector('#unsaved', { state: 'hidden' });
+    assert.equal(written.at(-1).sha, 'remote-config.json-2');
+
+    await page.click('[data-tab=content]');
+    await page.click('#push-card .card-toggle');
+    await page.fill('#push-title', 'العنوان');
+    await page.fill('#push-body', 'النص');
+    await page.fill('#push-url', 'http://example.org/');
+    await page.click('#send-push');
+    assert.equal(requests.length, 0);
+    await page.fill('#push-url', 'https://example.org/');
+    await page.click('#send-push');
+    await page.waitForSelector('#push-status.is-success');
+    assert.deepEqual(requests, [['/repos/jalisalkulayni-maker/jal5is/actions/workflows/send-push.yml/dispatches',
+        { ref: 'main', inputs: { title: 'العنوان', body: 'النص', url: 'https://example.org/' } }]]);
+    await page.click('[data-tab=library]');
+    await page.click('.upload-book-card .card-toggle');
+    await page.fill('#book-title', 'كتاب');
+    const book = { pages: [{ page_number: 1, content: 'نص' }], toc: [{ page_number: 1, title: 'باب' }] };
+    await page.setInputFiles('#book-json-file', { name: 'book.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)) });
+    await page.click('#upload-book-button');
+    await page.waitForSelector('#book-upload-status.is-success');
+    assert.equal(written.at(-1).sha, 'manifest-1');
+    assert.deepEqual(Object.values(JSON.parse(Buffer.from(written.at(-1).content, 'base64')).books)[0].toc, book.toc);
+    assert.equal(await page.evaluate(() => localStorage.getItem('atirah-admin-settings-v1')), token);
+    await page.close();
+    console.log('PASS admin catalog, splash upload, conflict/retry, SHAs, book upload, mocked push and token retention');
+}
+
+async function studio(browser) {
+    const page = await makePage(browser);
+    await page.addInitScript(() => {
+        window.stamps = 0;
+        const original = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (...args) {
+            if (args[0] === 'pathElya | Jali4s') window.stamps++;
+            return original.apply(this, args);
+        };
+    });
+    const text = 'نص الحديث المثبّت';
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: {
+        ...fixture, pinnedHadith: { enabled: true, text, source: 'المصدر' }
+    } }));
+    await page.goto(base);
+    await page.waitForFunction(value => document.getElementById('dailyHadithText').innerText === value, text);
+    await page.click('.daily-hadith-card-btn');
+    await page.waitForSelector('#artwork');
+    await page.waitForFunction(() => stamps > 0);
+    assert.equal(await page.inputValue('#hadithEditor'), text);
+    const download = page.waitForEvent('download');
+    await page.locator('#downloadPng').evaluate(button => button.click());
+    assert.match((await download).suggestedFilename(), /\.png$/);
+    await page.addStyleTag({ url: base + 'hadith-card-studio.css' });
+    await page.addScriptTag({ url: base + 'hadith-card-studio.js' });
+    await page.evaluate(text => { window.stamps = 0; HadithCardStudio.open({ text }); }, text);
+    await page.waitForFunction(() => stamps > 0);
+    await page.close();
+    console.log('PASS pinned text, Studio transfer, PNG download and both canvas stamps');
+}
+
+async function main() {
+    const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM,
+        args: ['--autoplay-policy=no-user-gesture-required'] });
+    try {
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
+        for (const test of [splash, launchGuards, audio, reader, navigation, admin, studio]) {
+            if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
+        }
+        assert.deepEqual(errors, []);
+    } finally {
+        await browser.close();
+        server.close();
+    }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

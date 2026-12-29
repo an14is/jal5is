@@ -20,7 +20,6 @@ import android.os.Message;
 import android.provider.MediaStore;
 import android.view.View;
 import android.webkit.CookieManager;
-import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
@@ -72,8 +71,14 @@ public class MainActivity extends Activity {
         }
         setContentView(webView);
         configureWebView();
+        configurePlayback(webView);
         loadStartPage();
     }
+
+    // The reader keeps its WebView running while backgrounded. Calling onPause()
+    // or pauseTimers() here would interrupt audio and notification commands.
+    protected void configurePlayback(WebView view) {}
+    protected void onPageLeaving() {}
 
     private void configureWebView() {
         WebSettings settings = webView.getSettings();
@@ -119,7 +124,7 @@ public class MainActivity extends Activity {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
                         Uri uri = request.getUrl();
-                        if (SITE_HOST.equalsIgnoreCase(uri.getHost())) {
+                        if (isLibraryPage(uri)) {
                             webView.loadUrl(uri.toString());
                         } else {
                             openExternal(uri);
@@ -136,9 +141,14 @@ public class MainActivity extends Activity {
         });
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                onPageLeaving();
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (SITE_HOST.equalsIgnoreCase(uri.getHost())) {
+                if (isLibraryPage(uri)) {
                     view.getSettings().setCacheMode(isOnline()
                             ? WebSettings.LOAD_DEFAULT
                             : WebSettings.LOAD_CACHE_ELSE_NETWORK);
@@ -164,8 +174,13 @@ public class MainActivity extends Activity {
                 view.evaluateJavascript(SAVE_SCRIPT, null);
             }
         });
-        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
-                enqueueDownload(url, userAgent, contentDisposition, mimeType));
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            try {
+                enqueueDownload(url, userAgent, contentDisposition, mimeType);
+            } catch (IllegalArgumentException | IllegalStateException | SecurityException error) {
+                Toast.makeText(this, "تعذر بدء التنزيل", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private static Intent filePickerIntent(WebChromeClient.FileChooserParams params) {
@@ -259,10 +274,18 @@ public class MainActivity extends Activity {
         );
     }
 
+    private static boolean isLibraryPage(Uri uri) {
+        return "https".equalsIgnoreCase(uri.getScheme())
+                && SITE_HOST.equalsIgnoreCase(uri.getEncodedAuthority())
+                && uri.getEncodedPath() != null && uri.getEncodedPath().startsWith("/jal5is/");
+    }
+
     private void openExternal(Uri uri) {
+        if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())
+                && !"mailto".equalsIgnoreCase(uri.getScheme()) && !"tel".equalsIgnoreCase(uri.getScheme())) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
-        } catch (android.content.ActivityNotFoundException exception) {
+        } catch (ActivityNotFoundException | SecurityException exception) {
             Toast.makeText(this, "لا يوجد تطبيق لفتح هذا الرابط", Toast.LENGTH_SHORT).show();
         }
     }

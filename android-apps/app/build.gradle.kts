@@ -28,7 +28,7 @@ android {
         create("user") {
             dimension = "edition"
             applicationId = "io.jal5is.app"
-            if (hasPush) manifestPlaceholders["launcherActivity"] = ".PushActivity"
+            manifestPlaceholders["launcherActivity"] = if (hasPush) ".PushActivity" else ".ReaderActivity"
             buildConfigField(
                 "String",
                 "START_URL",
@@ -48,9 +48,10 @@ android {
     }
 
     if (hasPush) {
-        sourceSets.getByName("user") {
-            java.srcDir("src/fcm/java")
-            manifest.srcFile("src/fcm/AndroidManifest.xml")
+        sourceSets.getByName("user").java.srcDir("src/fcm/java")
+        // Layer optional FCM components over the reader's playback manifest.
+        listOf("userDebug", "userRelease").forEach {
+            sourceSets.maybeCreate(it).manifest.srcFile("src/fcm/AndroidManifest.xml")
         }
     }
 
@@ -64,8 +65,7 @@ android {
     }
 }
 
-if (hasPush) {
-    dependencies {
-        add("userImplementation", "com.google.firebase:firebase-messaging:24.0.3")
-    }
+dependencies {
+    add("userImplementation", "androidx.webkit:webkit:1.11.0")
+    if (hasPush) add("userImplementation", "com.google.firebase:firebase-messaging:24.0.3")
 }

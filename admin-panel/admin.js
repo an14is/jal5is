@@ -24,7 +24,7 @@
   const tabs = {
     home: "الرئيسية",
     content: "المحتوى",
-    library: "المكتبة والمؤقت",
+    library: "المكتبة",
     system: "النظام",
   };
 
@@ -131,13 +131,10 @@
     setStatus("catalog-status", "جارٍ تحميل الفهرس…");
     try {
       const url = contentsUrl(state.settings, catalogPath);
-      const meta = await request(url, { cache: "no-store" });
-      const items = meta.encoding === "base64"
-        ? JSON.parse(decodeBase64Utf8(meta.content))
-        : await request(url, { cache: "no-store", headers: { Accept: "application/vnd.github.raw+json" } });
+      const { value: items, sha } = await readVersionedJson(url);
       if (catalog !== loading) return;
-      if (!meta.sha || !Array.isArray(items)) throw Error("فهرس الصوتيات غير صالح.");
-      Object.assign(catalog, { items, sha: meta.sha, baseline: JSON.stringify(items) });
+      if (!Array.isArray(items) || items.some(item => !item || typeof item !== "object" || Array.isArray(item))) throw Error("فهرس الصوتيات غير صالح.");
+      Object.assign(catalog, { items, sha, baseline: JSON.stringify(items) });
       items.forEach(appendAudioRow);
       element("catalog-add").disabled = false;
       setStatus("catalog-status", items.length ? "" : "أضف أول مقطع للمكتبة.");
@@ -167,23 +164,42 @@
   function httpsUrl(value, { external = false } = {}) {
     try {
       const url = new URL(value);
-      if (url.protocol !== "https:" || url.username || url.password) return false;
-      return !external || (/^https:\/\//i.test(value) && url.origin !== location.origin);
+      if (!/^https:\/\//i.test(value) || url.protocol !== "https:" || url.username || url.password) return false;
+      return !external || url.origin !== location.origin;
     } catch { return false; }
   }
 
-  function checkSplashFile(file) {
+  async function checkSplashFile(file) {
     if (!file.size || file.size > splashLimit) throw Error("اختر ملفًا غير فارغ حتى 20 MB.");
     const mime = file.type.toLowerCase();
     if (!/\.mp4$/i.test(file.name) || !["", "application/octet-stream", "video/mp4"].includes(mime)) {
       throw Error("اختر فيديو MP4.");
     }
+    // An MP4 can contain a playable audio track and an unsupported video codec.
+    const preview = document.createElement("video");
+    preview.preload = "metadata";
+    const src = URL.createObjectURL(file);
+    try {
+      const valid = await new Promise(resolve => {
+        const timeout = setTimeout(() => resolve(false), 8000);
+        preview.onloadedmetadata = preview.onerror = () => {
+          clearTimeout(timeout);
+          resolve(!preview.error && preview.videoWidth > 0);
+        };
+        preview.src = src;
+      });
+      if (!valid) throw Error("تعذّرت قراءة صورة الفيديو. جرّب MP4 بترميز H.264.");
+    } finally {
+      preview.removeAttribute("src");
+      preview.load();
+      URL.revokeObjectURL(src);
+    }
   }
 
-  function validateMedia() {
+  async function validateMedia() {
     const file = element("splash-file").files[0];
     const url = element("splash-url").value.trim();
-    if (file) checkSplashFile(file);
+    if (file) await checkSplashFile(file);
     else if (url && !httpsUrl(url) && !/^assets\/splash\/[\w.-]+\.mp4$/i.test(url)) {
       throw Error("أدخل رابط فيديو HTTPS مباشرًا.");
     }
@@ -201,7 +217,7 @@
 
   async function uploadSplashVideo(file) {
     const path = "assets/splash/" + crypto.randomUUID() + ".mp4";
-    await uploadContentsFile(path, file, "splash-status", splashLimit);
+    await uploadContentsFile(path, file, "splash-status", splashLimit, true);
     return path;
   }
 
@@ -217,7 +233,7 @@
         content: encodeUtf8Base64(JSON.stringify(catalog.items, null, 2) + "\n"),
       }),
     });
-    catalog.sha = result.content.sha;
+    catalog.sha = publishedSha(result);
     catalog.baseline = JSON.stringify(catalog.items);
     element("catalog-audio-list").replaceChildren();
     catalog.items.forEach(appendAudioRow);
@@ -355,9 +371,30 @@
     return payload;
   }
 
+  function publishedSha(result) {
+    const sha = result?.content?.sha;
+    if (typeof sha !== "string" || !sha.trim()) throw Error("لم يُرجع GitHub معرّف النسخة. حدّث الإعدادات قبل النشر مجدداً.");
+    return sha;
+  }
+
+  // Contents omits inline data above 1 MB. Read the immutable blob for the
+  // exact SHA we will use for the conditional PUT, even if the branch advances.
+  async function readVersionedJson(url) {
+    const [owner, repo] = repositoryParts(state.settings.repository);
+    const meta = await request(url, { cache: "no-store" });
+    const sha = meta?.sha;
+    if (typeof sha !== "string" || !sha.trim()) throw Error("تعذّرت قراءة معرّف نسخة الملف.");
+    const value = meta.encoding === "base64"
+      ? JSON.parse(decodeBase64Utf8(meta.content))
+      : await request(`${API_ROOT}/repos/${owner}/${repo}/git/blobs/${encodeURIComponent(sha)}`, {
+          cache: "no-store", headers: { Accept: "application/vnd.github.raw+json" },
+        });
+    return { sha, value };
+  }
+
   async function fetchConfig(shouldRender = true) {
-    const payload = await request(contentsUrl(state.settings));
-    if (!payload || typeof payload.content !== "string" || typeof payload.sha !== "string") {
+    const payload = await request(contentsUrl(state.settings), { cache: "no-store" });
+    if (!payload || typeof payload.content !== "string" || typeof payload.sha !== "string" || !payload.sha.trim()) {
       throw new Error("استجابة GitHub لا تحتوي على محتوى الملف أو SHA صالح.");
     }
     let config;
@@ -489,7 +526,6 @@
     const channel = config.channel && typeof config.channel === "object" ? config.channel : {};
     const branding = config.branding && typeof config.branding === "object" ? config.branding : {};
     const features = config.features && typeof config.features === "object" ? config.features : {};
-    const timer = config.studyTimer && typeof config.studyTimer === "object" ? config.studyTimer : {};
 
     state.keys = {
       hadith: hadithKey,
@@ -499,7 +535,7 @@
       announcementButtonUrl: firstKey(announcement, ["buttonUrl", "buttonURL"], "buttonUrl"),
     };
 
-    element("splash-enabled").checked = config.splash?.enabled !== false;
+    element("splash-enabled").checked = config.splash?.enabled === true;
     setValue("splash-url", config.splash?.videoUrl);
     setValue("splash-seconds", (config.splash?.maxDurationMs || 6000) / 1000);
     setValue("splash-file", "");
@@ -518,7 +554,6 @@
     setValue("maintenance-title", maintenance.title);
     setValue("maintenance-message", maintenance.message);
     element("studio-enabled").checked = features.studioEnabled !== false;
-    element("timer-feature-enabled").checked = features.timerEnabled !== false;
     element("offline-save-enabled").checked = features.offlineSave !== false;
     setValue("branding-header-title", branding.headerTitle);
     setValue("branding-header-subtitle", branding.headerSubtitle);
@@ -527,8 +562,6 @@
     setValue("min-app-version", config.minAppVersion);
     setValue("update-url", config.updateUrl);
 
-    element("timer-enabled").checked = timer.enabled !== false;
-    setValue("timer-title", timer.title);
 
     const analytics = config.analytics && typeof config.analytics === "object" ? config.analytics : {};
     setValue("analytics-ga-measurement-id", analytics.gaMeasurementId);
@@ -561,7 +594,6 @@
     const features = config.features || {};
     const status = [
       ["status-studio", features.studioEnabled !== false],
-      ["status-timer", features.timerEnabled !== false && config.studyTimer?.enabled !== false],
       ["status-offline", features.offlineSave !== false],
     ];
     status.forEach(([id, enabled]) => {
@@ -733,7 +765,6 @@
     config.features = {
       ...(config.features || {}),
       studioEnabled: element("studio-enabled").checked,
-      timerEnabled: element("timer-feature-enabled").checked,
       offlineSave: element("offline-save-enabled").checked,
     };
     config.splash = {
@@ -741,11 +772,6 @@
       enabled: element("splash-enabled").checked,
       videoUrl: element("splash-url").value.trim(),
       maxDurationMs: Math.round(Number(element("splash-seconds").value) * 1000),
-    };
-    config.studyTimer = {
-      ...(config.studyTimer || {}),
-      enabled: element("timer-enabled").checked,
-      title: element("timer-title").value.trim(),
     };
     config.dailyHadiths = state.editors.dailyHadiths.map(item => ({
       text: item.text.trim(), source: item.source.trim(),
@@ -783,7 +809,9 @@
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   }
 
+  let statsRequest = 0;
   async function loadLiveStats(configuredUrl) {
+    const requestId = ++statsRequest;
     const status = element("stats-status");
     const grid = element("stats-grid");
     const dbUrl = firebaseDatabaseUrl(configuredUrl);
@@ -801,6 +829,7 @@
       ]);
       if (!installsResponse.ok || !dailyResponse.ok) throw new Error("Firebase stats request failed");
       const [installs, daily] = await Promise.all([installsResponse.json(), dailyResponse.json()]);
+      if (requestId !== statsRequest) return;
       const installEntries = installs && typeof installs === "object" && !Array.isArray(installs) ? Object.values(installs) : [];
       element("stats-apk-installs").textContent = installEntries.filter(entry => entry && entry.ch === "apk").length.toLocaleString("ar");
       element("stats-total-installs").textContent = installEntries.length.toLocaleString("ar");
@@ -808,6 +837,7 @@
       grid.hidden = false;
       status.textContent = `آخر تحديث: ${new Date().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}`;
     } catch {
+      if (requestId !== statsRequest) return;
       grid.hidden = true;
       status.textContent = "تعذّر تحميل الإحصائيات. تحقق من رابط Firebase وصلاحيات الوصول.";
     }
@@ -859,6 +889,7 @@
 
   function logout() {
     if (!mayDiscard()) return;
+    statsRequest++;
     clearSettings();
     form.reset();
     resetCatalog();
@@ -901,13 +932,18 @@
     }
   }
 
+  // Serialize form uploads and writes so logout, refresh or a second upload
+  // cannot change the repository or overwrite an in-flight edit.
+  function setEditorBusy(busy) {
+    setLoading([...publishButtons, element("refresh-button"), element("logout-button")], busy);
+    form.inert = busy;
+  }
+
   async function publish() {
-    if (!state.settings || !state.sha || !state.config) return;
-    const buttons = [...publishButtons, element("refresh-button"), element("logout-button")];
-    setLoading(buttons, true);
-    form.inert = true;
+    if (form.inert || !state.settings || !state.sha || !state.config) return;
+    setEditorBusy(true);
     try {
-      validateMedia();
+      await validateMedia();
       const file = element("splash-file").files[0];
       if (file) {
         setValue("splash-url", await uploadSplashVideo(file));
@@ -928,8 +964,8 @@
           branch: state.settings.branch,
         }),
       });
+      state.sha = publishedSha(result);
       state.config = nextConfig;
-      state.sha = result.content?.sha || state.sha;
       state.newAnnouncementId = null;
       renderConfig(nextConfig);
       showToast(`تم نشر الإعدادات بنجاح — ${new Date().toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" })}`, false, result.commit?.html_url);
@@ -937,9 +973,8 @@
       if (error.status === 403) element("connection-badge").classList.add("is-offline");
       showToast(error.message, true);
     } finally {
-      form.inert = false;
+      setEditorBusy(false);
       updateDirty();
-      setLoading(buttons, false);
     }
   }
 
@@ -966,7 +1001,7 @@
     });
   }
 
-  async function uploadContentsFile(path, file, statusId, maximumBytes) {
+  async function uploadContentsFile(path, file, statusId, maximumBytes, usePath = false) {
     if (!file) throw new Error("اختر ملفاً أولاً.");
     if (maximumBytes && file.size > maximumBytes) throw new Error("حجم الملف يتجاوز الحد المسموح.");
     const dataUrl = await readFileAsDataUrl(file);
@@ -982,7 +1017,7 @@
         branch: state.settings.branch,
       }),
     });
-    const url = result.content?.download_url;
+    const url = usePath && result?.content?.path === path ? path : result?.content?.download_url;
     if (!url) throw new Error("تم الرفع لكن GitHub لم يُرجع رابط تنزيل صالحاً.");
     if (statusId) setStatus(statusId, "اكتمل الرفع.", "success");
     return url;
@@ -1003,15 +1038,7 @@
 
   async function appendBookToPrimaryManifest(slug, entry) {
     const url = contentsUrl(state.settings, MANIFEST_PATH);
-    const metadata = await request(url, { cache: "no-store" });
-    if (typeof metadata?.sha !== "string" || !metadata.sha) {
-      throw new Error("تعذّرت قراءة الفهرس الأساسي لإضافة الكتاب.");
-    }
-    // GitHub omits inline content for files over 1 MB. Keep the SHA for the guarded PUT.
-    const manifest = await request(url, {
-      cache: "no-store",
-      headers: { Accept: "application/vnd.github.raw+json" },
-    });
+    const { value: manifest, sha } = await readVersionedJson(url);
     if (!manifest) {
       throw new Error("ملف manifest.json ليس JSON صالحاً؛ أُبقي ملف الكتاب المرفوع دون تغيير.");
     }
@@ -1032,7 +1059,7 @@
       body: JSON.stringify({
         message: `إضافة كتاب ${entry.title} إلى الفهرس`,
         content: encodeUtf8Base64(JSON.stringify(manifest, null, 2) + "\n"),
-        sha: metadata.sha,
+        sha,
         branch: state.settings.branch,
       }),
     });
@@ -1056,6 +1083,7 @@
       setStatus("book-upload-status", "حجم الكتاب يتجاوز الحد الأقصى البالغ 20 MB.", "error");
       return;
     }
+    setEditorBusy(true);
     setLoading([button], true);
     status.classList.remove("is-error", "is-success");
     try {
@@ -1066,12 +1094,15 @@
       } catch {
         throw new Error("ملف الكتاب لا يحتوي على JSON صالح.");
       }
-      if (!bookData || typeof bookData !== "object" || Array.isArray(bookData)) {
-        throw new Error("يجب أن يكون محتوى الكتاب كائناً بصيغة JSON.");
+      if (!Array.isArray(bookData?.pages) || !bookData.pages.length || bookData.pages.some(page =>
+        !page || typeof page.content !== "string" || !/^[0-9٠-٩۰-۹]+$/.test(String(page.page_number ?? "").trim()))) {
+        throw new Error("يلزم أن يحتوي الكتاب على صفحات مرقّمة مع نص لكل صفحة.");
       }
       const safeName = `${safeSlug(title)}-${Date.now()}`;
       const path = `data/books/${safeName}.json`;
-      await uploadContentsFile(path, file, "book-upload-status", MAX_BOOK_BYTES);
+      setStatus("book-upload-status", "جارٍ رفع الكتاب…");
+      await uploadContentsFile(path, file, null, MAX_BOOK_BYTES, true);
+      setStatus("book-upload-status", "جارٍ إضافة الكتاب إلى الفهرس…");
       const entry = {
         title,
         author: element("book-author").value.trim(),
@@ -1079,7 +1110,8 @@
         cover: element("book-cover-url").value.trim(),
         file: `./${path}`,
         json_url: `./${path}`,
-        total_pages: Array.isArray(bookData.pages) ? bookData.pages.length : Number(bookData.total_pages) || 0,
+        total_pages: bookData.pages.length,
+        toc: Array.isArray(bookData.toc) ? bookData.toc : [],
       };
       try {
         const commitUrl = await appendBookToPrimaryManifest(safeName, entry);
@@ -1093,6 +1125,7 @@
       setStatus("book-upload-status", error.message, "error");
     } finally {
       setLoading([button], false);
+      setEditorBusy(false);
     }
   }
 
@@ -1159,16 +1192,14 @@
   document.querySelectorAll(".tab-button").forEach(button => button.addEventListener("click", () => showTab(button.dataset.tab)));
   element("refresh-button").addEventListener("click", async () => {
     if (!mayDiscard()) return;
-    setLoading([...publishButtons, element("refresh-button"), element("logout-button")], true);
-    form.inert = true;
+    setEditorBusy(true);
     try {
       await fetchConfig();
       showToast("تم تحديث الإعدادات من GitHub.");
     } catch (error) {
       showToast(error.message, true);
     } finally {
-      form.inert = false;
-      setLoading([...publishButtons, element("refresh-button"), element("logout-button")], false);
+      setEditorBusy(false);
     }
   });
   element("stats-refresh").addEventListener("click", () => loadLiveStats(element("analytics-firebase-db-url").value.trim()));
@@ -1216,12 +1247,16 @@
   element("cover-file").addEventListener("change", async event => {
     const file = event.target.files[0];
     if (!file) return;
+    setEditorBusy(true);
     try {
       const url = await uploadImage(file, "assets/covers", element("cover-title").value.trim() || file.name, "cover-upload-status");
       setValue("cover-url", url);
       showToast("تم رفع الغلاف؛ احفظه في القائمة قبل النشر.");
     } catch (error) {
       setStatus("cover-upload-status", error.message, "error");
+    } finally {
+      setEditorBusy(false);
+      updateDirty();
     }
   });
   element("upload-book-button").addEventListener("click", uploadNewBook);

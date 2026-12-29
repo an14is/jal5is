@@ -3,6 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        // Reuse the existing config cache, including on the first launch after an update.
+        const launchSettings = (() => {
+            const params = new URLSearchParams(location.search);
+            if (!navigator.onLine || params.has('book') || params.has('q') || params.has('adminBypass')
+                || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+            let cached;
+            try {
+                if (sessionStorage.getItem('readerLaunched')) return null;
+                sessionStorage.setItem('readerLaunched', '1');
+                cached = JSON.parse(localStorage.getItem('jal5is_remote_config_cache'));
+            } catch { /* Treat missing or unavailable storage as a first visit. */ }
+            if (cached && !(cached.splash?.enabled === true && cached.splash.videoUrl)) return null;
+            document.documentElement.classList.add('launching');
+            return cached?.splash;
+        })();
+    </script>
     <meta name="theme-color" content="#030705">
     <meta name="color-scheme" content="dark">
     <meta name="description" content="مكتبة سيد الساجدين: مكتبة رقمية مجانية ومنصة بحث سريعة في كتب الحديث والتفسير والعقائد والفقه ومصادر أهل البيت عليهم السلام (الكافي، الوافي، بحار الأنوار، وسائل الشيعة، نهج البلاغة، الصحيفة السجادية).">
@@ -67,7 +84,7 @@
             border: 0; width: 100%; height: 100%; padding: 0; transition: opacity .32s;
         }
         #launchScreen.leaving { opacity: 0; pointer-events: none; }
-        #launchScreen video { width: min(100vw, 56.25vh); aspect-ratio: 9/16; max-height: 100%; object-fit: cover; opacity: 0; }
+        #launchScreen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
         #launchScreen video.playing { opacity: 1; }
         #launchSkip { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
         #launchSkip span, #launchUnmute { position: absolute; bottom: max(5%, 26px); padding: 7px 18px; border-radius: 20px; background: #ffffffdf; color: #26476c; font: 14px sans-serif; }
@@ -76,8 +93,7 @@
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&amp;family=Amiri:ital,wght@0,400;0,700;1,400&amp;family=Noto+Naskh+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="timer.css">
+    <link rel="preload" as="style" href="style.css">
 </head>
 <body id="appBody" class="theme-royal">
 
@@ -86,6 +102,93 @@
         <button id="launchSkip" type="button" aria-label="تخطّي شاشة الإطلاق"><span>اضغط للدخول</span></button>
         <button id="launchUnmute" type="button" title="تشغيل الصوت" aria-label="تشغيل الصوت" hidden>🔇</button>
     </div>
+    <script>
+        // Published uploads are relative to the reader, not the admin directory.
+        function readerMediaUrl(value) {
+            if (typeof value !== 'string' || !value.trim()) return '';
+            try {
+                const url = new URL(value.trim(), document.baseURI);
+                if (url.username || url.password) return '';
+                return url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === location.origin) ? url.href : '';
+            } catch { return ''; }
+        }
+
+        // A single request refreshes all remote controls. Only a first visit waits for it.
+        const configController = new AbortController();
+        const configTimeout = setTimeout(() => configController.abort(), 8000);
+        window.readerConfigRequest = fetch('./remote-config.json?ts=' + Date.now(), {
+            cache: 'no-store', signal: configController.signal
+        }).then(response => response.ok ? response.json() : null)
+            .catch(() => null).finally(() => clearTimeout(configTimeout));
+
+        (async () => {
+            const screen = document.getElementById('launchScreen');
+            if (launchSettings === null) return screen.remove();
+            const root = document.documentElement;
+            const video = screen.querySelector('video');
+            const unmute = document.getElementById('launchUnmute');
+            let deadline;
+            let finished = false;
+            const finish = () => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(deadline);
+                window.removeEventListener('pagehide', finish);
+                video.muted = true;
+                video.pause();
+                root.classList.remove('launching');
+                screen.classList.add('leaving');
+                screen.inert = true;
+                setTimeout(() => {
+                    video.removeAttribute('src');
+                    video.load();
+                    screen.remove();
+                }, 350);
+            };
+            unmute.addEventListener('click', event => {
+                event.stopPropagation();
+                if (finished) return;
+                video.muted = false;
+                unmute.hidden = true;
+            });
+            screen.addEventListener('click', finish);
+            window.addEventListener('pagehide', finish);
+            video.addEventListener('ended', finish);
+            video.addEventListener('error', finish);
+            video.addEventListener('playing', () => {
+                // Some browsers can play the audio track but cannot decode the video.
+                if (!video.videoWidth) return finish();
+                video.classList.add('playing');
+            });
+
+            let settings = launchSettings;
+            if (!settings) {
+                deadline = setTimeout(finish, 2200);
+                settings = (await window.readerConfigRequest)?.splash;
+                if (finished) return;
+                clearTimeout(deadline);
+            }
+            const src = settings?.enabled === true && readerMediaUrl(settings.videoUrl);
+            if (!src) return finish();
+            const max = Math.max(1000, Math.min(15000, Number(settings.maxDurationMs) || 6000));
+            deadline = setTimeout(finish, max);
+            video.src = src;
+            video.muted = false;
+            try {
+                await video.play();
+            } catch (error) {
+                if (finished || error.name !== 'NotAllowedError') return finish();
+                video.muted = true;
+                try {
+                    await video.play();
+                    if (!finished) unmute.hidden = false;
+                } catch {
+                    finish();
+                }
+            }
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css">
     <!-- الخلفيات الضوئية الملكية -->
     <div class="bg-orb orb-1"></div>
     <div class="bg-orb orb-2"></div>
@@ -355,34 +458,6 @@
                 <span id="totalPaginationLabel" class="pagination-text">1</span>
             </div>
         </footer>
-    </main>
-
-    <!-- ميقات المطالعة -->
-    <main id="timerView" class="stage-view study-timer-view">
-        <header class="royal-header timer-header">
-            <h1 class="main-title">جلسة حضور ومطالعة</h1>
-        </header>
-        <section class="study-timer-layout" aria-label="ميقات المطالعة">
-            <div class="timer-center-card glass-box">
-                <div id="timerCountdown" class="timer-countdown" role="timer" aria-label="الوقت المتبقي">25:00</div>
-                <div id="timerStatus" class="timer-status" role="status"></div>
-                <div class="timer-duration-pills" role="group" aria-label="مدة الجلسة">
-                    <button type="button" class="timer-duration-pill" data-minutes="10">١٠ د</button>
-                    <button type="button" class="timer-duration-pill active" data-minutes="25">٢٥ د</button>
-                    <button type="button" class="timer-duration-pill" data-minutes="45">٤٥ د</button>
-                    <button type="button" class="timer-duration-pill" data-minutes="60">٦٠ د</button>
-                </div>
-                <form class="timer-custom-duration">
-                    <label for="timerCustomMinutes">مدة أخرى</label>
-                    <input id="timerCustomMinutes" type="number" min="1" max="180" inputmode="numeric" placeholder="دقائق" required>
-                    <button type="submit" id="timerSetCustomBtn" class="timer-quiet-btn">تطبيق</button>
-                </form>
-                <div class="timer-controls">
-                    <button type="button" id="timerStartPauseBtn" class="timer-primary-btn"><i class="fas fa-play"></i><span>ابدأ</span></button>
-                    <button type="button" id="timerResetBtn" class="timer-quiet-btn"><i class="fas fa-rotate-right"></i> إعادة</button>
-                </div>
-            </div>
-        </section>
     </main>
 
     <main id="audioView" class="stage-view">
@@ -858,10 +933,6 @@
                 <i class="fas fa-tags"></i>
                 <span>الوسوم</span>
             </button>
-            <button id="navTimerBtn" class="nav-item tactile-btn" onclick="switchTab('timer')" title="ميقات المطالعة">
-                <i class="fas fa-clock"></i>
-                <span>المؤقت</span>
-            </button>
         </div>
     </nav>
 
@@ -898,7 +969,6 @@
 
     <script src="reader-media.js"></script>
     <script src="main.js"></script>
-    <script src="timer.js"></script>
     <script src="remote-control.js"></script>
 </body>
 </html>

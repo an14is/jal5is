@@ -1,7 +1,7 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v4";
-const ON_DEMAND_FILES = ["./data/audio.json", "./remote-config.json"];
+const APP_SHELL_CACHE = "jal5is-app-shell-v5";
+const AUDIO_CATALOG = "./data/audio.json";
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
@@ -14,8 +14,6 @@ const APP_SHELL_FILES = [
     "./assets/reader/favicon.png",
     "./assets/reader/apple-touch-icon.png",
     "./remote-control.js",
-    "./timer.js",
-    "./timer.css",
     // Keep in sync with MANIFEST_FILES in main.js.
     "./manifest.json",
     "./data/manifests/root/manifest_2.json",
@@ -30,7 +28,14 @@ const APP_SHELL_FILES = [
 self.addEventListener("install", event => {
     event.waitUntil(
         caches.open(APP_SHELL_CACHE)
-            .then(cache => cache.addAll(APP_SHELL_FILES.map(path => new Request(new URL(path, self.registration.scope), { cache: "reload" }))))
+            .then(cache => {
+                const request = path => new Request(new URL(path, self.registration.scope), { cache: "reload" });
+                return Promise.all([
+                    cache.addAll(APP_SHELL_FILES.map(request)),
+                    // A transient catalog error must not prevent offline reading.
+                    cache.add(request(AUDIO_CATALOG)).catch(() => {})
+                ]);
+            })
             .then(() => self.skipWaiting())
     );
 });
@@ -47,12 +52,14 @@ function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
     return APP_SHELL_FILES.includes("./" + relativePath)
-        || ON_DEMAND_FILES.includes("./" + relativePath)
+        || "./" + relativePath === AUDIO_CATALOG || relativePath === "remote-config.json"
         || /\.(?:js|css)$/i.test(relativePath);
 }
 
 async function networkFirst(event, cacheKey) {
-    const cache = await caches.open(APP_SHELL_CACHE);
+    // Private browsing or a full/disabled store must not break online requests.
+    const cache = await caches.open(APP_SHELL_CACHE).catch(() => null);
+    if (!cache) return fetch(event.request);
     let response;
     try {
         response = await fetch(event.request);
@@ -61,7 +68,7 @@ async function networkFirst(event, cacheKey) {
         if (cached) return cached;
         throw error;
     }
-    if (!response.ok) return (await cache.match(cacheKey)) || response;
+    if (!response.ok) return (await cache.match(cacheKey).catch(() => null)) || response;
     // Let the reader consume large manifests while their offline copies are written.
     event.waitUntil(cache.put(cacheKey, response.clone()).catch(error => {
         console.warn("App shell response could not be cached:", error);

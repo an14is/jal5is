@@ -190,7 +190,7 @@ const fallbackHadithCollection = [
         searchKey: "العلم وراثة كريمة"
     },
     {
-        text: "عن أبي عبد الله الصادق (عليه السلام) قال: «حَدِيثِي حَدِيثُ أَبِي، وَحَدِيثُ أَبِي حَدِيثُ جَدِّي، وَحَدِيثُ جَدِّي حَدِيثُ الحُسَيْنِ، وَحَدِيثُ الحَسَنِ حَدِيثُ أَمِيرِ المُؤْمِنِينَ، وَحَدِيثُ أَمِيرِ المُؤْمِنِينَ حَدِيثُ رَسُولِ اللهِ (صلى الله عليه وآله)».",
+        text: "عن أبي عبد الله الصادق (عليه السلام) قال: «حَدِيثِي حَدِيثُ أَبِي، وَحَدِيثُ أَبِي حَدِيثُ جَدِّي، وَحَدِيثُ جَدِّي حَدِيثُ الحُسَيْنِ، وَحَدِيثُ الحُسَيْنِ حَدِيثُ الحَسَنِ، وَحَدِيثُ الحَسَنِ حَدِيثُ أَمِيرِ المُؤْمِنِينَ، وَحَدِيثُ أَمِيرِ المُؤْمِنِينَ حَدِيثُ رَسُولِ اللهِ (صلى الله عليه وآله)».",
         source: "الكافي الشريف - ج1 ص53",
         searchKey: "حديثي حديث أبي"
     },
@@ -210,9 +210,9 @@ const fallbackHadithCollection = [
         searchKey: "تارك فيكم الثقلين"
     },
     {
-        text: "قال الإمام الصادق (عليه السلام): «اعْرِفُوا مَنَازِلَ شِيعَتِنَا بِقَدْرِ مَا يُحْسِنُونَ مِنْ رِوَايَتِهِمْ عَنَّا، فَإِنَّا لَا نَعُدُّ الفَقِيهَ مِنْهُمْ فَقِيهاً حَتَّى يَكُونَ مُحَدَّثاً».",
-        source: "الكافي الشريف - ج1 ص238",
-        searchKey: "اعرفوا منازل شيعتنا"
+        text: "عن أبي عبد الله (عليه السلام) قال: قال رسول الله (صلى الله عليه وآله): «طَلَبُ العِلْمِ فَرِيضَةٌ عَلَى كُلِّ مُسْلِمٍ، أَلَا إِنَّ اللهَ يُحِبُّ بُغَاةَ العِلْمِ».",
+        source: "الكافي الشريف - ج1 ص30",
+        searchKey: "طلب العلم فريضة على كل مسلم"
     }
 ];
 
@@ -545,6 +545,7 @@ function showView(viewId, pushHistory = true) {
     document.querySelectorAll('.stage-view').forEach(v => v.classList.remove('active'));
     const target = document.getElementById(viewId);
     if (target) target.classList.add('active');
+    document.body.classList.toggle('reader-view-active', viewId === 'readerView');
 
     const bottomNav = document.querySelector('.glass-bottom-nav');
     if (bottomNav) {
@@ -784,10 +785,17 @@ function getGroupName(book, bookId) {
     let lowerId = (bookId || "").toLowerCase();
     let rawTitle = toWesternDigits((book?.title || "").trim());
     let normTitle = normalizeArabicText(rawTitle);
+    const titleWords = normTitle.replace(/[^\u0621-\u064A0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const hasTitlePhrase = phrase => new RegExp(`(?:^| )${phrase}(?: |$)`).test(titleWords);
 
     if (book?.pdf_url || lowerId.includes("mkh") || normTitle.includes("مخطوط") || normTitle.includes("نسخه خطيه") || normTitle.includes("وثيقه")) {
         return rawTitle || bookId;
     }
+    if (hasTitlePhrase("مستدرك سفينه البحار")) return "مستدرك سفينة البحار";
+    if (hasTitlePhrase("ارشاد القلوب")) return "إرشاد القلوب";
+    if (hasTitlePhrase("الجمل والنصره")) return "الجمل والنصرة";
+    if (hasTitlePhrase("مراه الكمال")) return "مرآة الكمال";
+    if (hasTitlePhrase("المقنعه")) return "المقنعة";
     if (normTitle.includes("الاصول السته عشر") || normTitle.includes("الاصول 16") || lowerId.includes("osol16") || lowerId.includes("usul16")) return "الأصول الستة عشر";
     if (normTitle.includes("مناقب الامام امير") || normTitle.includes("مناقب امير المومنين") || lowerId.startsWith("mnqb_amr") || lowerId.startsWith("mnqb_amir")) return "مناقب الإمام أمير المؤمنين (عليه السلام)";
 
@@ -992,7 +1000,7 @@ async function loadLibraryManifest() {
 
         const urlParams = new URLSearchParams(window.location.search);
         const targetBookId = urlParams.get('book');
-        const targetPage = urlParams.get('page');
+        const targetPage = toWesternDigits(urlParams.get('page') || '').trim();
         const targetQuote = urlParams.get('quote');
         const initialQuery = urlParams.get('q');
         if (targetBookId && allBooksManifest[targetBookId]) {
@@ -1437,7 +1445,7 @@ function openVolumesModal(seriesTitle, volumesList) {
 function filterVolumesList(query = '') {
     const norm = normalizeArabicText(toWesternDigits(query));
     document.querySelectorAll('#volumesListContainer .toc-item').forEach(el => {
-        const txt = normalizeArabicText(toWesternDigits(el.textContent || ''));
+        const txt = normalizeArabicText(toWesternDigits(el.querySelector('.toc-item-title')?.textContent || ''));
         el.style.display = (!norm || txt.includes(norm)) ? '' : 'none';
     });
 }
@@ -1483,7 +1491,7 @@ async function fetchBookData(bookId) {
     throw new Error("تعذر جلب ملف الكتاب");
 }
 
-async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPageNumber = null, highlightQuery = "") {
+async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPageNumber = null, highlightQuery = "", targetPageIndex = null) {
     showView('readerView');
     currentBookId = bookId;
     currentBookTitle = bookTitle || allBooksManifest[bookId]?.title || bookId;
@@ -1505,7 +1513,7 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
         currentBookToc = bookData.toc || bookToc || allBooksManifest[bookId]?.toc || [];
         currentBookTotalPages = bookData.total_pages || totalPages || currentBookPages.length;
 
-        initReaderEngine(targetPageNumber);
+        initReaderEngine(targetPageNumber, targetPageIndex);
     } catch (err) {
         if (contentDiv) {
             contentDiv.innerHTML = `<div style="text-align:center; color:#ff6b6b; padding:30px;">⚠️ تعذر فتح الكتاب (${escapeHtml(bookId)}.json). تأكد من اتصال الإنترنت أو رفع الأجزاء.</div>`;
@@ -1513,12 +1521,28 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     }
 }
 
-function initReaderEngine(targetPageNumber = null) {
-    currentBookPages.sort((a, b) => Number(a.page_number) - Number(b.page_number));
+function getPageIndexByPrintedNumber(pageNumber) {
+    const target = Number(toWesternDigits(String(pageNumber ?? '')).trim());
+    if (!Number.isFinite(target)) return -1;
+    return currentBookPages.findIndex(page => Number(toWesternDigits(String(page.page_number ?? '')).trim()) === target);
+}
 
+function initReaderEngine(targetPageNumber = null, targetPageIndex = null) {
+    currentBookPages.sort((a, b) =>
+        Number(toWesternDigits(String(a.page_number ?? ''))) - Number(toWesternDigits(String(b.page_number ?? '')))
+    );
+
+    const targetIdx = getPageIndexByPrintedNumber(targetPageNumber);
     if (targetPageNumber !== null && targetPageNumber !== undefined) {
-        const targetIdx = currentBookPages.findIndex(p => Number(p.page_number) === Number(targetPageNumber));
-        currentPageIndex = targetIdx !== -1 ? (targetIdx + 1) : Math.min(Math.max(1, Number(targetPageNumber) || 1), currentBookPages.length || 1);
+        if (targetIdx !== -1) {
+            currentPageIndex = targetIdx + 1;
+        } else if (Number.isInteger(Number(targetPageIndex)) && Number(targetPageIndex) >= 1 && Number(targetPageIndex) <= currentBookPages.length) {
+            currentPageIndex = Number(targetPageIndex);
+        } else {
+            currentPageIndex = Math.min(Math.max(1, Number(toWesternDigits(String(targetPageNumber))) || 1), currentBookPages.length || 1);
+        }
+    } else if (Number.isInteger(Number(targetPageIndex)) && Number(targetPageIndex) >= 1 && Number(targetPageIndex) <= currentBookPages.length) {
+        currentPageIndex = Number(targetPageIndex);
     } else {
         const savedLastPage = parseInt(localStorage.getItem(`last_page_${currentBookId}`), 10);
         if (Number.isFinite(savedLastPage) && savedLastPage >= 1 && savedLastPage <= currentBookPages.length) {
@@ -1563,6 +1587,21 @@ function cleanPageWatermarkHtml(rawHtml) {
     return cleaned;
 }
 
+function getChapterTitleForContentBlock(contentDiv, block, fallbackTitle = '') {
+    if (!contentDiv || !block) return fallbackTitle;
+    const headings = Array.from(contentDiv.querySelectorAll('.book-heading, h1, h2, h3, h4'))
+        .filter(heading => /^\s*باب(?:\s|$|[:：])/.test(heading.textContent || ''));
+    let nearestHeading = null;
+    for (const heading of headings) {
+        if (heading === block || (heading.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            nearestHeading = heading;
+        } else {
+            break;
+        }
+    }
+    return nearestHeading?.textContent.trim() || fallbackTitle;
+}
+
 function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
     if (!contentDiv) return;
     const paragraphs = Array.from(contentDiv.querySelectorAll('p, blockquote, li'));
@@ -1588,6 +1627,7 @@ function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
         button.className = 'hadith-card-trigger';
         button.textContent = 'بطاقة';
         button.setAttribute('aria-label', 'إنشاء بطاقة لهذا النص');
+        const blockChapterTitle = getChapterTitleForContentBlock(contentDiv, block, chapterTitle);
         button.addEventListener('click', event => {
             event.stopPropagation();
             const cleanBlock = block.cloneNode(true);
@@ -1601,7 +1641,7 @@ function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
                 localStorage.setItem('jal5is_studio_payload', JSON.stringify({
                     text,
                     bookTitle,
-                    chapterTitle,
+                    chapterTitle: blockChapterTitle,
                     pageNumber,
                     returnUrl: window.location.href
                 }));
@@ -1855,7 +1895,15 @@ function openCitationModal(fromSelection = false) {
     const author = (Array.isArray(authorValue) ? authorValue.filter(Boolean).join('، ') : String(authorValue)).trim();
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageNum = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
-    const chapter = getCurrentChapterForPage(pageNum);
+    const selectedNode = fromSelection && window.getSelection()?.rangeCount
+        ? window.getSelection().getRangeAt(0).commonAncestorContainer
+        : null;
+    const selectedBlock = selectedNode?.nodeType === Node.ELEMENT_NODE ? selectedNode : selectedNode?.parentElement;
+    const chapter = getChapterTitleForContentBlock(
+        document.getElementById('pageContent'),
+        selectedBlock?.closest('p, blockquote, li, .hadith, .hadith-text, .paragraph') || selectedBlock,
+        getCurrentChapterForPage(pageNum)
+    );
 
     let rawQuote = "";
     if (fromSelection) {
@@ -1953,7 +2001,13 @@ function openSelectedExcerptInStudio() {
     }
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageNumber = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
-    const chapterTitle = String(getCurrentChapterForPage(pageNumber) || '').replace(/^(?:\s*باب\s*[:：]?\s*)+/, '').trim();
+    const selectedNode = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).commonAncestorContainer : null;
+    const selectedBlock = selectedNode?.nodeType === Node.ELEMENT_NODE ? selectedNode : selectedNode?.parentElement;
+    const chapterTitle = String(getChapterTitleForContentBlock(
+        document.getElementById('pageContent'),
+        selectedBlock?.closest('p, blockquote, li, .hadith, .hadith-text, .paragraph') || selectedBlock,
+        getCurrentChapterForPage(pageNumber)
+    ) || '').replace(/^(?:\s*باب\s*[:：]?\s*)+/, '').trim();
     try {
         localStorage.setItem('jal5is_studio_payload', JSON.stringify({
             text: selectionText,
@@ -2162,7 +2216,7 @@ function renderTagsView(filterTag = 'all') {
                     <i class="fas fa-book-bookmark text-gold"></i> ${escapeHtml(item.bookTitle)} (صـ ${escapeHtml(item.pageNum)})
                 </div>
                 <div class="tagged-actions">
-                    <button class="tactile-btn mini-action-btn" title="انتقال للموضع في الكتاب" onclick="jumpToTaggedSnippet('${escapeJsAttr(item.bookId)}', '${escapeJsAttr(item.bookTitle)}', ${Number(item.pageIndex || item.pageNum) || 1})">
+                    <button class="tactile-btn mini-action-btn" title="انتقال للموضع في الكتاب" onclick="jumpToTaggedSnippet('${escapeJsAttr(item.bookId)}', '${escapeJsAttr(item.bookTitle)}', ${JSON.stringify(item.pageNum ?? null)}, ${JSON.stringify(item.pageIndex ?? null)})">
                         <i class="fas fa-arrow-up-right-from-square"></i>
                     </button>
                     <button class="tactile-btn mini-action-btn" title="مشاركة" onclick="shareTaggedSnippet('${escapeJsAttr(item.id)}')">
@@ -2179,14 +2233,16 @@ function renderTagsView(filterTag = 'all') {
     });
 }
 
-async function jumpToTaggedSnippet(bookId, bookTitle, pageIndexOrNum) {
+async function jumpToTaggedSnippet(bookId, bookTitle, pageNumber, pageIndex) {
     const book = allBooksManifest[bookId] || {};
     if (book.pdf_url) {
         window.open(book.pdf_url, '_blank');
         return;
     }
-    const target = parseInt(pageIndexOrNum, 10) || 1;
-    await loadAndOpenBook(bookId, bookTitle || book.title, book.toc, book.total_pages, target);
+    const printedPage = pageNumber !== null && pageNumber !== undefined && pageNumber !== ''
+        ? toWesternDigits(String(pageNumber))
+        : null;
+    await loadAndOpenBook(bookId, bookTitle || book.title, book.toc, book.total_pages, printedPage, '', printedPage === null ? pageIndex : null);
 }
 
 function shareTaggedSnippet(itemId) {
@@ -3290,13 +3346,13 @@ function renderPersonalLibrary() {
         row.className = 'v2-library-row';
         if (currentPersonalLibraryTab === 'quotes') {
             row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-quote-right"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml(item.text.slice(0, 150))}${item.text.length > 150 ? '…' : ''}» · صـ ${escapeHtml(item.pageNum)}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedQuote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
-            row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageIndex || item.pageNum); };
+            row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex); };
         } else if (currentPersonalLibraryTab === 'notes') {
             row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-note-sticky"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')} · صـ ${escapeHtml(item.pageNum)}</b><span>${escapeHtml(item.note.slice(0, 150))}${item.note.length > 150 ? '…' : ''}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedNote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
-            row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageIndex || item.pageNum); };
+            row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex); };
         } else if (currentPersonalLibraryTab === 'tags') {
             row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-tag"></i></div><div class="v2-library-row-main"><b>[${escapeHtml(item.tagName || 'وسم')}] ${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml((item.text || '').slice(0, 120))}» · صـ ${escapeHtml(item.pageNum)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
-            row.onclick = () => { closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageIndex || item.pageNum); };
+            row.onclick = () => { closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex); };
         } else {
             const id = item.id;
             const book = item.book || getBookById(id);
@@ -4210,7 +4266,11 @@ async function quickSaveSearchResultSnippet(bookId, pageNum, event) {
     if (event) event.stopPropagation();
     try {
         const data = await fetchBookData(bookId);
-        const page = (data.pages || []).find(p => Number(p.page_number) === Number(pageNum)) || data.pages?.[0];
+        const pages = [...(data.pages || [])].sort((a, b) =>
+            Number(toWesternDigits(String(a.page_number ?? ''))) - Number(toWesternDigits(String(b.page_number ?? '')))
+        );
+        const pageIndex = pages.findIndex(p => Number(toWesternDigits(String(p.page_number ?? ''))) === Number(toWesternDigits(String(pageNum))));
+        const page = pages[pageIndex] || pages[0];
         if (!page) return;
         const tmp = document.createElement('div');
         tmp.innerHTML = cleanPageWatermarkHtml(page.content || '');
@@ -4224,7 +4284,7 @@ async function quickSaveSearchResultSnippet(bookId, pageNum, event) {
             bookId,
             bookTitle: bTitle,
             pageNum,
-            pageIndex: Number(pageNum) || 1,
+            pageIndex: pageIndex >= 0 ? pageIndex + 1 : 1,
             date: new Date().toLocaleDateString('ar-IQ')
         });
         writeJsonStorage(SAVED_QUOTES_KEY, quotes.slice(0, 400));

@@ -410,7 +410,9 @@ a {
 .daily-hadith-card-btn {
     width: auto;
     padding: 0 9px;
-    gap: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--gold-bright);
     border-color: var(--gold-border);
     background: var(--gold-dim);
@@ -2736,9 +2738,12 @@ body.comparison-open .reader-paper-section {
     .v2-command-grid { grid-template-columns: 1fr; }
     .guide-badge-name { display: none; }
     .floating-guide-container {
-        right: 12px;
-        bottom: calc(138px + var(--safe-bottom));
+        left: 12px;
+        right: auto;
+        top: auto;
+        bottom: calc(180px + var(--safe-bottom));
     }
+    body.reader-view-active .floating-guide-container { display: none !important; }
 
     /* شريط القارئ العلوي المبسط على الجوال (صف واحد واضح ومريح) */
     .reader-top-bar {

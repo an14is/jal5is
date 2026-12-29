@@ -329,6 +329,11 @@
         renderAnnouncement(config);
         applyPinnedHadith(config);
         applyChannel(config);
+        if (typeof window.applyStudyTimerConfig === "function") {
+            window.applyStudyTimerConfig(config.studyTimer || {});
+        }
+        var timerNavButton = document.getElementById("navTimerBtn");
+        if (timerNavButton) timerNavButton.hidden = !!(config.studyTimer && config.studyTimer.enabled === false);
         if (config.features && config.features.studioEnabled === false) {
             document.documentElement.classList.add("remote-studio-disabled");
         } else {

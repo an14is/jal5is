@@ -54,6 +54,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Amiri:ital,wght@0,400;0,700;1,400&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="timer.css">
 </head>
 <body id="appBody" class="theme-royal">
 
@@ -89,20 +90,11 @@
                 <button class="tactile-btn icon-btn" onclick="openPersonalLibrary()" title="مكتبتي وحقيبة البحث" aria-label="مكتبتي">
                     <i class="fas fa-briefcase text-gold"></i>
                 </button>
-                <button class="tactile-btn icon-btn" onclick="openSearch()" title="البحث العلمي المتقدم (/)" aria-label="بحث">
-                    <i class="fas fa-magnifying-glass text-gold"></i>
+                <button id="headerAppearanceBtn" class="tactile-btn icon-btn" onclick="openAppearanceSettings()" title="ألوان الواجهة" aria-label="ألوان الواجهة">
+                    <i class="fas fa-palette text-gold"></i>
                 </button>
             </div>
         </header>
-
-        <!-- شريط البحث السريع المبسط -->
-        <section class="quick-research-strip">
-            <div class="quick-search-trigger glass-box tactile-btn" onclick="openSearch()">
-                <i class="fas fa-magnifying-glass text-gold"></i>
-                <span>ابحث في الكتب والأبواب والمتون...</span>
-                <kbd>/</kbd>
-            </div>
-        </section>
 
         <!-- إشراقة كلامكم نور -->
         <section class="slider-container" style="padding: 0 20px 14px;">
@@ -261,6 +253,7 @@
                 <div class="reader-progress-line"><span id="readerProgressFill"></span></div>
             </div>
             <div class="reader-top-actions">
+                <button class="tactile-btn icon-btn-flat offline-reader-btn" data-book-id="" onclick="toggleOfflineBook(currentBookId, event)" title="حفظ بدون إنترنت" aria-label="حفظ الكتاب بدون إنترنت"><i class="fas fa-cloud-arrow-down"></i></button>
                 <button class="tactile-btn icon-btn-flat" onclick="openInBookSearch()" title="بحث داخل هذا الكتاب" aria-label="بحث داخل الكتاب"><i class="fas fa-magnifying-glass text-gold"></i></button>
                 <button class="tactile-btn icon-btn-flat" id="openTocBtn" onclick="openTocModal()" title="الفهرس والإشارات" aria-label="الفهرس"><i class="fas fa-list-ul"></i></button>
                 <button class="tactile-btn icon-btn-flat" onclick="openSettings()" title="أدوات وإعدادات القراءة" aria-label="أدوات وإعدادات القراءة"><i class="fas fa-sliders"></i></button>
@@ -330,6 +323,77 @@
                 <span id="totalPaginationLabel" class="pagination-text">1</span>
             </div>
         </footer>
+    </main>
+
+    <!-- ميقات المطالعة -->
+    <main id="timerView" class="stage-view study-timer-view">
+        <header class="royal-header timer-header">
+            <div>
+                <div class="tag-gold"><i class="fas fa-hourglass-half"></i> ميقات المطالعة</div>
+                <h1 class="main-title">جلسة حضور ومطالعة</h1>
+            </div>
+        </header>
+        <section class="study-timer-layout" aria-label="ميقات المطالعة">
+            <div class="timer-center-card glass-box">
+                <div class="timer-ring" id="timerRing" role="timer" aria-live="polite">
+                    <svg class="timer-ring-svg" viewBox="0 0 280 280" aria-hidden="true">
+                        <circle class="timer-ring-track" cx="140" cy="140" r="126"></circle>
+                        <circle class="timer-ring-progress" id="timerRingProgress" cx="140" cy="140" r="126"></circle>
+                    </svg>
+                    <div class="timer-ring-content">
+                        <div id="timerIllustration" class="timer-illustration" aria-hidden="true"></div>
+                        <div id="timerCountdown" class="timer-countdown">25:00</div>
+                        <div id="timerStageLabel" class="timer-stage-label">٠٪ — بداية مباركة</div>
+                    </div>
+                </div>
+                <label class="timer-book-label" for="timerBookName">محل الدراسة</label>
+                <input id="timerBookName" class="timer-book-input" type="text" maxlength="100" placeholder="اسم الكتاب أو موضوع المطالعة">
+                <div class="timer-duration-pills" role="group" aria-label="مدة الجلسة">
+                    <button type="button" class="timer-duration-pill" data-minutes="10">١٠ د</button>
+                    <button type="button" class="timer-duration-pill active" data-minutes="25">٢٥ د</button>
+                    <button type="button" class="timer-duration-pill" data-minutes="45">٤٥ د</button>
+                    <button type="button" class="timer-duration-pill" data-minutes="60">٦٠ د</button>
+                </div>
+                <div class="timer-custom-duration">
+                    <label for="timerCustomMinutes">مدة أخرى</label>
+                    <input id="timerCustomMinutes" type="number" min="1" max="180" inputmode="numeric" placeholder="دقائق">
+                    <button type="button" id="timerSetCustomBtn" class="timer-quiet-btn">تطبيق</button>
+                </div>
+                <div class="timer-controls">
+                    <button type="button" id="timerStartPauseBtn" class="timer-primary-btn"><i class="fas fa-play"></i><span>ابدأ</span></button>
+                    <button type="button" id="timerResetBtn" class="timer-quiet-btn"><i class="fas fa-rotate-right"></i> إعادة</button>
+                    <label class="timer-chime-toggle"><input type="checkbox" id="timerChimeToggle" checked><span>تنبيه صوتي</span></label>
+                </div>
+            </div>
+
+            <div class="timer-side-content">
+                <section class="timer-panel glass-box">
+                    <div class="timer-panel-title"><i class="fas fa-volume-high"></i><h2>دعاء / زيارة مسموعة</h2></div>
+                    <label class="sr-only" for="timerAudioSelect">اختر دعاءً أو زيارة</label>
+                    <select id="timerAudioSelect" class="timer-audio-select">
+                        <option value="">بدون صوت</option>
+                    </select>
+                    <audio id="timerAudio" preload="none" playsinline></audio>
+                    <div class="timer-audio-controls">
+                        <button type="button" id="timerAudioToggle" class="timer-audio-toggle" aria-label="تشغيل الصوت" disabled><i class="fas fa-play"></i></button>
+                        <input type="range" id="timerAudioProgress" min="0" max="100" value="0" aria-label="موضع الصوت" disabled>
+                        <span id="timerAudioTime" class="timer-audio-time">0:00</span>
+                    </div>
+                    <p id="timerAudioNotice" class="timer-audio-notice" role="status">اختر مقطعاً للاستماع أثناء المطالعة.</p>
+                </section>
+                <section class="timer-hadith-card glass-box">
+                    <div class="timer-panel-title"><i class="fas fa-feather-pointed"></i><h2>زاد المطالعة</h2></div>
+                    <blockquote id="timerHadithText"></blockquote>
+                    <p id="timerHadithSource" class="timer-hadith-source"></p>
+                </section>
+            </div>
+            <div class="timer-stat-row" aria-label="إحصاءات المطالعة">
+                <div class="timer-stat-tile glass-box"><strong id="timerSessionsStat">٠</strong><span>جلسات</span></div>
+                <div class="timer-stat-tile glass-box"><strong id="timerMinutesStat">٠</strong><span>دقائق</span></div>
+                <div class="timer-stat-tile glass-box"><strong id="timerBenefitsStat">٠</strong><span>فوائد</span></div>
+            </div>
+        </section>
+        <div style="height: 110px;"></div>
     </main>
 
     <!-- =========================================================================
@@ -790,9 +854,9 @@
                 <i class="fas fa-tags"></i>
                 <span>الوسوم</span>
             </button>
-            <button id="navAppearanceBtn" class="nav-item tactile-btn" onclick="openAppearanceSettings()" title="ألوان الواجهة">
-                <i class="fas fa-palette"></i>
-                <span>الألوان</span>
+            <button id="navTimerBtn" class="nav-item tactile-btn" onclick="switchTab('timer')" title="ميقات المطالعة">
+                <i class="fas fa-hourglass-half"></i>
+                <span>المؤقت</span>
             </button>
         </div>
     </nav>
@@ -829,6 +893,7 @@
     </noscript>
 
     <script src="main.js"></script>
+    <script src="timer.js"></script>
     <script src="remote-control.js"></script>
 </body>
 </html>

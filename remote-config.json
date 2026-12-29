@@ -26,7 +26,7 @@
   "studyTimer": {
     "enabled": true,
     "title": "جلسة حضور ومطالعة",
-    "theme": "hourglass",
+    "theme": "manuscript",
     "customImageUrl": "",
     "hadithText": "لا تزول قدما عبد يوم القيامة حتى يُسأل عن أربع: عن عمره فيما أفناه، وعن شبابه فيما أبلاه، وعن ماله من أين اكتسبه وفيما أنفقه، وعن حبّنا أهل البيت.",
     "hadithSource": "الخصال للشيخ الصدوق، حديث السؤال عن أربع",
@@ -94,7 +94,7 @@
     "offlineSave": true
   },
   "splash": {
-    "enabled": true,
+    "enabled": false,
     "videoUrl": "",
     "maxDurationMs": 6000
   },

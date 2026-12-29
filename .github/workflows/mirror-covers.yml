@@ -1,0 +1,45 @@
+name: Mirror built-in book covers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-covers-main
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: |
+            scripts
+            data/manifests
+            assets/covers
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Mirror and verify covers
+        run: |
+          node scripts/mirror-covers.mjs
+          node --check main.js
+
+      - name: Commit mirrored covers to main
+        run: |
+          git add -- main.js assets/covers
+          if git diff --cached --quiet; then
+            echo "No cover changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Mirror verified built-in book covers"
+          git push origin HEAD:main

@@ -108,8 +108,80 @@ function getTitle(book, id) {
   return String(book?.title || book?.name || book?.book_title || id || 'كتاب').trim();
 }
 
+// The catalog usually credits authors on the opening pages, not in JSON metadata.
+// These keys are exact work IDs without the final volume number. Keep disputed
+// attributions and anonymous collections out of the fallback.
+const AUTHORS_BY_WORK = new Map([
+  ['الشيخ الكليني', ['kafi', 'rwdh']],
+  ['الشيخ الصدوق', [
+    'yhdrh', 'mqna_saduq', 'thwab', 'alkhsal', 'kmal_aldyn_w_tmam_alnamh',
+    'all_alshraya', 'aywn_akhbar_alrda_alyh_alslam', 'maany_alakhbar',
+    'sfat_alshyah', 'fdayl_alashhr_althlathh', 'msadqh_alikhwan',
+  ]],
+  ['الشيخ المفيد', ['mqna', 'amli', 'jml', 'mzr_bk', 'ifsah', 'kafyh', 'msayl', 'tfdyl']],
+  ['الشيخ الطوسي', ['thdhyb_alahkam', 'alastbsar_fyma_akhtlf_mn_alakhbar', 'alghybh', 'mtehjd']],
+  ['الشيخ النعماني', ['ghybh']],
+  ['العلامة المجلسي', [
+    'bhr', 'zad', 'mrah_alaqwl_fy_shrh_akhbar_al_alrswl', 'mrah_alaqwl_fy_shrh_akhbar_al_alrswl_w',
+    'mrah_alaqwl_fy_shrh_akhbar_al_alrswl_w_ashrwn', 'mrah_alaqwl_fy_shrh_akhbar_al_alrswl_alhady_w',
+  ]],
+  ['الحر العاملي', ['wsl']],
+  ['السيد ابن طاووس', ['iqbal', 'mhj', 'mlahm', 'fth', 'mjtna', 'drwa', 'aman', 'jmal', 'sad_alsawd_llnfws']],
+  ['الشريف الرضي', ['dywan_alshryf_alrdy']],
+  ['الفضل بن الحسن الطبرسي', ['tfsyr_jwama_aljama', 'taj_almwalyd']],
+  ['الحسن بن الفضل الطبرسي', ['mkarm_alakhlaq']],
+  ['أحمد بن علي الطبرسي', ['ihtjaj']],
+  ['علي بن الحسن الطبرسي', ['mshkah_alanwar_fy_ghrr_alakhbar']],
+  ['السيد هاشم البحراني', [
+    'brh', 'ghayh_almram_whjh_alkhsam', 'mdynh_maajz_alaymh_alithny_ashr_w_dlayl_alhjj_ala_albshr',
+    'bhjh_alnzr_fy_ithbat_alwsayh_w_alimamh_llaymh_alathny_ashr',
+  ]],
+  ['الشيخ يوسف البحراني', ['hdyq']],
+  ['الشيخ عباس القمي', [
+    'mnazl', 'sfynh_albhar',
+    'nfs_almhmwm_fy_msybh_sydna_alhsyn_almzlwm_w_ylyh_nfthh_almsdwr_fyma_ytjdd_bh_hzn_alaashwr',
+  ]],
+  ['محمد بن محمد رضا القمي المشهدي', ['knz']],
+  ['محمد بن الحسن الصفار', ['bsayr']],
+  ['الفيض الكاشاني', ['alwafy', 'alwafy_alhady_w', 'alwafy_w', 'tfsyr_alsafy']],
+  ['الشيخ الكفعمي', ['bld', 'msb_kfc', 'mqam', 'mhasbh_alnfs']],
+  ['الشهيد الأول', ['mzr_shd']],
+  ['قطب الدين الراوندي', ['slwh', 'alkhrayj_w_aljrayh']],
+  ['ابن قولويه القمي', ['kaml_alzyarat']],
+  ['محمد بن مسعود العياشي', ['ayashy']],
+  ['فرات بن إبراهيم الكوفي', ['frat']],
+  ['عبد علي الحويزي', ['nwr']],
+  ['الحسين بن الحكم الحبري', ['hbry']],
+  ['الحسن الديلمي', ['irshad', 'aalam_aldyn_fy_sfat_almwmnyn']],
+  ['ابن شعبة الحراني', ['thf_alaqwl']],
+  ['إبراهيم بن محمد الثقفي', ['algharat_aw_alastnfar_walgharat']],
+  ['عبد الله بن جعفر الحميري', ['qrb_alisnad_t_alhdythh']],
+  ['نصر بن مزاحم المنقري', ['wqah_sfyn']],
+  ['عبد الواحد الآمدي', ['ghrr_alhkm_wdrr_alklm']],
+  ['ابن شهرآشوب', ['almnaqb_labn_shhrashwb', 'mthalb_alnwasb_aw_alswalb_alqwasb_fy_mtaan_alnwasb']],
+  ['الشيخ البهائي', ['alkshkwl']],
+  ['العلامة الأميني', ['alghdyr']],
+  ['السيد جواد شبر', ['adb_altf_aw_shara_alhsyn_alyh_alslam']],
+  ['الشيخ فخر الدين الطريحي', ['mjma_albhryn']],
+  ['السيد نعمة الله الجزائري', ['alnwr_almbyn_fy_qss_alanbya_walmrslyn']],
+  ['الحسين بن سعيد الأهوازي', ['alzhd']],
+  ['أبو الفرج الأصفهاني', ['mqatl_altalbyyn']],
+  ['الشيخ عبد الله المامقاني', ['mrah_alkmal']],
+  ['الشيخ حسين النوري الطبرسي', ['alnjm_althaqb_fy_ahwal_alimam_alhjh_alghayb_aj', 'fsl_alkhtab_fy_thryf_ktab_rb_alarbab_1']],
+  ['الشيخ علي النمازي الشاهرودي', ['mstdrk_sfynh_albhar']],
+  ['سليمان القندوزي', ['ynabya_almwdh_ldhw_alqrba']],
+  ['الشيخ علي اليزدي الحائري', ['ilzam']],
+  ['محمد بن سليمان الكوفي', ['mnaqb_alimam_amyr_almwmnyn_aly_bn_aby_talba_llkwfy']],
+  ['الشيخ إسماعيل الأنصاري الزنجاني', [
+    'almwswah_alkbra_an_fatmh_alzhraa', 'lmwswah_alkbra_an_fatmh_alzhraa',
+    'almwswah_alkbra_an_fatmh_alzhraa_alhady_w', 'almwswah_alkbra_an_fatmh_alzhraa_w',
+  ]],
+].flatMap(([author, works]) => works.map(work => [work, author])));
+
 function getAuthor(book) {
-  return String(book?.author || book?.writer || book?.authors || book?.author_name || '').trim();
+  const explicit = String(book?.author || book?.writer || book?.authors || book?.author_name || '').trim();
+  const work = String(book?.id || '').replace(/_\d+$/, '');
+  return explicit || AUTHORS_BY_WORK.get(work) || '';
 }
 
 function getCategory(book) {

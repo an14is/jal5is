@@ -168,7 +168,7 @@ let currentTagFilter = 'all';
 let dailyHadithCollection = [];
 let currentDailyHadith = null;
 let hadithIntervalTimer = null;
-let isDeepSearching = false;
+let activeTextSearch = null;
 let remoteBookControls = {};
 let libraryManifestReady = false;
 
@@ -346,7 +346,8 @@ const GUIDE_TEXT = {
     '#navTagsBtn': 'الوسوم: استعرض الشواهد والنصوص التي قمت بتصنيفها.',
     '#navTimerBtn': 'المؤقت: نظّم جلسة مطالعتك وتابع وقتها.',
     '#headerAppearanceBtn': 'الألوان: غيّر ثيم الواجهة والسطوع بتناسق.',
-    'button[onclick*="openPersonalLibrary"]': 'مكتبتي: سجل قراءاتك، المفضلة، الشواهد، والتعليقات البحثية.',
+    '#openAudio': 'الصوتيات: استمع للمقاطع والأدعية داخل هذا القسم.',
+    'button[onclick*="openPersonalLibrary"]': 'حقيبة البحث: سجل قراءاتك، المفضلة، الشواهد، والتعليقات البحثية.',
     'button[onclick*="openInBookSearch"]': 'بحث داخل الكتاب: ابحث عن أي كلمة أو عبارة داخل صفحات هذا الكتاب.',
     '#openTocBtn': 'فهرس الأبواب: انتقل بسرعة إلى أي باب أو فصل أو إشارة مرجعية.',
     'button[onclick*="openSettings"]': 'أدوات وإعدادات القراءة: المقارنة، التوثيق الأكاديمي، PDF، التركيز، وحجم الخط والخلفية.',
@@ -648,6 +649,9 @@ window.addEventListener('resize', () => {
 
 // ==================== إدارة التبويبات والشاشات ====================
 function showView(viewId, pushHistory = true) {
+    if (viewId !== 'searchView' && activeTextSearch) stopGlobalSearch();
+    if (viewId !== 'audioView') pauseLibraryAudio();
+    else loadAudioCatalog();
     if (document.getElementById('homeView')?.classList.contains('active') && viewId !== 'homeView') {
         savedScrollPosition = window.scrollY || document.documentElement.scrollTop || 0;
     }
@@ -1044,13 +1048,19 @@ function getBookCategory(book) {
     return "المتون العامة";
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 7000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 7000, consume = response => response) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const cancel = () => controller.abort();
+    if (options.signal?.aborted) cancel();
+    options.signal?.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, timeoutMs);
     try {
-        return await fetch(url, { ...options, signal: controller.signal, cache: options.cache || 'default' });
+        const response = await fetch(url, { ...options, signal: controller.signal, cache: options.cache || 'default' });
+        // Keep cancellation wired until the response body has finished streaming.
+        return await consume(response);
     } finally {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', cancel);
     }
 }
 
@@ -1771,17 +1781,19 @@ const pendingBookLoads = new Map();
 let lastReadBook = null;
 
 // Only toggleOfflineBook persists a payload. Searches may read a saved copy
-// and share in-flight downloads, but must release each batch after scanning.
-async function fetchBookData(bookId, { forSearch = false } = {}) {
+// but own their requests so they can release each batch after scanning.
+async function fetchBookData(bookId, { forSearch = false, signal } = {}) {
     const id = String(bookId || '').trim();
     if (!id) throw new Error("معرّف الكتاب فارغ");
     if (lastReadBook?.id === id) return lastReadBook.data;
+    // A cancelled search must never abort a reader or explicit offline save.
+    if (forSearch) return readBookData(id, signal);
     if (!pendingBookLoads.has(id)) {
         const task = readBookData(id).finally(() => pendingBookLoads.delete(id));
         pendingBookLoads.set(id, task);
     }
     const data = await pendingBookLoads.get(id);
-    if (!forSearch) lastReadBook = { id, data };
+    lastReadBook = { id, data };
     return data;
 }
 
@@ -1805,7 +1817,7 @@ function getFallbackBookUrls(cleanId) {
     return candidates;
 }
 
-async function readBookData(id) {
+async function readBookData(id, signal) {
     if (window.caches && isBookSavedOffline(id)) {
         try {
             const saved = await caches.match(getOfflineBookCacheUrl(id), { cacheName: OFFLINE_BOOKS_CACHE });
@@ -1819,6 +1831,7 @@ async function readBookData(id) {
     const candidates = path ? [path] : getFallbackBookUrls(id);
     const seen = new Set();
     for (const candidate of candidates) {
+        if (signal?.aborted) throw new DOMException('Search stopped', 'AbortError');
         let url;
         try {
             url = new URL(candidate, document.baseURI).href;
@@ -1828,16 +1841,20 @@ async function readBookData(id) {
         if (seen.has(url)) continue;
         seen.add(url);
         try {
-            const response = await fetchWithTimeout(url, { cache: 'no-store' }, url.startsWith(CLOUD_FALLBACK_URL) ? 7000 : 6500);
-            if (response.ok) return await response.json();
-        } catch (_) {}
+            const data = await fetchWithTimeout(url, { cache: 'no-store', signal },
+                url.startsWith(CLOUD_FALLBACK_URL) ? 7000 : 6500,
+                response => response.ok ? response.json() : null);
+            if (data) return data;
+        } catch (error) {
+            if (signal?.aborted) throw error;
+        }
     }
 
     throw new Error("تعذر جلب ملف الكتاب");
 }
 
 async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPageNumber = null, highlightQuery = "", targetPageIndex = null, targetOccurrence = 1) {
-    showView('readerView');
+    showView('readerView', !document.getElementById('readerView').classList.contains('active'));
     currentBookId = bookId;
     const selectedBook = allBooksManifest[bookId] || { id: bookId, title: bookTitle || bookId };
     currentBookTitle = getBookDisplayTitle(selectedBook, bookTitle || bookId);
@@ -1848,7 +1865,7 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     currentDeepLinkQuote = highlightQuery || "";
     const titleEl = document.getElementById('readerTitle');
     if (titleEl) titleEl.innerText = currentBookTitle;
-    document.title = `${currentBookTitle} | صُحُف المطهَّرين`;
+    document.title = `${currentBookTitle} | مكتبة سيد الساجدين`;
     rememberRecentBook(bookId, currentBookTitle, bookTotal(bookId));
 
     const contentDiv = document.getElementById('pageContent');
@@ -1963,6 +1980,8 @@ function getChapterTitleForContentBlock(contentDiv, block, fallbackTitle = '') {
 }
 
 function renderCurrentPage() {
+    resetJumpPicker('inline');
+    document.getElementById('inlineJumpInput').value = '';
     const contentDiv = document.getElementById('pageContent');
     const rangeSlider = document.getElementById('pageRangeSlider');
     const currentLbl = document.getElementById('currentPaginationLabel');
@@ -2048,29 +2067,74 @@ function handleScreenTap(e) {
     else if (tapX > screenWidth * 0.68) prevPage();
 }
 
-function executeInlineJump() {
-    const input = document.getElementById('inlineJumpInput');
-    if (!input || !input.value.trim()) return;
+let jumpRequest = 0;
 
-    let targetPage = parseInt(input.value.trim(), 10);
-    if (isNaN(targetPage)) return;
+function resetJumpPicker(source) {
+    jumpRequest++;
+    const picker = document.getElementById(source + 'Occurrence');
+    picker.hidden = true;
+    picker.replaceChildren();
+}
 
-    let foundIndex = currentBookPages.findIndex(p => Number(p.page_number) === targetPage);
-    if (foundIndex !== -1) {
-        currentPageIndex = foundIndex + 1;
-    } else {
-        let closestIndex = 0;
-        let minDiff = Infinity;
-        currentBookPages.forEach((p, idx) => {
-            let pNum = Number(p.page_number) || (idx + 1);
-            let diff = Math.abs(pNum - targetPage);
-            if (diff < minDiff) { minDiff = diff; closestIndex = idx; }
-        });
-        currentPageIndex = closestIndex + 1;
+async function executeInlineJump(source = 'inline') {
+    const request = ++jumpRequest;
+    const input = document.getElementById(source + 'JumpInput');
+    const picker = document.getElementById(source + 'Occurrence');
+    const value = toWesternDigits(input.value.trim());
+    const fromToc = source === 'toc';
+    const origin = currentBookId;
+    const id = fromToc ? document.getElementById('tocVolume').value : origin;
+    const book = allBooksManifest[id];
+    if (!book || (!value && id === origin)) return input.focus();
+    if (value && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) {
+        return showToast('أدخل رقم الصفحة المطبوع.');
     }
-
+    const stillActive = () => request === jumpRequest && origin === currentBookId
+        && document.getElementById('readerView').classList.contains('active')
+        && (!fromToc || document.getElementById('tocModal').style.display === 'flex');
+    let target = null;
+    let occurrence = 1;
+    if (value) {
+        let pages;
+        try {
+            pages = id === origin ? currentBookPages : sortedBookPages((await fetchBookData(id)).pages);
+        } catch {
+            return showToast('تعذّر فتح الجزء المحدد. تحقق من الاتصال.');
+        }
+        if (!stillActive()) return;
+        const numbers = pages.map(printedPageNumber).filter(Number.isFinite);
+        if (!numbers.length) return showToast('هذا الجزء لا يحتوي على صفحات مرقّمة.');
+        const wanted = Number(value);
+        target = numbers.reduce((a, b) => Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a);
+        if (target !== wanted) {
+            showToast(`صفحة ${wanted} غير موجودة. ننتقل إلى أقرب صفحة (${target}).`);
+            await new Promise(resolve => setTimeout(resolve, 850));
+            if (!stillActive()) return;
+        }
+        const matches = pages.filter(page => printedPageNumber(page) === target);
+        if (matches.length > 1 && picker.hidden) {
+            input.value = String(target);
+            picker.replaceChildren(new Option(`ص ${target} مكرّرة — اختر الموضع`, ''));
+            matches.forEach((page, i) => {
+                const snippet = String(page.content || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 44);
+                picker.add(new Option(`${i + 1} من ${matches.length} · ${snippet}`, i + 1));
+            });
+            picker.hidden = false;
+            picker.focus();
+            return;
+        }
+        if (!picker.hidden && !picker.value) return picker.focus();
+        occurrence = Number(picker.value) || 1;
+    }
     input.value = '';
-    renderCurrentPage();
+    resetJumpPicker(source);
+    if (fromToc) closeTocModal();
+    if (id !== origin) {
+        await loadAndOpenBook(id, book.title, book.toc, book.total_pages, target, '', null, occurrence);
+    } else {
+        currentPageIndex = getPageIndexByPrintedNumber(target, occurrence) + 1;
+        renderCurrentPage();
+    }
 }
 
 function nextPage() {
@@ -2097,7 +2161,7 @@ function slidePageChanged(val) {
 
 function closeReader() {
     currentActiveSearchHighlight = "";
-    document.title = 'صُحُف المطهَّرين | خزانة علوم العترة – المكتبة الرقمية البحثية';
+    document.title = 'مكتبة سيد الساجدين';
     if (isZenModeActive) toggleZenMode(false);
     if (history.state && history.state.view === 'readerView') {
         history.back();
@@ -2580,12 +2644,9 @@ function searchSelectedTextInLibrary() {
     hideSelectionToolbar();
     const input = document.getElementById('searchInput');
     if (input) input.value = text.slice(0, 120);
-    currentSearchTarget = 'fulltext';
-    document.getElementById('searchTargetTocBtn')?.classList.remove('active');
-    document.getElementById('searchTargetTopicsBtn')?.classList.remove('active');
-    document.getElementById('searchTargetTextBtn')?.classList.add('active');
+    setSearchTargetMode('fulltext');
     openSearch();
-    setTimeout(() => handleSearchInput(input?.value || ''), 80);
+    handleSearchInput(input?.value || '');
 }
 
 function getStoredTags() {
@@ -2984,6 +3045,15 @@ function filterReaderTocList(val) {
 }
 
 function openTocModal() {
+    const book = allBooksManifest[currentBookId];
+    if (!book) return;
+    const volumes = (allBookGroupsMap[book._groupName] || [book]).filter(item => !item.pdf_url);
+    const select = document.getElementById('tocVolume');
+    select.replaceChildren(...volumes.map(item => new Option(item.title, item.id)));
+    select.value = currentBookId;
+    select.hidden = volumes.length < 2;
+    document.getElementById('tocJumpInput').value = '';
+    resetJumpPicker('toc');
     const m = document.getElementById('tocModal');
     if (m) m.style.display = 'flex';
 }
@@ -4006,7 +4076,7 @@ function openSearchWithMode(mode) {
 }
 
 function closeSearch() {
-    isDeepSearching = false;
+    if (activeTextSearch) stopGlobalSearch();
     if (history.state && history.state.view === 'searchView') {
         history.back();
     } else {
@@ -4019,7 +4089,7 @@ function setSearchTargetMode(mode) {
     document.getElementById('searchTargetTocBtn')?.classList.toggle('active', currentSearchTarget === 'toc');
     document.getElementById('searchTargetTextBtn')?.classList.toggle('active', currentSearchTarget === 'fulltext');
     document.getElementById('searchTargetTopicsBtn')?.classList.toggle('active', currentSearchTarget === 'topics');
-    executeGlobalSearch();
+    refreshSearch();
 }
 
 function setSearchMatchType(type) {
@@ -4028,7 +4098,7 @@ function setSearchMatchType(type) {
     document.getElementById('searchMatchTypeAll')?.classList.toggle('active', currentSearchMatchType === 'all');
     document.getElementById('searchMatchTypeAny')?.classList.toggle('active', currentSearchMatchType === 'any');
     document.getElementById('searchMatchTypeSmart')?.classList.toggle('active', currentSearchMatchType === 'smart');
-    executeGlobalSearch();
+    refreshSearch();
 }
 
 function clearChapterTopicFilter() {
@@ -4036,7 +4106,7 @@ function clearChapterTopicFilter() {
     if (input) input.value = '';
     const btn = document.getElementById('clearChapterScopeBtn');
     if (btn) btn.style.display = 'none';
-    executeGlobalSearch();
+    refreshSearch();
 }
 
 function renderSearchFilterPills(groups) {
@@ -4066,7 +4136,7 @@ function setSearchScope(scopeKey, element) {
     document.querySelectorAll('#searchFilterPills .filter-pill').forEach(el => el.classList.remove('active'));
     if (element) element.classList.add('active');
     updateCustomScopeBadge();
-    executeGlobalSearch();
+    refreshSearch();
 }
 
 // نافذة اختيار مجموعة كتب مخصصة للبحث فيها معاً
@@ -4173,7 +4243,7 @@ function applyCustomBooksScope() {
     if (shouldOpenSearchAfterScopeModal || !document.getElementById('searchView')?.classList.contains('active')) {
         openSearch();
     }
-    executeGlobalSearch();
+    refreshSearch();
 }
 
 function searchTokens(value) {
@@ -4207,16 +4277,50 @@ function handleSearchInput(val) {
     const clearBtn = document.getElementById('searchClearBtn');
     if (clearBtn) clearBtn.style.display = val.trim() ? 'block' : 'none';
 
+    cancelSearchRequest();
+    if (currentSearchTarget === 'fulltext') {
+        resetTextResults();
+        return;
+    }
+    searchDebounceTimer = setTimeout(() => refreshSearch(true), 110);
+}
+
+function cancelSearchRequest() {
     clearTimeout(searchDebounceTimer);
-    isDeepSearching = false;
     searchRequestId++;
-    const request = searchRequestId;
-    searchDebounceTimer = setTimeout(() => {
-        if (request === searchRequestId) {
-            if (val.trim()) rememberSearchQuery(val);
-            executeGlobalSearch(request);
-        }
-    }, 110);
+    activeTextSearch?.abort();
+    activeTextSearch = null;
+    document.getElementById('runSearch').hidden = false;
+    document.getElementById('stopSearch').hidden = true;
+}
+
+function resetTextResults(message = 'اضغط «بحث» لفحص نصوص الصفحات.') {
+    lastSearchResultsCache = [];
+    document.getElementById('searchStatusInfo').style.display = 'none';
+    document.getElementById('searchBookDistributionBar').style.display = 'none';
+    const hint = document.createElement('p');
+    hint.className = 'search-empty-state';
+    hint.textContent = message;
+    document.getElementById('searchResultsContainer').replaceChildren(hint);
+}
+
+function stopGlobalSearch() {
+    cancelSearchRequest();
+    resetTextResults('توقف البحث. يمكنك تعديل العبارة أو بدء بحث جديد.');
+}
+
+function refreshSearch(remember = false) {
+    cancelSearchRequest();
+    if (currentSearchTarget === 'fulltext') return resetTextResults();
+    if (remember) rememberSearchQuery(document.getElementById('searchInput').value);
+    executeGlobalSearch(searchRequestId);
+}
+
+function submitGlobalSearch() {
+    cancelSearchRequest();
+    rememberSearchQuery(document.getElementById('searchInput').value);
+    document.activeElement?.blur();
+    executeGlobalSearch(searchRequestId, true);
 }
 
 function clearSearch() {
@@ -4266,7 +4370,8 @@ function getMatchingChapterRanges(toc, chapterFilterQuery, totalPages = 99999) {
     return ranges;
 }
 
-async function executeGlobalSearch(requestId = searchRequestId) {
+async function executeGlobalSearch(requestId, submitted = false) {
+    if (currentSearchTarget === 'fulltext' && !submitted) return;
     const input = document.getElementById('searchInput');
     const chapInput = document.getElementById('chapterTopicFilterInput');
     const query = input ? input.value.trim() : '';
@@ -4394,7 +4499,12 @@ async function executeGlobalSearch(requestId = searchRequestId) {
     progress.className = 'search-progress-card';
     progress.innerHTML = `<i class="fas fa-bolt"></i><span>جاري الفحص العلمي في متون الصفحات${chapterQuery ? ` (ضمن أبواب: ${escapeHtml(chapterQuery)})` : ''}...</span><b id="deepSearchProgress">0%</b>`;
     container.appendChild(progress);
-    isDeepSearching = true;
+    const controller = new AbortController();
+    activeTextSearch = controller;
+    document.getElementById('runSearch').hidden = true;
+    document.getElementById('stopSearch').hidden = false;
+    statusInfo.style.display = 'none';
+    distBar.style.display = 'none';
 
     const total = items.length;
     let processed = 0;
@@ -4415,7 +4525,8 @@ async function executeGlobalSearch(requestId = searchRequestId) {
             }
 
             try {
-                const bookData = await fetchBookData(item.id, { forSearch: true });
+                const bookData = await fetchBookData(item.id, { forSearch: true, signal: controller.signal });
+                if (controller.signal.aborted) return;
                 if (!Array.isArray(bookData?.pages)) {
                     if (requestId === searchRequestId) failedSearchBookIds.add(item.id);
                     return;
@@ -4426,6 +4537,7 @@ async function executeGlobalSearch(requestId = searchRequestId) {
                     if (requestId !== searchRequestId) return;
                     if (pageIndex > 0 && pageIndex % 100 === 0) {
                         await new Promise(resolve => setTimeout(resolve, 0));
+                        if (controller.signal.aborted) return;
                     }
                     const page = pages[pageIndex];
                     const pNum = printedPageNumber(page) || 1;
@@ -4465,15 +4577,17 @@ async function executeGlobalSearch(requestId = searchRequestId) {
             }
         }));
 
+        if (controller.signal.aborted) return;
         processed += batch.length;
         const p = document.getElementById('deepSearchProgress');
         if (p) p.textContent = `${Math.round((processed / Math.max(total, 1)) * 100)}%`;
     }
 
-    isDeepSearching = false;
     progress.remove();
-
     if (requestId !== searchRequestId) return;
+    activeTextSearch = null;
+    document.getElementById('runSearch').hidden = false;
+    document.getElementById('stopSearch').hidden = true;
     updateSearchStatusHeader(lastSearchResultsCache.length, effectiveQuery, Math.min(lastSearchResultsCache.length, SEARCH_RESULTS_PAGE_SIZE));
     renderSearchDistributionBar(effectiveQuery);
     renderSearchResultsList(effectiveQuery);
@@ -5043,7 +5157,7 @@ initDailyHadithSystem();
 
 document.addEventListener('keydown', (event) => {
     const tag = (event.target?.tagName || '').toLowerCase();
-    const typing = tag === 'input' || tag === 'textarea' || event.target?.isContentEditable;
+    const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable;
     if (event.key === 'Escape') {
         ['personalLibraryModal', 'libraryCommandCenterModal', 'noteEditorModal', 'customBookScopeModal', 'quickPreviewModal', 'citationModal', 'appearanceModal', 'volumesModal', 'tocModal', 'settingsModal', 'inBookSearchModal', 'addTagModal'].forEach(id => {
             const m = document.getElementById(id);
@@ -5094,7 +5208,7 @@ document.addEventListener('keydown', (event) => {
 
     document.addEventListener('keydown', event => {
         const tag = String(event.target?.tagName || '').toLowerCase();
-        const typing = tag === 'input' || tag === 'textarea' || event.target?.isContentEditable;
+        const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable;
         if (typing) return;
         if (document.getElementById('readerView')?.classList.contains('active')) {
             if (event.key === 'ArrowRight') { event.preventDefault(); prevPage(); }

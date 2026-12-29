@@ -187,3 +187,34 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Independent card toggles leave switches and refresh buttons operable. */
+.card-heading { position: relative; }
+.card-heading > div:has(h2) { flex: 1; min-width: 0; }
+.card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  text-align: start;
+  font: inherit;
+}
+.card-toggle::after { content: "⌄"; color: var(--gold-light); margin-inline-start: auto; }
+.card-toggle[aria-expanded="true"]::after { transform: rotate(180deg); }
+.card-toggle::before { content: ""; position: absolute; inset: 0; }
+.card-heading > .switch, .card-heading > button { position: relative; z-index: 1; }
+.control-card:has(.card-toggle[aria-expanded="false"]) .card-heading { padding-bottom: 13px; }
+.catalog-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.catalog-row label { min-width: 0; }
+.catalog-row input { max-width: 100%; }
+.dirty-label { display: block; font-size: 11px; text-align: center; color: var(--gold-light); margin-bottom: 4px; }
+.button.has-changes { box-shadow: 0 0 0 2px #ffe2a2, 0 0 15px #e7af4840; }
+@media (max-width: 640px) {
+  .managed-row.catalog-row { grid-template-columns: minmax(0, 1fr); }
+  .card-heading h2 { font-size: 14px; }
+}

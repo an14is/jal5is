@@ -71,7 +71,7 @@
         <button id="publish-top" class="button button-gold publish-top" type="button"><span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span></button>
       </div>
 
-      <form id="config-form">
+      <form id="config-form" novalidate>
         <section class="tab-panel active" data-panel="home" aria-label="الرئيسية">
           <section class="control-card stats-card">
             <div class="card-heading compact-heading">
@@ -117,6 +117,29 @@
         </section>
 
         <section class="tab-panel" data-panel="content" aria-label="المحتوى" hidden>
+          <section class="control-card" id="push-card">
+            <div class="card-heading"><div class="section-icon">◉</div><div><p class="eyebrow">تنبيهات أندرويد</p><h2>إرسال إشعار للتطبيق</h2></div></div>
+            <div class="card-content">
+              <label>العنوان<input id="push-title" maxlength="100"></label>
+              <label>نص الإشعار<textarea id="push-body" rows="3" maxlength="440"></textarea></label>
+              <label>رابط الوجهة (اختياري)<input id="push-url" type="url" dir="ltr" placeholder="https://"></label>
+              <p class="field-note">يُرسل للمشتركين عبر GitHub Actions. يتطلّب صلاحية الكتابة في Actions وتهيئة Firebase.</p>
+              <button id="send-push" class="button button-outline" type="button">إرسال إشعار للتطبيق</button>
+              <p id="push-status" role="status" class="field-note upload-status"></p>
+            </div>
+          </section>
+          <section class="control-card" id="splash-card">
+            <div class="card-heading">
+              <div class="section-icon">▶</div><div><p class="eyebrow">واجهة القارئ</p><h2>شاشة الإطلاق (الفيديو الترحيبي)</h2></div>
+              <label class="switch" aria-label="تفعيل شاشة الإطلاق"><input id="splash-enabled" type="checkbox"><span class="switch-track"></span></label>
+            </div>
+            <div class="card-content">
+              <label>رابط الفيديو<input id="splash-url" type="text" dir="ltr" placeholder="https://"></label>
+              <label>أو ارفع فيديو عموديًا صامتًا (MP4، حتى 20 MB)<input id="splash-file" type="file" accept="video/mp4,.mp4"></label>
+              <label>المدة القصوى بالثواني (١–١٥)<input id="splash-seconds" type="number" min="1" max="15" step="0.1" inputmode="decimal"></label>
+              <p id="splash-status" class="field-note upload-status" role="status">اترك الرابط فارغًا لعرض الشعار فقط. يُرفع الملف عند النشر.</p>
+            </div>
+          </section>
           <section class="control-card announcement-card">
             <div class="card-heading">
               <div class="section-icon">✦</div><div><p class="eyebrow">رسائل التطبيق</p><h2>بانر الإعلان والتنبيه</h2></div>
@@ -159,6 +182,15 @@
         </section>
 
         <section class="tab-panel" data-panel="library" aria-label="المكتبة والمؤقت" hidden>
+          <section class="control-card" id="catalog-audio-card">
+            <div class="card-heading"><div class="section-icon">♫</div><div><p class="eyebrow">مكتبة الاستماع</p><h2>الصوتيات</h2></div></div>
+            <div class="card-content">
+              <p class="field-note">أضف رابط HTTPS خارجيًا مباشرًا لكل مقطع صوتي. تُحفظ تغييرات الفهرس عند النشر.</p>
+              <div id="catalog-audio-list" class="managed-list"></div>
+              <button id="catalog-add" type="button" class="button button-outline" disabled>＋ إضافة مقطع</button>
+              <p id="catalog-status" class="field-note upload-status" role="status"></p>
+            </div>
+          </section>
           <section class="control-card">
             <div class="card-heading">
               <div class="section-icon">⌛</div><div><p class="eyebrow">تحكم كامل</p><h2>ميقات المطالعة</h2></div>
@@ -182,7 +214,7 @@
           </section>
 
           <section class="control-card">
-            <div class="card-heading"><div class="section-icon">♫</div><div><p class="eyebrow">دعاء وزيارة</p><h2>مدير الصوتيات</h2></div></div>
+            <div class="card-heading"><div class="section-icon">♫</div><div><p class="eyebrow">دعاء وزيارة</p><h2>أدعية وزيارات المؤقّت</h2></div></div>
             <div class="card-content">
               <div id="audio-list" class="managed-list"></div>
               <button id="add-audio" class="button button-outline" type="button">＋ إضافة صوت</button>
@@ -280,6 +312,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="bottom-publish" class="bottom-publish" hidden>
+    <span id="unsaved" class="dirty-label" role="status" hidden>تغييرات لم تُنشر</span>
     <button id="publish-bottom" class="button button-gold button-wide" type="button"><span class="button-label">نشر التغييرات فوراً</span><span class="spinner"></span></button>
   </div>
   <nav id="bottom-nav" class="bottom-nav" aria-label="أقسام لوحة الإدارة" hidden>

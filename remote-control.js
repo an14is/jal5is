@@ -392,6 +392,7 @@
             config = readCachedConfig();
             remoteState.source = config ? "cache" : "default";
         }
+        window.showReaderSplash?.(config?.splash);
         if (config) applyConfig(config);
     }
 

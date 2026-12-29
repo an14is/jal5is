@@ -1,11 +1,18 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v2";
+const APP_SHELL_CACHE = "jal5is-app-shell-v3";
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
     "./style.css",
     "./main.js",
+    "./reader-media.js",
+    "./reader.webmanifest",
+    "./assets/reader/icon-192.png",
+    "./assets/reader/icon-512.png",
+    "./assets/reader/favicon.png",
+    "./assets/reader/apple-touch-icon.png",
+    "./data/audio.json",
     "./remote-control.js",
     "./timer.js",
     "./timer.css",

@@ -1,0 +1,15 @@
+{
+  "name": "مكتبة سيد الساجدين",
+  "short_name": "مكتبة سيد الساجدين",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#030705",
+  "background_color": "#F7F9FC",
+  "icons": [
+    { "src": "./assets/reader/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./assets/reader/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

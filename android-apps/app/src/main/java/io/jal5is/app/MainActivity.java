@@ -67,6 +67,9 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         webView = new WebView(this);
+        if ("user".equals(BuildConfig.FLAVOR)) {
+            webView.setBackgroundColor(Color.rgb(247, 249, 252));
+        }
         setContentView(webView);
         configureWebView();
         loadStartPage();
@@ -77,6 +80,7 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        if ("user".equals(BuildConfig.FLAVOR)) settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportMultipleWindows(true);
         settings.setCacheMode(isOnline()
@@ -212,11 +216,15 @@ public class MainActivity extends Activity {
         finishFileChooser(files.isEmpty() ? null : files.toArray(new Uri[0]));
     }
 
-    private void loadStartPage() {
+    protected String startUrl() {
+        return BuildConfig.START_URL;
+    }
+
+    protected void loadStartPage() {
         webView.getSettings().setCacheMode(isOnline()
                 ? WebSettings.LOAD_DEFAULT
                 : WebSettings.LOAD_CACHE_ELSE_NETWORK);
-        webView.loadUrl(BuildConfig.START_URL);
+        webView.loadUrl(startUrl());
     }
 
     private boolean isOnline() {
@@ -411,6 +419,10 @@ public class MainActivity extends Activity {
             finishFileChooser(null);
         } else if (webView != null && webView.canGoBack()) {
             webView.goBack();
+        } else if (webView != null && "admin".equals(BuildConfig.FLAVOR)) {
+            // Closing a WebView activity does not fire the browser's beforeunload event.
+            webView.evaluateJavascript("window.confirmAdminExit ? window.confirmAdminExit() : true",
+                    result -> { if (!"false".equals(result)) finish(); });
         } else {
             super.onBackPressed();
         }

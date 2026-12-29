@@ -3014,3 +3014,48 @@ body.comparison-open .reader-paper-section {
     .remote-control-action { min-height: 36px; }
     .remote-update-prompt { justify-content: space-between; }
 }
+
+/* Reader shortcuts, printed pages and inline listening */
+#homeView .header-actions-v2 #openAudio {
+    width: auto;
+    gap: 5px;
+    padding-inline: 9px;
+    font: 600 11px var(--font-cairo);
+}
+#homeView .header-brand-wrap > div:nth-child(2) { flex-wrap: wrap !important; }
+#homeView .header-brand-wrap .main-title { white-space: normal; }
+.search-input, .chapter-scope-input { min-width: 0; }
+.compact-action, .page-picker, #tocJumpInput {
+    min-height: 38px;
+    border-radius: 10px;
+    font: 600 12px var(--font-cairo);
+    padding-inline: 10px;
+    border: 1px solid var(--gold-border);
+}
+.compact-action {
+    color: #231c0e;
+    background: var(--gold-main);
+    cursor: pointer;
+}
+#stopSearch { background: #ffc6b6; }
+.toc-jump { display: flex; gap: 6px; margin-block: 4px 9px; }
+.page-picker, #tocJumpInput {
+    min-width: 0;
+    width: 100%;
+    color: var(--text-white);
+    background: var(--bg-card, #18191e);
+}
+#tocJumpInput { width: 86px; flex-shrink: 0; }
+#tocVolume { flex: 1; }
+#tocVolume[hidden] + #tocJumpInput { flex: 1; }
+#inlineOccurrence, #tocOccurrence { margin-block: 4px 9px; text-overflow: ellipsis; }
+#inlineOccurrence { max-width: 100%; }
+.audio-sections, #audioCatalog { display: grid; gap: 14px; min-width: 0; }
+.audio-sections { width: min(700px, 92%); margin: 0 auto; padding-bottom: 110px; }
+#audioCatalog:empty { display: none; }
+.audio-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; }
+.audio-item img { width: 60px; height: 60px; border-radius: 10px; object-fit: cover; }
+.audio-item > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.audio-item h2 { color: var(--gold-main); font-size: 16px; }
+.audio-item p { color: var(--text-muted); font-size: 13px; }
+.audio-item audio { width: 100%; min-width: 0; }

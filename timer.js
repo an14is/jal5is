@@ -346,7 +346,7 @@
 
     function selectAudio(index) {
         const audio = getElement("timerAudio");
-        const item = timer.audios[Number(index)];
+        const item = index === "" ? null : timer.audios[Number(index)];
         const url = item && validHttpUrl(item.url || item.src);
         const { notice } = getAudioElements();
         if (!audio) return;

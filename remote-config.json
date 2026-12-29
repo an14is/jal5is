@@ -93,6 +93,11 @@
     "timerEnabled": true,
     "offlineSave": true
   },
+  "splash": {
+    "enabled": true,
+    "videoUrl": "",
+    "maxDurationMs": 6000
+  },
   "analytics": {
     "gaMeasurementId": "G-CWEYR5MYTP",
     "firebaseDbUrl": "https://jal5is-stats-default-rtdb.firebaseio.com"

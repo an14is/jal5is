@@ -14,7 +14,14 @@ const MANIFEST_FILES = [
     "./data/manifests/data6/manifest_6.json"
 ];
 
-const SEARCH_FOLDERS = [
+// Both manifest_2 files list the same 31 IDs. Only these files live in data/
+// (including the 847-page edition of mqna_01). The rest live in root/.
+const MANIFEST_2_DATA_IDS = new Set([
+    'knz_11', 'knz_12', 'knz_13', 'knz_14', 'mnazl_01', 'mqam_01', 'mqna_01',
+    'msayl_01', 'nwr_01', 'nwr_02', 'nwr_03', 'nwr_04', 'nwr_05', 'slwh_01', 'tfdyl_01'
+]);
+
+const FALLBACK_BOOK_FOLDERS = [
     "./data/books/data6/",
     "./data/books/data5/",
     "./data/books/data4/",
@@ -795,9 +802,14 @@ function getVolumeNumber(vol) {
     return 999;
 }
 
+// Direction marks in some manifest titles must not split a series or its cover key.
+function cleanBookTitle(value) {
+    return String(value || '').replace(/[\u200E\u200F]/g, '').replace(/\s+/g, ' ').trim();
+}
+
 function getGroupName(book, bookId) {
     let lowerId = (bookId || "").toLowerCase();
-    let rawTitle = toWesternDigits((book?.title || "").trim());
+    let rawTitle = toWesternDigits(cleanBookTitle(book?.title));
     let normTitle = normalizeArabicText(rawTitle);
     const titleWords = normTitle.replace(/[^\u0621-\u064A0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
     const hasTitlePhrase = phrase => new RegExp(`(?:^| )${phrase}(?: |$)`).test(titleWords);
@@ -807,7 +819,7 @@ function getGroupName(book, bookId) {
     }
     if (hasTitlePhrase("مستدرك سفينه البحار")) return "مستدرك سفينة البحار";
     if (hasTitlePhrase("ارشاد القلوب")) return "إرشاد القلوب";
-    if (hasTitlePhrase("الجمل والنصره")) return "الجمل والنصرة";
+    if (hasTitlePhrase("الجمل والنصره") || hasTitlePhrase("الجمل و النصره")) return "الجمل والنصرة";
     if (hasTitlePhrase("مراه الكمال")) return "مرآة الكمال";
     if (hasTitlePhrase("المقنعه")) return "المقنعة";
     if (normTitle.includes("الاصول السته عشر") || normTitle.includes("الاصول 16") || lowerId.includes("osol16") || lowerId.includes("usul16")) return "الأصول الستة عشر";
@@ -885,7 +897,8 @@ function getGroupName(book, bookId) {
     if (lowerId.startsWith("add") || normTitle.includes("العدد القويه")) return "العدد القوية لدفع المخاوف اليومية";
     if (lowerId.startsWith("qmy") || normTitle.includes("تفسير القمي")) return "تفسير القمي";
 
-    if (book?.series && book.series.trim() !== "") return book.series.trim();
+    const series = cleanBookTitle(book?.series);
+    if (series) return series;
 
     // استخراج اسم السلسلة بدقة باستخدام حدود كلمات عربية صحيحة (بدلاً من \b غير العاملة مع العربية)
     let clean = rawTitle
@@ -964,38 +977,6 @@ function getOfflineBookCacheUrl(bookId) {
     return new URL(`./data/books/${encodeURIComponent(bookId)}.json`, document.baseURI).href;
 }
 
-async function cacheBookPayload(bookId, bookData, sourceUrl = '') {
-    if (!window.caches || !bookId || !bookData) return false;
-    const cache = await caches.open(OFFLINE_BOOKS_CACHE);
-    const url = getOfflineBookCacheUrl(bookId);
-    const response = new Response(JSON.stringify(bookData), {
-        headers: { 'Content-Type': 'application/json; charset=utf-8' }
-    });
-    await cache.put(url, response.clone());
-    if (sourceUrl) {
-        try {
-            const source = new URL(sourceUrl, document.baseURI);
-            if (source.origin === location.origin && source.pathname.endsWith('.json')) {
-                await cache.put(source.href, response.clone());
-                const urlMap = readJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, {});
-                const urls = Array.isArray(urlMap[bookId]) ? urlMap[bookId] : [];
-                if (!urls.includes(source.href)) {
-                    urlMap[bookId] = [...urls, source.href];
-                    writeJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, urlMap);
-                }
-            }
-        } catch (error) {
-            console.warn('Book source URL could not be cached:', error);
-        }
-    }
-    const ids = getOfflineBookIds();
-    if (!ids.includes(bookId)) {
-        ids.push(bookId);
-        writeJsonStorage(OFFLINE_BOOKS_STORAGE_KEY, ids);
-    }
-    return true;
-}
-
 function offlineBookButton(bookId, compact = false) {
     if (window.Jal5isRemoteConfig?.config?.features?.offlineSave === false) return '';
     const saved = isBookSavedOffline(bookId);
@@ -1025,28 +1006,40 @@ async function toggleOfflineBook(bookId, event) {
         showToast('ميزة الحفظ دون إنترنت غير متاحة حالياً', 'fa-triangle-exclamation');
         return;
     }
-    if (!bookId) return;
-    let cache = null;
+    const id = String(bookId || '').trim();
+    if (!id) return;
     try {
-        cache = window.caches ? await caches.open(OFFLINE_BOOKS_CACHE) : null;
-        if (isBookSavedOffline(bookId)) {
-            if (!cache) throw new Error('التخزين دون اتصال غير مدعوم في هذا المتصفح');
-            await cache.delete(getOfflineBookCacheUrl(bookId));
+        if (!window.caches) throw new Error('التخزين دون اتصال غير مدعوم في هذا المتصفح');
+        const cache = await caches.open(OFFLINE_BOOKS_CACHE);
+        const key = getOfflineBookCacheUrl(id);
+        if (isBookSavedOffline(id)) {
+            await cache.delete(key);
+            if (lastReadBook?.id === id) lastReadBook = null;
+            // Older versions also stored a copy under the source URL.
             const urlMap = readJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, {});
-            await Promise.all((urlMap[String(bookId)] || []).map(url => cache.delete(url)));
-            delete urlMap[String(bookId)];
-            writeJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, urlMap);
-            writeJsonStorage(OFFLINE_BOOKS_STORAGE_KEY, getOfflineBookIds().filter(id => id !== String(bookId)));
+            if (Array.isArray(urlMap[id])) {
+                await Promise.all(urlMap[id].map(url => cache.delete(url)));
+                delete urlMap[id];
+                writeJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, urlMap);
+            }
+            writeJsonStorage(OFFLINE_BOOKS_STORAGE_KEY, getOfflineBookIds().filter(savedId => savedId !== id));
             showToast('تمت إزالة الكتاب من المحفوظات دون إنترنت', 'fa-trash');
         } else {
-            if (!cache) throw new Error('التخزين دون اتصال غير مدعوم في هذا المتصفح');
-            const data = await fetchBookData(bookId);
-            await cacheBookPayload(String(bookId), data);
+            const data = await fetchBookData(id);
+            await cache.put(key, new Response(JSON.stringify(data), {
+                headers: { 'Content-Type': 'application/json; charset=utf-8' }
+            }));
+            const ids = getOfflineBookIds();
+            if (!ids.includes(id)) ids.push(id);
+            try {
+                localStorage.setItem(OFFLINE_BOOKS_STORAGE_KEY, JSON.stringify(ids));
+            } catch (error) {
+                await cache.delete(key);
+                throw error;
+            }
             showToast('حُفظ الكتاب للقراءة دون إنترنت', 'fa-circle-check');
         }
-        syncOfflineBookButtons(String(bookId));
-        const offlineChip = document.querySelector('#homeCategoryPills [data-home-filter="offline"]');
-        if (offlineChip) offlineChip.textContent = `المحفوظة بدون نت (${getOfflineBookIds().length})`;
+        syncOfflineBookButtons(id);
     } catch (error) {
         console.error('Offline book storage failed:', error);
         showToast(error.message || 'تعذر حفظ الكتاب دون إنترنت', 'fa-triangle-exclamation');
@@ -1076,7 +1069,9 @@ async function loadLibraryManifest() {
         return {};
     };
 
-    const mergeBooks = (booksObj) => {
+    const mergeBooks = (booksObj, fileUrl) => {
+        const manifestFolder = fileUrl.match(/\/manifests\/([^/]+)\//)?.[1] || 'root';
+        const sharedManifest = fileUrl.endsWith('/manifest_2.json');
         for (const [id, incoming] of Object.entries(normalizeManifest(booksObj))) {
             if (!incoming || typeof incoming !== 'object') continue;
             if (!allBooksManifest[id]) {
@@ -1088,6 +1083,8 @@ async function loadLibraryManifest() {
                 if (Array.isArray(old.pages) && !Array.isArray(incoming.pages)) allBooksManifest[id].pages = old.pages;
                 if (Array.isArray(old.toc) && !Array.isArray(incoming.toc)) allBooksManifest[id].toc = old.toc;
             }
+            const folder = sharedManifest ? (MANIFEST_2_DATA_IDS.has(id) ? 'data' : 'root') : manifestFolder;
+            allBooksManifest[id]._bookPath = `./data/books/${folder}/${encodeURIComponent(id)}.json`;
         }
     };
 
@@ -1101,14 +1098,14 @@ async function loadLibraryManifest() {
                 return { url: fileUrl, data: {} };
             }
         }));
-        results.forEach(r => mergeBooks(r.data));
+        results.forEach(r => mergeBooks(r.data, r.url));
 
         if (!Object.keys(allBooksManifest).length) {
             for (const fileUrl of MANIFEST_FILES) {
                 try {
                     const remote = CLOUD_FALLBACK_URL + fileUrl.replace(/^\.\//, '');
                     const res = await fetchWithTimeout(remote, {}, 9000);
-                    if (res.ok) mergeBooks(await res.json());
+                    if (res.ok) mergeBooks(await res.json(), fileUrl);
                 } catch (err) {}
             }
         }
@@ -1142,7 +1139,7 @@ async function loadLibraryManifest() {
 
 // ==================== بناء واجهة الكتب والرفوف التفاعلية ====================
 function normalizedBookTitle(value) {
-    return normalizeArabicText(value).replace(/\s+/g, ' ').trim();
+    return cleanBookTitle(normalizeArabicText(value));
 }
 
 function getBookOverrideValue(overrides, titles) {
@@ -1172,8 +1169,17 @@ function getBookGroupDisplayTitle(groupTitle, booksInGroup = []) {
 function getBookGroupCoverOverride(groupTitle, booksInGroup = []) {
     return getBookOverrideValue(remoteBookControls.bookCoverOverrides, [
         groupTitle,
-        ...booksInGroup.map(book => book.title)
+        ...booksInGroup.map(book => book.title),
+        ...booksInGroup.map(book => book.series)
     ]);
+}
+
+function getBuiltInGroupCover(booksInGroup) {
+    return booksInGroup.find(book => book.cover?.trim())?.cover.trim() || '';
+}
+
+function getBookGroupCover(groupTitle, booksInGroup) {
+    return getBookGroupCoverOverride(groupTitle, booksInGroup) || getBuiltInGroupCover(booksInGroup);
 }
 
 function getBookDisplayTitle(book, fallbackTitle = '') {
@@ -1249,13 +1255,7 @@ function processAndRenderBooks(data) {
         const isPdfManuscript = !!mainBook.pdf_url;
 
         const displayTitle = getBookGroupDisplayTitle(groupTitle, booksInGroup);
-        let coverSrc = getBookGroupCoverOverride(groupTitle, booksInGroup);
-        if (!coverSrc) {
-            for (const book of booksInGroup) {
-                const candidate = (book.cover || "").trim();
-                if (candidate) { coverSrc = candidate; break; }
-            }
-        }
+        const coverSrc = getBookGroupCover(groupTitle, booksInGroup);
 
         let coverHtml = createCoverHtml(coverSrc, displayTitle, isPdfManuscript, groupCategory);
         let subtitle = isPdfManuscript
@@ -1503,12 +1503,7 @@ function renderCatalogAccordion() {
             const isPdfManuscript = !!mainBook.pdf_url;
             const displayTitle = getBookGroupDisplayTitle(groupTitle, booksInGroup);
 
-            let coverSrc = getBookGroupCoverOverride(groupTitle, booksInGroup);
-            for (let b of booksInGroup) {
-                if (coverSrc) break;
-                let candidate = (b.cover || "").trim();
-                if (candidate !== "") { coverSrc = candidate; break; }
-            }
+            const coverSrc = getBookGroupCover(groupTitle, booksInGroup);
 
             let coverHtml = createCoverHtml(coverSrc, displayTitle, isPdfManuscript, getBookCategory(mainBook));
             let subtitle = isPdfManuscript
@@ -1610,11 +1605,12 @@ function openVolumesModal(seriesTitle, volumesList) {
     volumesList.sort((a, b) => getVolumeNumber(a) - getVolumeNumber(b));
     container.innerHTML = '';
     const coverOverride = getBookGroupCoverOverride(seriesTitle, volumesList);
+    const groupCover = getBuiltInGroupCover(volumesList);
 
     volumesList.forEach(vol => {
         let volNum = getVolumeNumber(vol);
         let volLabel = (volNum !== 999 && !isNaN(volNum)) ? `الجزء ${volNum} — ${displayTitle}` : displayTitle;
-        const volumeCover = coverOverride || String(vol.cover || '').trim();
+        const volumeCover = coverOverride || String(vol.cover || '').trim() || groupCover;
         const volumeCoverHtml = volumeCover
             ? `<img class="volume-override-cover" src="${escapeHtml(volumeCover)}" alt="${escapeHtml(displayTitle)}" loading="lazy">`
             : '<i class="fas fa-book text-gold" aria-hidden="true"></i>';
@@ -1663,13 +1659,29 @@ function closeVolumesModal() {
 }
 // ============================================================================
 // خزانة علوم العترة | صُحُف المطهَّرين — المحرك البحثي والقارئ الأسطوري (V12 Pro)
-// الجزء الثاني (2 من 2): القارئ، المقارنة، التوثيق، البحث الفائق، وطبقة IndexedDB
+// الجزء الثاني (2 من 2): القارئ، المقارنة، التوثيق، البحث الفائق
 // ============================================================================
 
 // ==================== محرك القارئ وجلب البيانات ====================
-async function fetchBookData(bookId) {
-    const cleanId = (bookId || "").trim();
-    if (!cleanId) throw new Error("معرّف الكتاب فارغ");
+const pendingBookLoads = new Map();
+let lastReadBook = null;
+
+// Only toggleOfflineBook persists a payload. Searches may read a saved copy
+// and share in-flight downloads, but must release each batch after scanning.
+async function fetchBookData(bookId, { forSearch = false } = {}) {
+    const id = String(bookId || '').trim();
+    if (!id) throw new Error("معرّف الكتاب فارغ");
+    if (lastReadBook?.id === id) return lastReadBook.data;
+    if (!pendingBookLoads.has(id)) {
+        const task = readBookData(id).finally(() => pendingBookLoads.delete(id));
+        pendingBookLoads.set(id, task);
+    }
+    const data = await pendingBookLoads.get(id);
+    if (!forSearch) lastReadBook = { id, data };
+    return data;
+}
+
+function getFallbackBookUrls(cleanId) {
     const manifestBook = allBooksManifest[cleanId] || {};
     const fallbackId = cleanId.replace(/_[0-9]+$/, '').replace(/_ج[0-9]+$/, '');
     const ids = [...new Set([cleanId, fallbackId].filter(Boolean))];
@@ -1681,11 +1693,26 @@ async function fetchBookData(bookId) {
         `./data/books/${encodeURIComponent(cleanId)}.json`,
         ...manifestUrls
     ];
-    ids.forEach(id => SEARCH_FOLDERS.forEach(folder => {
+    ids.forEach(id => FALLBACK_BOOK_FOLDERS.forEach(folder => {
         candidates.push(`${folder}${encodeURIComponent(id)}.json`);
     }));
     candidates.push(`${CLOUD_FALLBACK_URL}${encodeURIComponent(cleanId)}.json`);
 
+    return candidates;
+}
+
+async function readBookData(id) {
+    if (window.caches && isBookSavedOffline(id)) {
+        try {
+            const saved = await caches.match(getOfflineBookCacheUrl(id), { cacheName: OFFLINE_BOOKS_CACHE });
+            if (saved) return await saved.json();
+        } catch (error) {
+            console.warn('Offline cache lookup failed; trying the network:', error);
+        }
+    }
+
+    const path = allBooksManifest[id]?._bookPath;
+    const candidates = path ? [path] : getFallbackBookUrls(id);
     const seen = new Set();
     for (const candidate of candidates) {
         let url;
@@ -1697,17 +1724,8 @@ async function fetchBookData(bookId) {
         if (seen.has(url)) continue;
         seen.add(url);
         try {
-            const response = await fetchWithTimeout(url, { cache: 'default' }, url.startsWith(CLOUD_FALLBACK_URL) ? 7000 : 6500);
-            if (response.ok) {
-                const bookData = await response.json();
-                try {
-                    await cacheBookPayload(cleanId, bookData, response.url || url.href);
-                    syncOfflineBookButtons(cleanId);
-                } catch (error) {
-                    console.warn('Auto-caching book offline failed:', error);
-                }
-                return bookData;
-            }
+            const response = await fetchWithTimeout(url, { cache: 'no-store' }, url.startsWith(CLOUD_FALLBACK_URL) ? 7000 : 6500);
+            if (response.ok) return await response.json();
         } catch (_) {}
     }
 
@@ -4275,7 +4293,7 @@ async function executeGlobalSearch(requestId = searchRequestId) {
             }
 
             try {
-                const bookData = await fetchBookData(item.id);
+                const bookData = await fetchBookData(item.id, { forSearch: true });
                 if (!Array.isArray(bookData?.pages)) {
                     if (requestId === searchRequestId) failedSearchBookIds.add(item.id);
                     return;
@@ -4923,69 +4941,12 @@ document.addEventListener('keydown', (event) => {
 });
 
 /* ============================================================================
-   JALIS AL-KULAYNI — PERFORMANCE & INDEXEDDB CACHE CORE V12
+   JALIS AL-KULAYNI — PERFORMANCE V12
    ========================================================================== */
 (() => {
     'use strict';
 
-    const PERF = {
-        dbName: 'jalis_alkulaini_cache_v1',
-        dbVersion: 1,
-        store: 'books',
-        memory: new Map(),
-        pending: new Map(),
-        lastUrlSync: 0
-    };
-
-    const safeJson = (value, fallback) => {
-        try { return JSON.parse(value); } catch (_) { return fallback; }
-    };
-
-    function openCacheDB() {
-        if (!('indexedDB' in window)) return Promise.resolve(null);
-        if (PERF.dbPromise) return PERF.dbPromise;
-        PERF.dbPromise = new Promise(resolve => {
-            try {
-                const req = indexedDB.open(PERF.dbName, PERF.dbVersion);
-                req.onupgradeneeded = () => {
-                    const db = req.result;
-                    if (!db.objectStoreNames.contains(PERF.store)) {
-                        db.createObjectStore(PERF.store, { keyPath: 'id' });
-                    }
-                };
-                req.onsuccess = () => resolve(req.result);
-                req.onerror = () => resolve(null);
-            } catch (_) { resolve(null); }
-        });
-        return PERF.dbPromise;
-    }
-
-    async function idbGet(id) {
-        const db = await openCacheDB();
-        if (!db) return null;
-        return new Promise(resolve => {
-            try {
-                const tx = db.transaction(PERF.store, 'readonly');
-                const req = tx.objectStore(PERF.store).get(String(id));
-                req.onsuccess = () => resolve(req.result?.data || null);
-                req.onerror = () => resolve(null);
-            } catch (_) { resolve(null); }
-        });
-    }
-
-    async function idbPut(id, data) {
-        const db = await openCacheDB();
-        if (!db || !data) return false;
-        return new Promise(resolve => {
-            try {
-                const tx = db.transaction(PERF.store, 'readwrite');
-                tx.objectStore(PERF.store).put({ id: String(id), data, savedAt: Date.now() });
-                tx.oncomplete = () => resolve(true);
-                tx.onerror = () => resolve(false);
-                tx.onabort = () => resolve(false);
-            } catch (_) { resolve(false); }
-        });
-    }
+    let lastUrlSync = 0;
 
     function setLibraryStats() {
         const count = Object.keys(allBooksManifest || {}).length;
@@ -4993,60 +4954,6 @@ document.addEventListener('keydown', (event) => {
             el.textContent = count.toLocaleString('ar-IQ');
         });
     }
-
-    const originalFetchBookData = fetchBookData;
-    fetchBookData = async function (bookId) {
-        const id = String(bookId || '').trim();
-        if (!id) throw new Error('معرّف الكتاب فارغ');
-        if (PERF.memory.has(id)) return PERF.memory.get(id);
-        if (PERF.pending.has(id)) return PERF.pending.get(id);
-
-        const task = (async () => {
-            if (window.caches) {
-                try {
-                    const offlineResponse = await caches.match(getOfflineBookCacheUrl(id));
-                    if (offlineResponse) {
-                        const offlineData = await offlineResponse.json();
-                        PERF.memory.set(id, offlineData);
-                        return offlineData;
-                    }
-                } catch (error) {
-                    console.warn('Offline cache lookup failed; trying the network:', error);
-                }
-            }
-            const dbData = await idbGet(id);
-            if (dbData?.pages) {
-                PERF.memory.set(id, dbData);
-                void cacheBookPayload(id, dbData).then(() => syncOfflineBookButtons(id))
-                    .catch(error => console.warn('Auto-caching book offline failed:', error));
-                return dbData;
-            }
-
-            try {
-                const old = localStorage.getItem(`book_pages_${id}`);
-                const parsed = safeJson(old, null);
-                if (parsed?.length) {
-                    const data = { pages: parsed };
-                    PERF.memory.set(id, data);
-                    void idbPut(id, data);
-                    void cacheBookPayload(id, data).then(() => syncOfflineBookButtons(id))
-                        .catch(error => console.warn('Auto-caching book offline failed:', error));
-                    return data;
-                }
-            } catch (_) {}
-
-            const data = await originalFetchBookData(id);
-            PERF.memory.set(id, data);
-            void idbPut(id, data);
-            void cacheBookPayload(id, data).then(() => syncOfflineBookButtons(id))
-                .catch(error => console.warn('Auto-caching book offline failed:', error));
-            return data;
-        })();
-
-        PERF.pending.set(id, task);
-        try { return await task; }
-        finally { PERF.pending.delete(id); }
-    };
 
     let pageFrame = 0;
     const originalRenderCurrentPage = renderCurrentPage;
@@ -5079,8 +4986,8 @@ document.addEventListener('keydown', (event) => {
     const originalSyncReaderUrl = syncReaderUrl;
     syncReaderUrl = function (pageIndex = currentPageIndex, replace = true) {
         const now = performance.now();
-        if (now - PERF.lastUrlSync < 80) return;
-        PERF.lastUrlSync = now;
+        if (now - lastUrlSync < 80) return;
+        lastUrlSync = now;
         return originalSyncReaderUrl(pageIndex, replace);
     };
 

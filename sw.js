@@ -1,7 +1,6 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v1";
-const BOOKS_CACHE = "jal5is-offline-books-v1";
+const APP_SHELL_CACHE = "jal5is-app-shell-v2";
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
@@ -10,7 +9,16 @@ const APP_SHELL_FILES = [
     "./remote-control.js",
     "./timer.js",
     "./timer.css",
-    "./remote-config.json"
+    "./remote-config.json",
+    // Keep in sync with MANIFEST_FILES in main.js.
+    "./manifest.json",
+    "./data/manifests/root/manifest_2.json",
+    "./data/manifests/data/manifest_2.json",
+    "./data/manifests/data3/manifest.json",
+    "./data/manifests/data3/manifest_3.json",
+    "./data/manifests/data4/manifest_4.json",
+    "./data/manifests/data5/manifest_5.json",
+    "./data/manifests/data6/manifest_6.json"
 ];
 
 self.addEventListener("install", event => {
@@ -32,52 +40,25 @@ self.addEventListener("activate", event => {
 function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-    return relativePath === ""
-        || relativePath === "index.html"
-        || relativePath === "remote-config.json"
+    return APP_SHELL_FILES.includes("./" + relativePath)
         || /\.(?:js|css)$/i.test(relativePath);
 }
 
-function isBookRequest(url) {
-    if (url.origin !== self.location.origin || !/\.json$/i.test(url.pathname)) return false;
-    const appPath = new URL(self.registration.scope).pathname;
-    if (!url.pathname.startsWith(appPath)) return false;
-    const relativePath = url.pathname.slice(appPath.length);
-    return /^(?:data\/books|books)\/.+\.json$/i.test(relativePath);
-}
-
-async function networkFirst(request) {
+async function networkFirst(request, cacheKey) {
     const cache = await caches.open(APP_SHELL_CACHE);
+    let response;
     try {
-        const response = await fetch(request);
-        if (response.ok) {
-            try {
-                await cache.put(request, response.clone());
-            } catch (error) {
-                console.warn("App shell response could not be cached:", error);
-            }
-        }
-        if (response.ok) return response;
+        response = await fetch(request);
     } catch (error) {
-        const cached = await cache.match(request, { ignoreSearch: true });
+        const cached = await cache.match(cacheKey);
         if (cached) return cached;
         throw error;
     }
-    const fallback = await cache.match(request, { ignoreSearch: true });
-    return fallback || fetch(request);
-}
-
-async function cacheFirstBook(request) {
-    const cache = await caches.open(BOOKS_CACHE);
-    const cached = await cache.match(request, { ignoreSearch: true });
-    if (cached) return cached;
-    const response = await fetch(request);
-    if (response.ok) {
-        try {
-            await cache.put(request, response.clone());
-        } catch (error) {
-            console.warn("Book response could not be cached:", error);
-        }
+    if (!response.ok) return (await cache.match(cacheKey)) || response;
+    try {
+        await cache.put(cacheKey, response.clone());
+    } catch (error) {
+        console.warn("App shell response could not be cached:", error);
     }
     return response;
 }
@@ -85,9 +66,8 @@ async function cacheFirstBook(request) {
 self.addEventListener("fetch", event => {
     if (event.request.method !== "GET") return;
     const url = new URL(event.request.url);
-    if (isBookRequest(url)) {
-        event.respondWith(cacheFirstBook(event.request));
-    } else if (isAppShellRequest(url)) {
-        event.respondWith(networkFirst(event.request));
-    }
+    // Book JSON bypasses the worker. Only the explicit save action stores it.
+    if (!isAppShellRequest(url)) return;
+    url.search = "";
+    event.respondWith(networkFirst(event.request, url.href));
 });

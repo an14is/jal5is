@@ -804,14 +804,16 @@
 
   async function appendBookToPrimaryManifest(slug, entry) {
     const url = contentsUrl(state.settings, MANIFEST_PATH);
-    const payload = await request(url);
-    if (!payload || typeof payload.content !== "string" || typeof payload.sha !== "string") {
+    const metadata = await request(url, { cache: "no-store" });
+    if (typeof metadata?.sha !== "string" || !metadata.sha) {
       throw new Error("تعذّرت قراءة الفهرس الأساسي لإضافة الكتاب.");
     }
-    let manifest;
-    try {
-      manifest = JSON.parse(decodeBase64Utf8(payload.content));
-    } catch {
+    // GitHub omits inline content for files over 1 MB. Keep the SHA for the guarded PUT.
+    const manifest = await request(url, {
+      cache: "no-store",
+      headers: { Accept: "application/vnd.github.raw+json" },
+    });
+    if (!manifest) {
       throw new Error("ملف manifest.json ليس JSON صالحاً؛ أُبقي ملف الكتاب المرفوع دون تغيير.");
     }
     if (Array.isArray(manifest)) {
@@ -831,7 +833,7 @@
       body: JSON.stringify({
         message: `إضافة كتاب ${entry.title} إلى الفهرس`,
         content: encodeUtf8Base64(JSON.stringify(manifest, null, 2) + "\n"),
-        sha: payload.sha,
+        sha: metadata.sha,
         branch: state.settings.branch,
       }),
     });

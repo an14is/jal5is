@@ -14,6 +14,9 @@ const MANIFEST_FILES = [
     "./data/manifests/data6/manifest_6.json"
 ];
 
+// Populated by scripts/mirror-covers.mjs. Keys are original manifest cover URLs.
+const LOCAL_BOOK_COVERS = {};
+
 // Both manifest_2 files list the same 31 IDs. Only these files live in data/
 // (including the 847-page edition of mqna_01). The rest live in root/.
 const MANIFEST_2_DATA_IDS = new Set([
@@ -1179,8 +1182,13 @@ function getBookGroupCoverOverride(groupTitle, booksInGroup = []) {
     ]);
 }
 
+function getBuiltInCover(book) {
+    const url = String(book?.cover || '').trim();
+    return LOCAL_BOOK_COVERS[url] || url;
+}
+
 function getBuiltInGroupCover(booksInGroup) {
-    return booksInGroup.find(book => book.cover?.trim())?.cover.trim() || '';
+    return getBuiltInCover(booksInGroup.find(book => book.cover?.trim()));
 }
 
 function getBookGroupCover(groupTitle, booksInGroup) {
@@ -1615,7 +1623,7 @@ function openVolumesModal(seriesTitle, volumesList) {
     volumesList.forEach(vol => {
         let volNum = getVolumeNumber(vol);
         let volLabel = (volNum !== 999 && !isNaN(volNum)) ? `الجزء ${volNum} — ${displayTitle}` : displayTitle;
-        const volumeCover = coverOverride || String(vol.cover || '').trim() || groupCover;
+        const volumeCover = coverOverride || getBuiltInCover(vol) || groupCover;
         const volumeCoverHtml = volumeCover
             ? `<img class="volume-override-cover" src="${escapeHtml(volumeCover)}" alt="${escapeHtml(displayTitle)}" loading="lazy">`
             : '<i class="fas fa-book text-gold" aria-hidden="true"></i>';

@@ -3,6 +3,8 @@ package io.jal5is.app;
 import android.Manifest;
 import android.app.DownloadManager;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -20,6 +22,8 @@ import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -33,10 +37,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int WRITE_PERMISSION_REQUEST = 42;
+    private static final int FILE_CHOOSER_REQUEST = 43;
     private static final String SITE_HOST = "jalisalkulayni-maker.github.io";
     private static final String SAVE_SCRIPT =
             "(function(){if(window.__khizanatSaveHook)return;window.__khizanatSaveHook=true;" +
@@ -50,6 +57,7 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private PendingImage pendingImage;
+    private ValueCallback<Uri[]> fileCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,6 +87,22 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         webView.addJavascriptInterface(new ImageBridge(), "AndroidImageBridge");
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(
+                    WebView view, ValueCallback<Uri[]> callback, FileChooserParams params
+            ) {
+                if (!"admin".equals(BuildConfig.FLAVOR)) return false;
+                finishFileChooser(null);
+                fileCallback = callback;
+                try {
+                    startActivityForResult(filePickerIntent(params), FILE_CHOOSER_REQUEST);
+                } catch (ActivityNotFoundException | SecurityException error) {
+                    finishFileChooser(null);
+                    Toast.makeText(MainActivity.this, "تعذر فتح منتقي الملفات", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+
             @Override
             public boolean onCreateWindow(
                     WebView view,
@@ -138,6 +162,54 @@ public class MainActivity extends Activity {
         });
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
                 enqueueDownload(url, userAgent, contentDisposition, mimeType));
+    }
+
+    private static Intent filePickerIntent(WebChromeClient.FileChooserParams params) {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        LinkedHashSet<String> types = new LinkedHashSet<>();
+        for (String accept : params.getAcceptTypes()) {
+            for (String token : accept.split(",")) {
+                String type = token.trim().toLowerCase(Locale.ROOT);
+                if (type.equals(".json") || type.equals("application/json")) {
+                    // Document providers sometimes expose JSON as text or generic data.
+                    types.add("application/json");
+                    types.add("text/plain");
+                    types.add("application/octet-stream");
+                } else if (type.startsWith(".")) {
+                    String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.substring(1));
+                    if (mime != null) types.add(mime);
+                } else if (type.contains("/")) {
+                    types.add(type);
+                }
+            }
+        }
+        picker.setType(types.size() == 1 ? types.iterator().next() : "*/*");
+        if (types.size() > 1) picker.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+        picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        return picker;
+    }
+
+    private void finishFileChooser(Uri[] files) {
+        ValueCallback<Uri[]> callback = fileCallback;
+        fileCallback = null;
+        if (callback != null) callback.onReceiveValue(files);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FILE_CHOOSER_REQUEST || fileCallback == null) return;
+        ArrayList<Uri> files = new ArrayList<>();
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            int count = clip == null ? 1 : clip.getItemCount();
+            for (int i = 0; i < count; i++) {
+                Uri uri = clip == null ? data.getData() : clip.getItemAt(i).getUri();
+                if (uri != null && "content".equals(uri.getScheme())) files.add(uri);
+            }
+        }
+        finishFileChooser(files.isEmpty() ? null : files.toArray(new Uri[0]));
     }
 
     private void loadStartPage() {
@@ -335,7 +407,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
+        if (fileCallback != null) {
+            finishFileChooser(null);
+        } else if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
@@ -344,6 +418,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        finishFileChooser(null);
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidImageBridge");
             webView.destroy();

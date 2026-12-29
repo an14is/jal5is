@@ -59,8 +59,8 @@
     "offlineSave": true
   },
   "splash": {
-    "enabled": false,
-    "videoUrl": "",
+    "enabled": true,
+    "videoUrl": "assets/splash/4c8ceb1c-7719-47e1-afbd-b6012d448ff8.mp4",
     "maxDurationMs": 6000
   },
   "analytics": {

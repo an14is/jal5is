@@ -708,6 +708,17 @@ a {
     align-items: center;
     gap: 2px;
 }
+.reader-top-actions .offline-reader-btn {
+    width: auto;
+    min-width: 36px;
+    padding: 0 7px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-cairo);
+    font-size: 10px;
+    white-space: nowrap;
+}
 .reader-progress-line {
     height: 2px;
     background: rgba(255, 255, 255, 0.08);
@@ -1919,6 +1930,10 @@ body.comparison-open .reader-paper-section {
     margin-bottom: 8px;
 }
 .hero-slide-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     background: var(--gold-dim);
     border: 1px solid var(--gold-border);
     color: var(--gold-bright);
@@ -1927,6 +1942,7 @@ body.comparison-open .reader-paper-section {
     font-family: var(--font-cairo);
     font-size: 10px;
     font-weight: bold;
+    white-space: nowrap;
 }
 .hero-indicators {
     position: absolute;
@@ -2091,8 +2107,8 @@ body.comparison-open .reader-paper-section {
     top: 7px;
     right: 7px;
     z-index: 4;
-    width: 27px;
-    height: 27px;
+    width: 28px;
+    height: 28px;
     border: 1px solid rgba(212, 175, 55, 0.3);
     background: var(--surface-glass-strong);
     color: var(--text-muted);
@@ -2111,19 +2127,18 @@ body.comparison-open .reader-paper-section {
     top: 7px;
     left: 7px;
     z-index: 4;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 27px;
-    padding: 0 7px;
-    border: 1px solid var(--surface-border);
-    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid rgba(212, 175, 55, 0.3);
+    border-radius: 50%;
     background: var(--surface-glass-strong);
     color: var(--text-muted);
-    font: 700 7.5px var(--font-cairo);
     backdrop-filter: blur(5px);
 }
-.book-offline-btn i { font-size: 10px; }
+.book-offline-btn i { font-size: 11px; }
 .book-offline-btn.is-saved {
     border-color: rgba(76, 175, 80, 0.55);
     background: rgba(36, 116, 63, 0.92);
@@ -2743,6 +2758,61 @@ body.comparison-open .reader-paper-section {
 
 /* ==================== استجابة الشاشات (Responsive Media Queries) ==================== */
 @media (max-width: 640px) {
+    #homeView > .royal-header {
+        padding: calc(10px + var(--safe-top)) 14px 8px;
+    }
+    #homeView > .royal-header .header-brand-wrap > .tag-gold {
+        display: none;
+    }
+    #homeView .header-brand-wrap > div:nth-child(2) {
+        flex-wrap: nowrap !important;
+        gap: 6px !important;
+    }
+    #homeView .header-brand-wrap .main-title {
+        margin: 0;
+        font-size: 16px;
+        white-space: nowrap;
+    }
+    #homeView .v10-library-status {
+        flex-shrink: 0;
+        padding: 3px 8px;
+        font-size: 9.5px;
+    }
+    #homeView .header-actions-v2 .icon-btn {
+        width: 34px;
+        height: 34px;
+    }
+    #homeView > .slider-container {
+        padding-bottom: 8px !important;
+    }
+    #homeView .v2-continue-section {
+        padding: 0 14px 8px;
+    }
+    #homeView .v2-section-head {
+        margin-bottom: 4px;
+    }
+    #homeView .v2-section-head > div > .tag-gold,
+    #homeView .section-toolbar-row > div:first-child > .tag-gold {
+        display: none;
+    }
+    #homeView .v2-section-head h3 {
+        margin: 0;
+    }
+    #homeView .section-toolbar-row {
+        align-items: center;
+        gap: 6px;
+        padding: 0 14px 6px;
+    }
+    #homeView .daily-hadith-card-btn {
+        width: auto !important;
+        min-width: max-content;
+        flex-shrink: 0;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 11px;
+    }
     .books-grid-container { gap: 8px; padding: 0 14px; }
     .book-card { padding: 7px; }
     .book-info h4 { font-size: 10.5px; }
@@ -2758,7 +2828,7 @@ body.comparison-open .reader-paper-section {
     .guide-badge-name { display: none; }
     .continue-reading-main { gap: 6px; grid-template-columns: 20px minmax(0, 1fr) auto; }
     .continue-reading-action { padding: 6px 7px; }
-    .book-offline-btn { max-width: calc(100% - 38px); }
+    .book-offline-btn { max-width: none; }
     .floating-guide-container {
         left: 12px;
         right: auto;
@@ -2779,6 +2849,15 @@ body.comparison-open .reader-paper-section {
         width: 34px;
         height: 34px;
         font-size: 15px;
+    }
+    .reader-top-actions .offline-reader-btn {
+        width: auto;
+        min-width: 34px;
+        padding: 0 5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 9px;
     }
 
     /* شريط القارئ السفلي المتجاوب لمنع التفاف أزرار التنقل */

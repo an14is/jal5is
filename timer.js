@@ -7,6 +7,7 @@
     const RING_CIRCUMFERENCE = 2 * Math.PI * 126;
     const defaultHadith = "لا تزول قدما عبد يوم القيامة حتى يُسأل عن أربع: عن عمره فيما أفناه، وعن شبابه فيما أبلاه، وعن ماله من أين اكتسبه وفيما أنفقه، وعن حبّنا أهل البيت.";
     const defaultHadithSource = "الخصال للشيخ الصدوق، حديث السؤال عن أربع";
+    const defaultUnavailableAudioMessage = "سيتم توفير هذا المقطع الصوتي قريباً";
     const illustrations = {
         hourglass: '<svg viewBox="0 0 100 120" class="timer-hourglass-svg"><path class="hourglass-frame" d="M22 8h56M22 112h56M28 10c0 25 11 30 22 50-11 20-22 25-22 50m44-100c0 25-11 30-22 50 11 20 22 25 22 50"/><path class="hourglass-sand-top" d="M34 20h32c-1 12-7 18-16 28-9-10-15-16-16-28Z"/><path class="hourglass-sand-bottom" d="M34 100h32c-1-12-7-18-16-28-9 10-15 16-16 28Z"/><path class="hourglass-stream" d="M50 51v18"/></svg>',
         lantern: '<svg viewBox="0 0 100 120" class="timer-lantern-svg"><path d="M50 5v12M39 17h22l-5 12H44zM31 31h38l8 12v49l-8 13H31l-8-13V43z"/><path class="lantern-glow" d="M50 40c-12 15-13 27 0 43 13-16 12-28 0-43Z"/><path d="M28 51h44M28 78h44M39 105v8h22v-8"/></svg>',
@@ -22,6 +23,7 @@
         theme: "hourglass",
         customImageUrl: "",
         audios: [],
+        unavailableAudioMessage: defaultUnavailableAudioMessage,
         hadithText: defaultHadith,
         hadithSource: defaultHadithSource,
         chimeEnabled: true,
@@ -192,6 +194,9 @@
         timer.customImageUrl = validHttpUrl(config.customImageUrl);
         timer.hadithText = typeof config.hadithText === "string" && config.hadithText.trim() ? config.hadithText.trim() : defaultHadith;
         timer.hadithSource = typeof config.hadithSource === "string" ? config.hadithSource.trim() : defaultHadithSource;
+        timer.unavailableAudioMessage = typeof config.unavailableAudioMessage === "string" && config.unavailableAudioMessage.trim()
+            ? config.unavailableAudioMessage.trim()
+            : defaultUnavailableAudioMessage;
         timer.audios = Array.isArray(config.audios) ? config.audios : [];
         const title = getElement("timerView")?.querySelector(".main-title");
         if (title && typeof config.title === "string" && config.title.trim()) title.textContent = config.title.trim();
@@ -349,7 +354,7 @@
         audio.removeAttribute("src");
         timer.audioReady = false;
         if (!url) {
-            if (notice) notice.textContent = index === "" ? "اختر مقطعاً للاستماع أثناء المطالعة." : "هذا المقطع غير متاح حالياً؛ يمكن إضافة رابط البث من الإعدادات.";
+            if (notice) notice.textContent = index === "" ? "اختر مقطعاً للاستماع أثناء المطالعة." : timer.unavailableAudioMessage;
             updateAudioState();
             return;
         }

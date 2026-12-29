@@ -1002,7 +1002,7 @@ function offlineBookButton(bookId, compact = false) {
     const className = compact ? 'reader-offline-button' : 'book-offline-btn';
     const icon = saved ? 'fa-circle-check' : 'fa-cloud-arrow-down';
     const label = saved ? 'محفوظ بدون نت ✓' : 'حفظ بدون إنترنت';
-    return `<button type="button" class="${className} ${saved ? 'is-saved' : ''}" data-book-id="${escapeHtml(bookId)}" onclick="toggleOfflineBook('${escapeJsAttr(bookId)}', event)" title="${label}" aria-label="${label}"><i class="fas ${icon}"></i>${compact ? '' : `<span>${label}</span>`}</button>`;
+    return `<button type="button" class="${className} ${saved ? 'is-saved' : ''}" data-book-id="${escapeHtml(bookId)}" onclick="toggleOfflineBook('${escapeJsAttr(bookId)}', event)" title="${label}" aria-label="${label}"><i class="fas ${icon}"></i>${compact ? `<span class="offline-reader-label">${label}</span>` : ''}</button>`;
 }
 
 function syncOfflineBookButtons(bookId) {
@@ -1012,7 +1012,7 @@ function syncOfflineBookButtons(bookId) {
         button.classList.toggle('is-saved', saved);
         button.title = saved ? 'محفوظ بدون نت ✓ — اضغط للإزالة' : 'حفظ بدون إنترنت';
         button.setAttribute('aria-label', button.title);
-        button.innerHTML = `<i class="fas ${saved ? 'fa-circle-check' : 'fa-cloud-arrow-down'}"></i>${button.classList.contains('book-offline-btn') ? `<span>${saved ? 'محفوظ بدون نت ✓' : 'حفظ بدون إنترنت'}</span>` : ''}`;
+        button.innerHTML = `<i class="fas ${saved ? 'fa-circle-check' : 'fa-cloud-arrow-down'}"></i>${button.classList.contains('offline-reader-btn') ? `<span class="offline-reader-label">${saved ? 'محفوظ بدون نت ✓' : 'حفظ بدون إنترنت'}</span>` : ''}`;
     });
     const offlineChip = document.querySelector('#homeCategoryPills [data-home-filter="offline"]');
     if (offlineChip) offlineChip.textContent = `المحفوظة بدون نت (${getOfflineBookIds().length})`;
@@ -1245,7 +1245,7 @@ function processAndRenderBooks(data) {
                     <span class="hero-slide-tag">${escapeHtml(groupCategory)}</span>
                     <h4 class="hero-slide-title">${escapeHtml(groupTitle)}</h4>
                     <p class="hero-slide-desc">${escapeHtml(subtitle)}</p>
-                    <button class="hero-slide-btn">مطالعة وبحث</button>
+                    <button class="hero-slide-btn"><i class="fas fa-book-open" aria-hidden="true"></i> مطالعة وبحث</button>
                 </div>
             `;
             attachTactilePhysics(slide);

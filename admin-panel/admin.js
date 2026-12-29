@@ -229,6 +229,7 @@
     setValue("timer-image-url", timer.customImageUrl);
     setValue("timer-hadith-text", timer.hadithText);
     setValue("timer-hadith-source", timer.hadithSource);
+    setValue("timer-unavailable-audio-message", timer.unavailableAudioMessage || "سيتم توفير هذا المقطع الصوتي قريباً");
 
     const analytics = config.analytics && typeof config.analytics === "object" ? config.analytics : {};
     setValue("analytics-ga-measurement-id", analytics.gaMeasurementId);
@@ -445,6 +446,7 @@
       customImageUrl: element("timer-image-url").value.trim(),
       hadithText: element("timer-hadith-text").value.trim(),
       hadithSource: element("timer-hadith-source").value.trim(),
+      unavailableAudioMessage: element("timer-unavailable-audio-message").value.trim() || "سيتم توفير هذا المقطع الصوتي قريباً",
       audios: state.editors.audios.map((item, index) => ({
         id: item.id || `audio-${index + 1}`,
         title: item.title.trim(),

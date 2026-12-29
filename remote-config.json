@@ -102,9 +102,16 @@
   },
   "dailyHadiths": [],
   "bookCoverOverrides": {
-    "الاستبصار": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/1000065317-jpg-1798510134791.jpg"
+    "الاستبصار": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/1000065317-jpg-1798510134791.jpg",
+    "الاسرار الفاطميه": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/book-1798514610280.jpg",
+    "اعلام الدين في صفات المومنين": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/1000065326-jpg-1798514633548.jpg",
+    "الخرايج و الجرايح": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/book-1798514718283.jpg",
+    "الخصال": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/book-1798514778638.jpg",
+    "الغيبة": "https://raw.githubusercontent.com/jalisalkulayni-maker/jal5is/main/assets/covers/book-1798514874389.webp"
   },
-  "bookTitleOverrides": {},
+  "bookTitleOverrides": {
+    "الغيبة": "الغيبة للطوسي"
+  },
   "featuredBooks": [],
   "hiddenBooks": [],
   "features": {

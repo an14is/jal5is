@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "254211818133",
+    "firebase_url": "https://jal5is-stats-default-rtdb.firebaseio.com",
+    "project_id": "jal5is-stats",
+    "storage_bucket": "jal5is-stats.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:254211818133:android:5b82919f9e33c441e8519c",
+        "android_client_info": {
+          "package_name": "io.jal5is.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5rY_QRCsyHWz6xyGPbRj4mxt1mkPWuyM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

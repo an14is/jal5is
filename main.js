@@ -55,6 +55,7 @@ let failedSearchBookIds = new Set();
 // متغيرات التحديد والتحقيق والمقارنة
 let savedSelectionRange = null;
 let savedSelectionText = "";
+let savedSelectionOffsets = null;
 let pinnedComparisonData = null;
 let currentPreviewState = null;
 let isZenModeActive = false;
@@ -67,6 +68,8 @@ let dailyHadithCollection = [];
 let currentDailyHadith = null;
 let hadithIntervalTimer = null;
 let isDeepSearching = false;
+let remoteBookControls = {};
+let libraryManifestReady = false;
 
 let savedScrollPosition = 0;
 let currentActiveSearchHighlight = "";
@@ -994,6 +997,7 @@ async function cacheBookPayload(bookId, bookData, sourceUrl = '') {
 }
 
 function offlineBookButton(bookId, compact = false) {
+    if (window.Jal5isRemoteConfig?.config?.features?.offlineSave === false) return '';
     const saved = isBookSavedOffline(bookId);
     const className = compact ? 'reader-offline-button' : 'book-offline-btn';
     const icon = saved ? 'fa-circle-check' : 'fa-cloud-arrow-down';
@@ -1017,6 +1021,10 @@ function syncOfflineBookButtons(bookId) {
 
 async function toggleOfflineBook(bookId, event) {
     event?.stopPropagation();
+    if (window.Jal5isRemoteConfig?.config?.features?.offlineSave === false) {
+        showToast('ميزة الحفظ دون إنترنت غير متاحة حالياً', 'fa-triangle-exclamation');
+        return;
+    }
     if (!bookId) return;
     let cache = null;
     try {
@@ -1107,6 +1115,7 @@ async function loadLibraryManifest() {
 
         if (Object.keys(allBooksManifest).length === 0) throw new Error('لم يتم العثور على أي بيانات في ملفات manifest');
 
+        libraryManifestReady = true;
         processAndRenderBooks(allBooksManifest);
         restorePinnedComparisonFromStorage();
 
@@ -1142,7 +1151,13 @@ function processAndRenderBooks(data) {
     if (track) track.innerHTML = "";
     if (indicators) indicators.innerHTML = "";
 
-    const bookKeys = Object.keys(data);
+    const hiddenTitles = new Set((Array.isArray(remoteBookControls.hiddenBooks) ? remoteBookControls.hiddenBooks : [])
+        .map(item => typeof item === 'string' ? item.trim() : '').filter(Boolean));
+    const bookKeys = Object.keys(data).filter(bookId => {
+        const book = data[bookId];
+        return !hiddenTitles.has(String(book?.title || '').trim())
+            && !hiddenTitles.has(String(getGroupName(book, bookId) || '').trim());
+    });
     searchIndex = [];
     allBookGroupsMap = {};
 
@@ -1193,10 +1208,16 @@ function processAndRenderBooks(data) {
         const isSeries = booksInGroup.length > 1;
         const isPdfManuscript = !!mainBook.pdf_url;
 
-        let coverSrc = "";
-        for (let b of booksInGroup) {
-            let candidate = (b.cover || "").trim();
-            if (candidate !== "") { coverSrc = candidate; break; }
+        const coverOverrides = remoteBookControls.bookCoverOverrides || {};
+        const matchingOverride = booksInGroup
+            .map(book => coverOverrides[String(book.title || '').trim()])
+            .find(value => typeof value === 'string' && value.trim());
+        let coverSrc = typeof matchingOverride === 'string' ? matchingOverride.trim() : "";
+        if (!coverSrc) {
+            for (const book of booksInGroup) {
+                const candidate = (book.cover || "").trim();
+                if (candidate) { coverSrc = candidate; break; }
+            }
         }
 
         let coverHtml = createCoverHtml(coverSrc, groupTitle, isPdfManuscript, groupCategory);
@@ -1205,7 +1226,9 @@ function processAndRenderBooks(data) {
             : (isSeries ? `${booksInGroup.length} أجزاء / مجلدات` : `${mainBook.total_pages || 0} صفحة`);
 
         let cleanTitleForSearch = normalizeArabicText(groupTitle);
-        let isFeatured = cleanTitleForSearch.includes("الهجوم") ||
+        const featuredTitles = Array.isArray(remoteBookControls.featuredBooks) ? remoteBookControls.featuredBooks : [];
+        let isFeatured = featuredTitles.includes(groupTitle) || featuredTitles.includes(mainBook.title) ||
+            cleanTitleForSearch.includes("الهجوم") ||
             cleanTitleForSearch.includes("نعماني") ||
             cleanTitleForSearch.includes("الكافي") ||
             cleanTitleForSearch.includes("سجاديه") ||
@@ -1272,6 +1295,22 @@ function processAndRenderBooks(data) {
     renderSearchFilterPills(allBookGroupsMap);
     renderContinueReading();
     if (heroCount > 0) setupHeroSlider(heroCount);
+}
+
+function applyRemoteBookControls(config) {
+    remoteBookControls = config && typeof config === 'object' ? config : {};
+    const offlineButton = document.querySelector('.offline-reader-btn');
+    if (offlineButton) offlineButton.hidden = remoteBookControls.features?.offlineSave === false;
+    if (libraryManifestReady && Object.keys(allBooksManifest).length) processAndRenderBooks(allBooksManifest);
+}
+
+function applyRemoteDailyHadiths(items) {
+    const customItems = Array.isArray(items) ? items.filter(item =>
+        item && typeof item.text === 'string' && item.text.trim()
+    ).map(item => ({ text: item.text.trim(), source: String(item.source || '').trim() })) : [];
+    if (!customItems.length) return;
+    dailyHadithCollection = customItems;
+    loadRandomDailyHadith();
 }
 
 function renderHomeCategoryPills(categoriesCount) {
@@ -1744,59 +1783,6 @@ function getChapterTitleForContentBlock(contentDiv, block, fallbackTitle = '') {
     return nearestHeading?.textContent.trim() || fallbackTitle;
 }
 
-function addHadithCardButtons(contentDiv, bookTitle, chapterTitle, pageNumber) {
-    if (!contentDiv) return;
-    const paragraphs = Array.from(contentDiv.querySelectorAll('p, blockquote, li'));
-    const hadithBlocks = Array.from(contentDiv.querySelectorAll('.hadith'));
-    const fallbackBlocks = hadithBlocks.length
-        ? hadithBlocks.filter(block => {
-            const parentHadith = block.parentElement.closest('.hadith');
-            return !parentHadith || parentHadith === contentDiv;
-        })
-        : Array.from(contentDiv.querySelectorAll('.hadith-text, .paragraph'));
-    const candidates = paragraphs.length ? paragraphs : fallbackBlocks;
-    const blocks = candidates.filter(block =>
-        !candidates.some(other => other !== block && block.contains(other)));
-    blocks.forEach(block => {
-        if (block.dataset.cardStudioReady === '1' ||
-            block.closest('.fnote, .footnote, .hawamish, .margin, .note')) return;
-        const text = block.textContent.trim();
-        if (text.length < 45 ||
-            (text.length < 85 && /^(?:والحمد لله|تم(?:ت)?(?: بحمد الله)?|انتهى|آخر الكتاب|والسلام عليكم)/.test(text))) return;
-        block.dataset.cardStudioReady = '1';
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'hadith-card-trigger';
-        button.textContent = 'بطاقة';
-        button.setAttribute('aria-label', 'إنشاء بطاقة لهذا النص');
-        const blockChapterTitle = getChapterTitleForContentBlock(contentDiv, block, chapterTitle);
-        button.addEventListener('click', event => {
-            event.stopPropagation();
-            const cleanBlock = block.cloneNode(true);
-            cleanBlock.querySelectorAll('.hadith-card-trigger').forEach(trigger => trigger.remove());
-            cleanBlock.querySelectorAll('.footnote-ref, .fnote-ref, [role="doc-noteref"], a[href*="#fn"], a[href*="#footnote"]').forEach(marker => marker.remove());
-            const text = cleanBlock.textContent
-                .replace(/[（(]\s*[0-9٠-٩۰-۹]+\s*[）)]/g, '')
-                .replace(/\s+/g, ' ')
-                .trim();
-            try {
-                localStorage.setItem('jal5is_studio_payload', JSON.stringify({
-                    text,
-                    bookTitle,
-                    chapterTitle: blockChapterTitle,
-                    pageNumber,
-                    returnUrl: window.location.href
-                }));
-            } catch (error) {
-                showToast('تعذر حفظ نص الحديث لفتح الاستوديو', 'fa-triangle-exclamation');
-                return;
-            }
-            window.location.href = './studio.html';
-        });
-        block.appendChild(button);
-    });
-}
-
 function renderCurrentPage() {
     const contentDiv = document.getElementById('pageContent');
     const rangeSlider = document.getElementById('pageRangeSlider');
@@ -1827,6 +1813,7 @@ function renderCurrentPage() {
     } else {
         contentDiv.innerHTML = rawHtml;
     }
+    renderStoredHighlights(contentDiv, pageData);
     currentDeepLinkQuote = "";
 
     window.scrollTo(0, 0);
@@ -1841,8 +1828,6 @@ function renderCurrentPage() {
     const chapterTitle = getCurrentChapterForPage(displayPage);
     const cleanChapterTitle = String(chapterTitle || '').replace(/^(?:\s*باب\s*[:：]?\s*)+/, '').trim();
     if (chapterSub) chapterSub.textContent = cleanChapterTitle ? `باب: ${cleanChapterTitle}` : "";
-    addHadithCardButtons(contentDiv, currentBookTitle, chapterTitle, displayPage);
-
     syncReaderUrl(currentPageIndex, true);
 
     contentDiv.querySelectorAll('.fnote, .footnote, .hawamish, .margin, .note').forEach(el => {
@@ -2121,7 +2106,15 @@ document.addEventListener('selectionchange', () => {
         document.getElementById('readerView')?.classList.contains('active')) {
         try {
             savedSelectionRange = selection.getRangeAt(0).cloneRange();
-            savedSelectionText = selection.toString().trim();
+            const rawText = selection.toString();
+            const trimmedText = rawText.trim();
+            const pageRange = document.createRange();
+            pageRange.selectNodeContents(pageContent);
+            pageRange.setEnd(savedSelectionRange.startContainer, savedSelectionRange.startOffset);
+            const trimStart = rawText.length - rawText.trimStart().length;
+            const start = pageRange.toString().length + trimStart;
+            savedSelectionText = trimmedText;
+            savedSelectionOffsets = { start, end: start + trimmedText.length };
             toolbar.style.display = 'flex';
         } catch (e) {}
     } else {
@@ -2134,6 +2127,105 @@ document.addEventListener('selectionchange', () => {
         }, 280);
     }
 });
+
+function getPageTextMap(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let text = '';
+    while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.nodeValue) continue;
+        nodes.push({ node, start: text.length, end: text.length + node.nodeValue.length });
+        text += node.nodeValue;
+    }
+    return { nodes, text };
+}
+
+function createRangeFromPageOffsets(root, start, end) {
+    const map = getPageTextMap(root);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > map.text.length) return null;
+    const startNode = map.nodes.find(item => start >= item.start && start < item.end);
+    const endNode = map.nodes.find(item => end > item.start && end <= item.end);
+    if (!startNode || !endNode) return null;
+    const range = document.createRange();
+    range.setStart(startNode.node, start - startNode.start);
+    range.setEnd(endNode.node, end - endNode.start);
+    return range;
+}
+
+function wrapRangeWithHighlight(range, className) {
+    if (!range || range.collapsed) return false;
+    const mark = document.createElement('mark');
+    mark.className = className;
+    try {
+        mark.appendChild(range.extractContents());
+        range.insertNode(mark);
+        return true;
+    } catch (error) {
+        console.warn('Reader highlight could not be rendered:', error);
+        return false;
+    }
+}
+
+function getHighlightPageKey(pageData) {
+    return String(pageData?.page_number || currentPageIndex);
+}
+
+function getStoredHighlights(pageData) {
+    if (!currentBookId) return [];
+    try {
+        const stored = JSON.parse(localStorage.getItem(`reader_highlights_${currentBookId}`) || '{}');
+        const pageKey = getHighlightPageKey(pageData);
+        const highlights = stored[pageKey] || stored[String(currentPageIndex)] || [];
+        return Array.isArray(highlights) ? highlights : [];
+    } catch (error) {
+        console.warn('Reader highlights could not be loaded:', error);
+        return [];
+    }
+}
+
+function renderStoredHighlights(contentDiv, pageData) {
+    getStoredHighlights(pageData).forEach(item => {
+        if (!item || !['hl-yellow', 'hl-green', 'hl-pink'].includes(item.color)) return;
+        let range = createRangeFromPageOffsets(contentDiv, item.start, item.end);
+        if (range && range.toString() === item.text) {
+            wrapRangeWithHighlight(range, item.color);
+            return;
+        }
+        const contentText = getPageTextMap(contentDiv).text;
+        const query = String(item.text || '');
+        const start = query ? contentText.indexOf(query) : -1;
+        if (start >= 0) wrapRangeWithHighlight(createRangeFromPageOffsets(contentDiv, start, start + query.length), item.color);
+    });
+}
+
+function saveHighlight(item) {
+    const pageData = currentBookPages[currentPageIndex - 1];
+    const pageKey = getHighlightPageKey(pageData);
+    const storageKey = `reader_highlights_${currentBookId}`;
+    try {
+        const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
+        const current = Array.isArray(stored[pageKey]) ? stored[pageKey] : [];
+        stored[pageKey] = [...current.filter(existing =>
+            !(existing.start === item.start && existing.end === item.end)
+        ), item];
+        localStorage.setItem(storageKey, JSON.stringify(stored));
+        return true;
+    } catch (error) {
+        console.error('Reader highlight could not be saved:', error);
+        showToast('تعذر حفظ التظليل على هذا الجهاز', 'fa-triangle-exclamation');
+        return false;
+    }
+}
+
+const selectionToolbar = document.getElementById('selectionToolbar');
+if (selectionToolbar) {
+    const preserveSelection = event => {
+        if (event.target.closest('.color-dot, .toolbar-action-btn')) event.preventDefault();
+    };
+    selectionToolbar.addEventListener('pointerdown', preserveSelection);
+    selectionToolbar.addEventListener('mousedown', preserveSelection);
+}
 
 function openSelectedExcerptInStudio() {
     const selectionText = (window.getSelection()?.toString().trim() || savedSelectionText).trim();
@@ -2166,23 +2258,51 @@ function openSelectedExcerptInStudio() {
 }
 
 function applyHighlight(className) {
-    if (!savedSelectionRange) return;
-    const span = document.createElement('span');
-    span.className = className;
-    try {
-        savedSelectionRange.surroundContents(span);
-    } catch (e) {
-        document.execCommand('backColor', false, className === 'hl-yellow' ? '#ffeb3b' : (className === 'hl-green' ? '#4caf50' : '#e91e63'));
+    if (!savedSelectionOffsets || !['hl-yellow', 'hl-green', 'hl-pink'].includes(className)) return;
+    const content = document.getElementById('pageContent');
+    const range = content && createRangeFromPageOffsets(content, savedSelectionOffsets.start, savedSelectionOffsets.end);
+    if (!range) {
+        showToast('تعذر تحديد النص للتظليل؛ أعد تحديده وحاول مجدداً', 'fa-triangle-exclamation');
+        return;
     }
+    const item = { ...savedSelectionOffsets, text: range.toString(), color: className };
+    if (!saveHighlight(item)) return;
+    renderCurrentPage();
     hideSelectionToolbar();
     showToast("تم تظليل النص بنجاح", "fa-highlighter");
 }
 
 function removeHighlight() {
-    if (!savedSelectionRange) return;
-    document.execCommand('removeFormat', false, null);
+    if (!savedSelectionOffsets || !currentBookId) return;
+    const pageData = currentBookPages[currentPageIndex - 1];
+    const pageKey = getHighlightPageKey(pageData);
+    const storageKey = `reader_highlights_${currentBookId}`;
+    try {
+        const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
+        const keys = [pageKey, String(currentPageIndex)];
+        let removed = false;
+        keys.forEach(key => {
+            if (!Array.isArray(stored[key])) return;
+            stored[key] = stored[key].filter(item => {
+                const overlaps = item && Number.isInteger(item.start) && Number.isInteger(item.end)
+                    && item.start < savedSelectionOffsets.end && item.end > savedSelectionOffsets.start;
+                const matches = item && item.text === savedSelectionText;
+                if (overlaps || matches) {
+                    removed = true;
+                    return false;
+                }
+                return true;
+            });
+        });
+        localStorage.setItem(storageKey, JSON.stringify(stored));
+        renderCurrentPage();
+        if (!removed) showToast('لا يوجد تظليل محفوظ على النص المحدد', 'fa-eraser');
+        else showToast('تمت إزالة التظليل', 'fa-eraser');
+    } catch (error) {
+        console.error('Reader highlight could not be removed:', error);
+        showToast('تعذرت إزالة التظليل المحفوظ', 'fa-triangle-exclamation');
+    }
     hideSelectionToolbar();
-    showToast("تمت إزالة التظليل", "fa-eraser");
 }
 
 function searchSelectedTextInLibrary() {

@@ -1540,6 +1540,9 @@ body.comparison-open .reader-paper-section {
     gap: 6px;
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
     z-index: 5000;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
 }
 .color-dot {
     width: 19px;
@@ -1567,34 +1570,14 @@ body.comparison-open .reader-paper-section {
     padding: 4px 6px;
     border-radius: 8px;
     cursor: pointer;
-}
-.hadith-card-trigger {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    margin-inline-start: 8px;
-    padding: 3px 11px;
-    border: 1px solid var(--gold-border);
-    border-radius: 999px;
-    background: var(--gold-dim);
-    color: var(--gold-bright);
-    font-family: inherit;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1.5;
-    vertical-align: middle;
-    cursor: pointer;
-    transition: background .18s ease, border-color .18s ease, transform .18s ease;
-}
-.hadith-card-trigger:hover {
-    background: color-mix(in srgb, var(--gold-main) 22%, transparent);
-    border-color: var(--gold-main);
-    transform: translateY(-1px);
+    touch-action: manipulation;
 }
 .toolbar-action-btn:hover {
     background: var(--gold-dim);
     color: var(--gold-bright);
 }
+.remote-studio-disabled .daily-hadith-card-btn,
+.remote-studio-disabled .selected-excerpt-card-btn { display: none !important; }
 
 /* النوافذ الزجاجية (Modals) */
 .glass-modal {
@@ -2937,8 +2920,6 @@ body.comparison-open .reader-paper-section {
 .remote-maintenance-ornament { display: block; margin-bottom: 18px; color: var(--gold-bright); font-size: 30px; }
 .remote-maintenance-card h1 { margin-bottom: 12px; color: var(--gold-bright); font-size: clamp(21px, 5vw, 30px); }
 .remote-maintenance-card p { color: var(--text-muted); font-size: clamp(14px, 3.5vw, 17px); line-height: 2; }
-.remote-studio-disabled .hadith-card-trigger { display: none !important; }
-
 @media (max-width: 640px) {
     .remote-announcement,
     .remote-update-prompt { align-items: flex-start; flex-wrap: wrap; margin: 10px 14px; padding: 13px; }

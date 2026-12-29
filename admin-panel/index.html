@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#090B0E">
+  <meta name="theme-color" content="#090b0e">
   <meta name="description" content="لوحة الإدارة المستقلة لخزانة علوم العترة">
-  <title>إدارة خزانة العترة</title>
+  <title>إدارة العترة</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./admin.css">
 </head>
@@ -17,30 +17,25 @@
       <h1 id="login-title">إدارة خزانة العترة</h1>
       <p class="muted intro">اتصل بمستودع GitHub لإدارة إعدادات التطبيق عن بُعد.</p>
       <form id="login-form" class="login-card">
-        <label>
-          المستودع <span class="hint">owner/repository</span>
+        <label>المستودع <span class="hint">owner/repository</span>
           <input id="repository" name="repository" value="jalisalkulayni-maker/jal5is" autocomplete="url" required pattern="[^/]+/[^/]+" dir="ltr">
         </label>
-        <label>
-          الفرع
+        <label>الفرع
           <input id="branch" name="branch" value="main" autocomplete="off" required dir="ltr">
         </label>
-        <label>
-          مفتاح GitHub Fine-Grained
+        <label>مفتاح GitHub Fine-Grained
           <input id="token" name="token" type="password" autocomplete="new-password" placeholder="github_pat_…" required dir="ltr">
           <span class="hint">يُحفظ على هذا الجهاز فقط، ولا يُرسل إلا إلى GitHub.</span>
         </label>
-        <label>
-          قفل محلي اختياري — ٤ أرقام
+        <label>قفل محلي اختياري — ٤ أرقام
           <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" placeholder="اتركه فارغاً للتخطي" dir="ltr">
-          <span class="hint">قفل محلي بسيط لهذا الجهاز، وليس بديلاً عن حماية الجهاز.</span>
         </label>
         <p id="login-error" class="form-error" role="alert" hidden></p>
         <button class="button button-gold button-wide" type="submit">
           <span class="button-label">اتصال آمن</span><span class="spinner" aria-hidden="true"></span>
         </button>
       </form>
-      <p class="privacy-note"><span aria-hidden="true">◈</span> لا يُضمّن المفتاح في ملفات التطبيق أو في المستودع.</p>
+      <p class="privacy-note">◈ لا يُضمّن المفتاح في ملفات التطبيق أو المستودع.</p>
     </section>
 
     <section id="lock-screen" class="login-screen" aria-labelledby="lock-title" hidden>
@@ -62,152 +57,217 @@
       <header class="topbar">
         <div class="brand">
           <div class="brand-mark brand-mark-small" aria-hidden="true">خ</div>
-          <div>
-            <p class="eyebrow">خزانة علوم العترة</p>
-            <h1>إدارة خزانة العترة</h1>
-          </div>
+          <div><p class="eyebrow">خزانة علوم العترة</p><h1>إدارة العترة</h1></div>
         </div>
         <div class="top-actions">
           <span id="connection-badge" class="connection-badge"><span class="connection-dot"></span><span>متصل</span></span>
-          <button id="refresh-button" class="button button-outline button-small" type="button" aria-label="تحديث الإعدادات">↻ <span>تحديث</span></button>
-          <button id="logout-button" class="button button-quiet button-small" type="button">تسجيل خروج</button>
+          <button id="refresh-button" class="button button-outline button-small" type="button">↻ تحديث</button>
+          <button id="logout-button" class="button button-quiet button-small" type="button">خروج</button>
         </div>
       </header>
 
       <div class="dashboard-heading">
-        <div>
-          <p class="eyebrow">إعدادات التطبيق المباشرة</p>
-          <h2>مركز التحكم</h2>
-          <p id="last-updated" class="muted small">جارٍ تحميل الإعدادات…</p>
-        </div>
-        <button id="publish-top" class="button button-gold publish-top" type="button">
-          <span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span>
-        </button>
+        <div><p class="eyebrow">تحكم مباشر وآمن</p><h2 id="active-tab-title">الرئيسية</h2><p id="last-updated" class="muted small">جارٍ تحميل الإعدادات…</p></div>
+        <button id="publish-top" class="button button-gold publish-top" type="button"><span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span></button>
       </div>
 
-      <section class="control-card stats-card" aria-labelledby="stats-title">
-        <div class="card-heading">
-          <div class="section-icon" aria-hidden="true">⌁</div>
-          <div><p class="eyebrow">متابعة مباشرة</p><h2 id="stats-title">إحصائيات التطبيق والزوار</h2></div>
-          <button id="stats-refresh" class="button button-outline button-small stats-refresh" type="button">↻ <span>تحديث</span></button>
-        </div>
-        <div class="card-content">
-          <p id="stats-status" class="field-note" role="status" aria-live="polite">جارٍ تحميل الإحصائيات…</p>
-          <div id="stats-grid" class="stats-grid" hidden>
-            <div class="stat-box"><span>تثبيتات التطبيق (APK)</span><strong id="stats-apk-installs">—</strong></div>
-            <div class="stat-box"><span>النشطين اليوم</span><strong id="stats-daily-active">—</strong></div>
-            <div class="stat-box"><span>إجمالي الأجهزة (تطبيق + ويب)</span><strong id="stats-total-installs">—</strong></div>
-          </div>
-        </div>
-      </section>
-
       <form id="config-form">
-        <section class="control-card announcement-card">
-          <div class="card-heading">
-            <div class="section-icon" aria-hidden="true">✦</div>
-            <div><p class="eyebrow">رسائل التطبيق</p><h2>بانر الإعلان والتنبيه</h2></div>
-            <label class="switch" aria-label="تفعيل بانر الإعلان">
-              <input id="announcement-enabled" type="checkbox"><span class="switch-track"></span>
-            </label>
-          </div>
-          <div class="card-content">
-            <div class="field-grid">
-              <label>نمط الإعلان
-                <select id="announcement-style">
-                  <option value="gold">ذهبي فخم</option>
-                  <option value="emerald">زمردي</option>
-                  <option value="alert">تنبيه مهم</option>
-                </select>
-              </label>
-              <label>عنوان الإعلان<input id="announcement-title" type="text" maxlength="180"></label>
+        <section class="tab-panel active" data-panel="home" aria-label="الرئيسية">
+          <section class="control-card stats-card">
+            <div class="card-heading compact-heading">
+              <div><p class="eyebrow">متابعة مباشرة</p><h2>إحصائيات التطبيق والزوار</h2></div>
+              <button id="stats-refresh" class="button button-outline button-small" type="button">↻ تحديث</button>
             </div>
-            <label>نص الإعلان<textarea id="announcement-text" rows="3" maxlength="1200"></textarea></label>
-            <div class="field-grid">
-              <label>نص الزر — اختياري<input id="announcement-button-text" type="text" maxlength="100"></label>
-              <label>رابط الزر — اختياري<input id="announcement-button-url" type="url" dir="ltr" placeholder="https://"></label>
+            <div class="card-content">
+              <p id="stats-status" class="field-note" role="status" aria-live="polite">جارٍ تحميل الإحصائيات…</p>
+              <div id="stats-grid" class="stats-grid" hidden>
+                <div class="stat-box"><span>تثبيتات APK</span><strong id="stats-apk-installs">—</strong></div>
+                <div class="stat-box"><span>النشطين اليوم</span><strong id="stats-daily-active">—</strong></div>
+                <div class="stat-box"><span>إجمالي الأجهزة</span><strong id="stats-total-installs">—</strong></div>
+              </div>
             </div>
-            <div class="inline-controls">
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading">
+              <div class="section-icon">◉</div><div><p class="eyebrow">حالة التطبيق</p><h2>نظرة سريعة</h2></div>
+            </div>
+            <div class="card-content status-overview">
+              <span class="status-chip"><i class="connection-dot"></i> متصل بالمستودع</span>
+              <span id="status-studio" class="status-chip">استوديو البطاقات</span>
+              <span id="status-timer" class="status-chip">المؤقت</span>
+              <span id="status-offline" class="status-chip">الحفظ دون إنترنت</span>
+            </div>
+          </section>
+
+          <section class="control-card maintenance-card">
+            <div class="card-heading">
+              <div class="section-icon">!</div><div><p class="eyebrow">إيقاف مؤقت</p><h2>وضع الصيانة</h2></div>
+              <label class="switch" aria-label="تفعيل وضع الصيانة"><input id="maintenance-enabled" type="checkbox"><span class="switch-track"></span></label>
+            </div>
+            <div class="card-content">
+              <p class="field-note">قفل التطبيق مؤقتاً أثناء الصيانة. استخدم المعاينة لتجاوز القفل.</p>
+              <div class="field-grid">
+                <label>عنوان الصيانة<input id="maintenance-title" type="text" maxlength="180"></label>
+                <label>رسالة الصيانة<input id="maintenance-message" type="text" maxlength="500"></label>
+              </div>
+              <a id="preview-link" class="text-link" href="../?adminBypass=1" target="_blank" rel="noopener noreferrer">↗ معاينة الموقع مع تجاوز الصيانة</a>
+            </div>
+          </section>
+        </section>
+
+        <section class="tab-panel" data-panel="content" aria-label="المحتوى" hidden>
+          <section class="control-card announcement-card">
+            <div class="card-heading">
+              <div class="section-icon">✦</div><div><p class="eyebrow">رسائل التطبيق</p><h2>بانر الإعلان والتنبيه</h2></div>
+              <label class="switch" aria-label="تفعيل بانر الإعلان"><input id="announcement-enabled" type="checkbox"><span class="switch-track"></span></label>
+            </div>
+            <div class="card-content">
+              <div class="field-grid">
+                <label>نمط الإعلان<select id="announcement-style"><option value="gold">ذهبي فخم</option><option value="emerald">زمردي</option><option value="alert">تنبيه مهم</option></select></label>
+                <label>عنوان الإعلان<input id="announcement-title" type="text" maxlength="180"></label>
+              </div>
+              <label>نص الإعلان<textarea id="announcement-text" rows="3" maxlength="1200"></textarea></label>
+              <div class="field-grid">
+                <label>نص الزر<input id="announcement-button-text" type="text" maxlength="100"></label>
+                <label>رابط الزر<input id="announcement-button-url" type="url" dir="ltr" placeholder="https://"></label>
+              </div>
               <label class="switch-row"><span>السماح بإخفاء الإعلان</span><span class="switch"><input id="announcement-dismissible" type="checkbox"><span class="switch-track"></span></span></label>
-              <button id="new-announcement" class="button button-outline" type="button">توليد إعلان جديد (إظهار للجميع)</button>
+              <div class="inline-controls"><button id="new-announcement" class="button button-outline" type="button">توليد معرّف إعلان جديد</button><p class="field-note">المعرّف: <code id="announcement-id">—</code></p></div>
             </div>
-            <p class="field-note">المعرّف الحالي: <code id="announcement-id">—</code></p>
-          </div>
-        </section>
+          </section>
 
-        <section class="control-card">
-          <div class="card-heading">
-            <div class="section-icon" aria-hidden="true">۞</div>
-            <div><p class="eyebrow">نور الرواية</p><h2>حديث اليوم المثبّت <span class="subtitle">(كلامكم نور)</span></h2></div>
-            <label class="switch" aria-label="تفعيل حديث اليوم">
-              <input id="hadith-enabled" type="checkbox"><span class="switch-track"></span>
-            </label>
-          </div>
-          <div class="card-content">
-            <label>نص الحديث<textarea id="hadith-text" rows="4" maxlength="3000"></textarea></label>
-            <label>المصدر<input id="hadith-source" type="text" maxlength="240"></label>
-          </div>
-        </section>
-
-        <section class="control-card maintenance-card">
-          <div class="card-heading">
-            <div class="section-icon" aria-hidden="true">!</div>
-            <div><p class="eyebrow">إيقاف مؤقت</p><h2>وضع الصيانة</h2></div>
-            <label class="switch" aria-label="تفعيل وضع الصيانة">
-              <input id="maintenance-enabled" type="checkbox"><span class="switch-track"></span>
-            </label>
-          </div>
-          <div class="card-content">
-            <p class="field-note">قفل التطبيق مؤقتاً أثناء الصيانة. استخدم رابط المعاينة لتجاوز القفل على الموقع.</p>
-            <div class="field-grid">
-              <label>عنوان الصيانة<input id="maintenance-title" type="text" maxlength="180"></label>
-              <label>رسالة الصيانة<input id="maintenance-message" type="text" maxlength="500"></label>
+          <section class="control-card">
+            <div class="card-heading">
+              <div class="section-icon">۞</div><div><p class="eyebrow">نور الرواية</p><h2>حديث اليوم المثبّت</h2></div>
+              <label class="switch" aria-label="تفعيل حديث اليوم"><input id="hadith-enabled" type="checkbox"><span class="switch-track"></span></label>
             </div>
-            <a id="preview-link" class="text-link" href="?adminBypass=1" target="_blank" rel="noopener noreferrer">↗ معاينة الموقع مع تجاوز الصيانة</a>
-          </div>
-        </section>
-
-        <section class="control-card">
-          <div class="card-heading">
-            <div class="section-icon" aria-hidden="true">◉</div>
-            <div><p class="eyebrow">مساحات وروابط</p><h2>الميزات والقناة</h2></div>
-          </div>
-          <div class="card-content">
-            <label class="switch-row feature-toggle"><span><strong>استوديو البطاقات</strong><small>إتاحة ميزة إنشاء البطاقات داخل التطبيق</small></span><span class="switch"><input id="studio-enabled" type="checkbox"><span class="switch-track"></span></span></label>
-            <div class="field-grid">
-              <label>اسم القناة<input id="channel-label" type="text" maxlength="120"></label>
-              <label>رابط القناة<input id="channel-url" type="url" dir="ltr" placeholder="https://"></label>
+            <div class="card-content">
+              <label>نص الحديث<textarea id="hadith-text" rows="4" maxlength="3000"></textarea></label>
+              <label>المصدر<input id="hadith-source" type="text" maxlength="240"></label>
             </div>
-          </div>
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">✧</div><div><p class="eyebrow">كلامكم نور</p><h2>إدارة الأحاديث المخصّصة</h2></div></div>
+            <div class="card-content">
+              <p class="field-note">تُضاف هذه الروايات إلى مجموعة الإشراقات اليومية، ويمكن تعديلها أو حذفها قبل النشر.</p>
+              <div id="daily-hadith-list" class="managed-list"></div>
+              <button id="add-daily-hadith" class="button button-outline" type="button">＋ إضافة رواية</button>
+            </div>
+          </section>
         </section>
 
-        <section class="control-card">
-          <div class="card-heading">
-            <div class="section-icon" aria-hidden="true">⬆</div>
-            <div><p class="eyebrow">توزيع الإصدارات</p><h2>إدارة إصدار التطبيق <span class="subtitle">(APK Updates)</span></h2></div>
-          </div>
-          <div class="card-content">
-            <div class="field-grid">
+        <section class="tab-panel" data-panel="library" aria-label="المكتبة والمؤقت" hidden>
+          <section class="control-card">
+            <div class="card-heading">
+              <div class="section-icon">⌛</div><div><p class="eyebrow">تحكم كامل</p><h2>ميقات المطالعة</h2></div>
+              <label class="switch" aria-label="تفعيل المؤقت"><input id="timer-enabled" type="checkbox"><span class="switch-track"></span></label>
+            </div>
+            <div class="card-content">
+              <div class="field-grid">
+                <label>عنوان المؤقت<input id="timer-title" type="text" maxlength="150"></label>
+                <label>المظهر
+                  <select id="timer-theme">
+                    <option value="hourglass">الساعة الرملية</option><option value="lantern">مشكاة المطالعة</option><option value="manuscript">تذهيب الصحيفة</option><option value="custom">صورة مخصصة</option>
+                  </select>
+                </label>
+              </div>
+              <label>رابط الصورة المخصصة<input id="timer-image-url" type="url" dir="ltr" placeholder="https://"></label>
+              <label>أو ارفع صورة من الهاتف<input id="timer-image-file" type="file" accept="image/*"><span id="timer-image-upload-status" class="field-note" role="status"></span></label>
+              <label>حديث المؤقت<textarea id="timer-hadith-text" rows="3" maxlength="3000"></textarea></label>
+              <label>مصدر الحديث<input id="timer-hadith-source" type="text" maxlength="240"></label>
+            </div>
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">♫</div><div><p class="eyebrow">دعاء وزيارة</p><h2>مدير الصوتيات</h2></div></div>
+            <div class="card-content">
+              <div id="audio-list" class="managed-list"></div>
+              <button id="add-audio" class="button button-outline" type="button">＋ إضافة صوت</button>
+            </div>
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">▣</div><div><p class="eyebrow">مظهر الرفوف</p><h2>تخصيص أغلفة الكتب</h2></div></div>
+            <div class="card-content">
+              <div class="field-grid">
+                <label>عنوان الكتاب<input id="cover-title" type="text" maxlength="240"></label>
+                <label>رابط الغلاف<input id="cover-url" type="url" dir="ltr" placeholder="https://"></label>
+              </div>
+              <label>أو ارفع غلافاً من الهاتف<input id="cover-file" type="file" accept="image/*"><span id="cover-upload-status" class="field-note" role="status"></span></label>
+              <button id="save-cover-override" class="button button-outline" type="button">حفظ الغلاف في القائمة</button>
+              <div id="cover-override-list" class="managed-list"></div>
+            </div>
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">★</div><div><p class="eyebrow">ترتيب الظهور</p><h2>الكتب المميّزة والمخفية</h2></div></div>
+            <div class="card-content">
+              <div class="field-grid">
+                <div class="list-manager"><label for="featured-book-input">كتب مميّزة</label><div class="input-action"><input id="featured-book-input" type="text" maxlength="240"><button id="add-featured-book" class="button button-outline" type="button">＋</button></div><div id="featured-book-list" class="chip-list"></div></div>
+                <div class="list-manager"><label for="hidden-book-input">كتب مخفية</label><div class="input-action"><input id="hidden-book-input" type="text" maxlength="240"><button id="add-hidden-book" class="button button-outline" type="button">＋</button></div><div id="hidden-book-list" class="chip-list"></div></div>
+              </div>
+              <p class="field-note">استخدم عنوان الكتاب كما يظهر في الفهرس للمطابقة الدقيقة.</p>
+            </div>
+          </section>
+
+          <section class="control-card upload-book-card">
+            <div class="card-heading"><div class="section-icon">⬆</div><div><p class="eyebrow">إضافة إلى المكتبة</p><h2>إضافة كتاب جديد</h2></div></div>
+            <div class="card-content">
+              <p class="field-note">ملف JSON واحد فقط، بحد أقصى 20 MB. سيُرفع إلى data/books ويُضاف إلى الفهرس الأساسي.</p>
+              <label>ملف الكتاب (.json)<input id="book-json-file" type="file" accept=".json,application/json"></label>
+              <div class="field-grid">
+                <label>عنوان الكتاب<input id="book-title" type="text" maxlength="240" required></label>
+                <label>المؤلف<input id="book-author" type="text" maxlength="240"></label>
+              </div>
+              <div class="field-grid">
+                <label>التصنيف<input id="book-category" type="text" maxlength="120"></label>
+                <label>رابط الغلاف — اختياري<input id="book-cover-url" type="url" dir="ltr"></label>
+              </div>
+              <p id="book-upload-status" class="field-note upload-status" role="status" aria-live="polite"></p>
+              <button id="upload-book-button" class="button button-gold" type="button"><span class="button-label">رفع الكتاب وإضافته للفهرس</span><span class="spinner"></span></button>
+            </div>
+          </section>
+        </section>
+
+        <section class="tab-panel" data-panel="system" aria-label="النظام" hidden>
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">◈</div><div><p class="eyebrow">الهوية</p><h2>هوية الموقع والقناة</h2></div></div>
+            <div class="card-content">
+              <div class="field-grid">
+                <label>عنوان الموقع<input id="branding-header-title" type="text" maxlength="180"></label>
+                <label>العنوان الفرعي<input id="branding-header-subtitle" type="text" maxlength="180"></label>
+                <label>اسم القناة<input id="branding-channel-name" type="text" maxlength="120"></label>
+                <label>رابط القناة<input id="branding-channel-url" type="url" dir="ltr" placeholder="https://"></label>
+              </div>
+            </div>
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">◉</div><div><p class="eyebrow">إتاحة المزايا</p><h2>مفاتيح الميزات</h2></div></div>
+            <div class="card-content">
+              <label class="switch-row feature-toggle"><span><strong>استوديو بطاقات الحديث</strong><small>إنشاء بطاقات الأحاديث</small></span><span class="switch"><input id="studio-enabled" type="checkbox"><span class="switch-track"></span></span></label>
+              <label class="switch-row feature-toggle"><span><strong>ميقات المطالعة</strong><small>إظهار المؤقت في التنقل</small></span><span class="switch"><input id="timer-feature-enabled" type="checkbox"><span class="switch-track"></span></span></label>
+              <label class="switch-row feature-toggle"><span><strong>حفظ الكتب دون إنترنت</strong><small>التخزين المحلي للقراءة لاحقاً</small></span><span class="switch"><input id="offline-save-enabled" type="checkbox"><span class="switch-track"></span></span></label>
+            </div>
+          </section>
+
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">⬆</div><div><p class="eyebrow">توزيع الإصدارات</p><h2>تحديثات APK</h2></div></div>
+            <div class="card-content field-grid">
               <label>أدنى إصدار مطلوب<input id="min-app-version" type="text" inputmode="decimal" placeholder="1.0.0" dir="ltr"></label>
               <label>رابط أحدث APK<input id="update-url" type="url" dir="ltr" placeholder="https://"></label>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <section class="control-card">
-          <div class="card-heading">
-            <div class="section-icon" aria-hidden="true">◎</div>
-            <div><p class="eyebrow">قياس الاستخدام</p><h2>إعدادات الإحصائيات (Analytics)</h2></div>
-          </div>
-          <div class="card-content">
-            <div class="field-grid">
-              <label>معرّف Google Analytics (G-XXXXXXXX)
-                <input id="analytics-ga-measurement-id" type="text" inputmode="text" maxlength="32" dir="ltr" placeholder="G-XXXXXXXX">
-              </label>
-              <label>رابط Firebase Realtime Database
-                <input id="analytics-firebase-db-url" type="url" dir="ltr" placeholder="https://example-default-rtdb.firebaseio.com">
-              </label>
+          <section class="control-card">
+            <div class="card-heading"><div class="section-icon">◎</div><div><p class="eyebrow">قياس الاستخدام</p><h2>Analytics</h2></div></div>
+            <div class="card-content field-grid">
+              <label>GA4 Measurement ID<input id="analytics-ga-measurement-id" type="text" maxlength="32" dir="ltr" placeholder="G-XXXXXXXX"></label>
+              <label>Firebase Realtime Database URL<input id="analytics-firebase-db-url" type="url" dir="ltr" placeholder="https://example-default-rtdb.firebaseio.com"></label>
             </div>
-          </div>
+          </section>
         </section>
       </form>
       <footer class="dashboard-footer"><span class="connection-dot"></span> تغييراتك لا تصبح مباشرة حتى تضغط على النشر.</footer>
@@ -216,10 +276,14 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="bottom-publish" class="bottom-publish" hidden>
-    <button id="publish-bottom" class="button button-gold button-wide" type="button">
-      <span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span>
-    </button>
+    <button id="publish-bottom" class="button button-gold button-wide" type="button"><span class="button-label">نشر التغييرات فوراً</span><span class="spinner"></span></button>
   </div>
+  <nav id="bottom-nav" class="bottom-nav" aria-label="أقسام لوحة الإدارة" hidden>
+    <button type="button" class="tab-button active" data-tab="home" aria-current="page"><span>⌂</span><small>الرئيسية</small></button>
+    <button type="button" class="tab-button" data-tab="content"><span>✦</span><small>المحتوى</small></button>
+    <button type="button" class="tab-button" data-tab="library"><span>▤</span><small>المكتبة والمؤقت</small></button>
+    <button type="button" class="tab-button" data-tab="system"><span>⚙</span><small>النظام</small></button>
+  </nav>
   <script src="./admin.js" defer></script>
 </body>
 </html>

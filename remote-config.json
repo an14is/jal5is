@@ -45,8 +45,20 @@
     "label": "",
     "url": ""
   },
+  "branding": {
+    "headerTitle": "",
+    "headerSubtitle": "",
+    "channelName": "",
+    "channelUrl": ""
+  },
+  "dailyHadiths": [],
+  "bookCoverOverrides": {},
+  "featuredBooks": [],
+  "hiddenBooks": [],
   "features": {
-    "studioEnabled": true
+    "studioEnabled": true,
+    "timerEnabled": true,
+    "offlineSave": true
   },
   "analytics": {
     "gaMeasurementId": "G-CWEYR5MYTP",

@@ -3,15 +3,27 @@
 (() => {
   const API_ROOT = "https://api.github.com";
   const CONFIG_PATH = "remote-config.json";
+  const MANIFEST_PATH = "manifest.json";
   const STORAGE_KEY = "atirah-admin-settings-v1";
+  const MAX_BOOK_BYTES = 20 * 1024 * 1024;
   const element = (id) => document.getElementById(id);
-  const state = { settings: null, config: null, sha: null, toastTimer: null, newAnnouncementId: null };
+  const state = {
+    settings: null, config: null, sha: null, toastTimer: null, newAnnouncementId: null,
+    editors: { dailyHadiths: [], audios: [], covers: {}, featuredBooks: [], hiddenBooks: [] },
+  };
+  const tabs = {
+    home: "الرئيسية",
+    content: "المحتوى",
+    library: "المكتبة والمؤقت",
+    system: "النظام",
+  };
 
   const screens = {
     login: element("login-screen"),
     lock: element("lock-screen"),
     dashboard: element("dashboard"),
     bottom: element("bottom-publish"),
+    nav: element("bottom-nav"),
   };
 
   function setScreen(name) {
@@ -19,6 +31,24 @@
     screens.lock.hidden = name !== "lock";
     screens.dashboard.hidden = name !== "dashboard";
     screens.bottom.hidden = name !== "dashboard";
+    screens.nav.hidden = name !== "dashboard";
+  }
+
+  function showTab(name) {
+    if (!Object.hasOwn(tabs, name)) return;
+    document.querySelectorAll(".tab-panel").forEach(panel => {
+      const active = panel.dataset.panel === name;
+      panel.hidden = !active;
+      panel.classList.toggle("active", active);
+    });
+    document.querySelectorAll(".tab-button").forEach(button => {
+      const active = button.dataset.tab === name;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    element("active-tab-title").textContent = tabs[name];
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function getSavedSettings() {
@@ -45,38 +75,38 @@
 
   function repositoryParts(repository) {
     const parts = repository.trim().split("/");
-    if (parts.length !== 2 || parts.some((part) => !part.trim())) {
+    if (parts.length !== 2 || parts.some(part => !part.trim())) {
       throw new Error("أدخل المستودع بالصيغة owner/repository.");
     }
-    return parts.map((part) => encodeURIComponent(part.trim()));
+    return parts.map(part => encodeURIComponent(part.trim()));
   }
 
-  function fileUrl(settings) {
+  function contentsUrl(settings, path = CONFIG_PATH) {
     const [owner, repo] = repositoryParts(settings.repository);
-    return `${API_ROOT}/repos/${owner}/${repo}/contents/${CONFIG_PATH}?ref=${encodeURIComponent(settings.branch)}`;
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    return `${API_ROOT}/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(settings.branch)}`;
   }
 
   function decodeBase64Utf8(value) {
     const binary = atob(value.replace(/\s/g, ""));
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   }
 
   function encodeUtf8Base64(value) {
     const bytes = new TextEncoder().encode(value);
     let binary = "";
-    const chunkSize = 0x8000;
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
     }
     return btoa(binary);
   }
 
   function apiError(response, payload) {
     if (response.status === 401) return "المفتاح غير صالح أو منتهي الصلاحية. تحقق منه ثم أعد الاتصال.";
-    if (response.status === 403) return "رفض GitHub الطلب. تأكد من صلاحية Contents: Read and write وأن المفتاح غير مقيّد.";
-    if (response.status === 404) return "لم يُعثر على المستودع أو remote-config.json في الفرع المحدد. تحقق من الاسم والفرع وصلاحية المفتاح.";
-    if (response.status === 409 || response.status === 422) return "تعذّر تحديث الملف بسبب تعارض في SHA. أُعيد تحميل النسخة الأحدث؛ حاول النشر مرة أخرى.";
+    if (response.status === 403) return "رفض GitHub الطلب. تأكد من صلاحية Contents: Read and write.";
+    if (response.status === 404) return "لم يُعثر على الملف أو المستودع أو أن المفتاح لا يملك صلاحية القراءة.";
+    if (response.status === 409 || response.status === 422) return "تعارض تحديث الملف مع نسخة GitHub؛ أعد تحميل الإعدادات ثم حاول مجدداً.";
     const detail = payload && typeof payload.message === "string" ? ` (${payload.message})` : "";
     return `تعذّر الاتصال بـ GitHub (HTTP ${response.status})${detail}`;
   }
@@ -107,7 +137,7 @@
   }
 
   async function fetchConfig(shouldRender = true) {
-    const payload = await request(fileUrl(state.settings));
+    const payload = await request(contentsUrl(state.settings));
     if (!payload || typeof payload.content !== "string" || typeof payload.sha !== "string") {
       throw new Error("استجابة GitHub لا تحتوي على محتوى الملف أو SHA صالح.");
     }
@@ -128,27 +158,38 @@
 
   function setValue(id, value) {
     const field = element(id);
-    field.value = value == null ? "" : String(value);
+    if (field) field.value = value == null ? "" : String(value);
   }
 
   function firstObject(parent, names, fallbackName) {
     for (const name of names) {
-      if (parent[name] && typeof parent[name] === "object" && !Array.isArray(parent[name])) {
-        return [name, parent[name]];
-      }
+      if (parent[name] && typeof parent[name] === "object" && !Array.isArray(parent[name])) return [name, parent[name]];
     }
     return [fallbackName, {}];
   }
 
   function firstKey(object, names, fallbackName) {
-    return names.find((name) => Object.hasOwn(object, name)) || fallbackName;
+    return names.find(name => Object.hasOwn(object, name)) || fallbackName;
+  }
+
+  function stripMarkdownUrl(value) {
+    const url = String(value || "").trim();
+    const wrapped = url.match(/^\[(https?:\/\/[^\]]+)\]\((https?:\/\/[^)]+)\)$/i);
+    return wrapped ? wrapped[2].trim() : url;
+  }
+
+  function normalizeArray(value) {
+    return Array.isArray(value) ? value : [];
   }
 
   function renderConfig(config) {
     const announcement = config.announcement || {};
     const [hadithKey, hadith] = firstObject(config, ["pinnedHadith", "dailyHadith", "hadithOfTheDay", "hadith"], "pinnedHadith");
     const maintenance = config.maintenance || {};
-    const channel = config.channel && typeof config.channel === "object" ? config.channel : null;
+    const channel = config.channel && typeof config.channel === "object" ? config.channel : {};
+    const branding = config.branding && typeof config.branding === "object" ? config.branding : {};
+    const features = config.features && typeof config.features === "object" ? config.features : {};
+    const timer = config.studyTimer && typeof config.studyTimer === "object" ? config.studyTimer : {};
 
     state.keys = {
       hadith: hadithKey,
@@ -156,9 +197,6 @@
       hadithSource: firstKey(hadith, ["source", "reference"], "source"),
       announcementButtonText: firstKey(announcement, ["buttonText", "buttonLabel"], "buttonText"),
       announcementButtonUrl: firstKey(announcement, ["buttonUrl", "buttonURL"], "buttonUrl"),
-      channelNested: Boolean(channel),
-      channelLabel: channel ? firstKey(channel, ["label", "title", "name"], "label") : firstKey(config, ["channelLabel", "channelTitle"], "channelLabel"),
-      channelUrl: channel ? firstKey(channel, ["url", "href"], "url") : firstKey(config, ["channelUrl", "channelURL"], "channelUrl"),
     };
 
     element("announcement-enabled").checked = Boolean(announcement.enabled);
@@ -166,70 +204,261 @@
     setValue("announcement-title", announcement.title);
     setValue("announcement-text", announcement.text);
     setValue("announcement-button-text", announcement[state.keys.announcementButtonText]);
-    setValue("announcement-button-url", announcement[state.keys.announcementButtonUrl]);
+    setValue("announcement-button-url", stripMarkdownUrl(announcement[state.keys.announcementButtonUrl]));
     element("announcement-dismissible").checked = announcement.dismissible !== false;
     element("announcement-id").textContent = announcement.id || "غير محدد";
-
     element("hadith-enabled").checked = Boolean(hadith.enabled);
     setValue("hadith-text", hadith[state.keys.hadithText]);
     setValue("hadith-source", hadith[state.keys.hadithSource]);
     element("maintenance-enabled").checked = Boolean(maintenance.enabled);
     setValue("maintenance-title", maintenance.title);
     setValue("maintenance-message", maintenance.message);
-    element("studio-enabled").checked = Boolean(config.features && config.features.studioEnabled);
-    setValue("channel-label", channel ? channel[state.keys.channelLabel] : config[state.keys.channelLabel]);
-    setValue("channel-url", channel ? channel[state.keys.channelUrl] : config[state.keys.channelUrl]);
+    element("studio-enabled").checked = features.studioEnabled !== false;
+    element("timer-feature-enabled").checked = features.timerEnabled !== false;
+    element("offline-save-enabled").checked = features.offlineSave !== false;
+    setValue("branding-header-title", branding.headerTitle);
+    setValue("branding-header-subtitle", branding.headerSubtitle);
+    setValue("branding-channel-name", branding.channelName || channel.label);
+    setValue("branding-channel-url", branding.channelUrl || channel.url);
     setValue("min-app-version", config.minAppVersion);
     setValue("update-url", config.updateUrl);
+
+    element("timer-enabled").checked = timer.enabled !== false;
+    setValue("timer-title", timer.title);
+    setValue("timer-theme", ["hourglass", "lantern", "manuscript", "custom"].includes(timer.theme) ? timer.theme : "hourglass");
+    setValue("timer-image-url", timer.customImageUrl);
+    setValue("timer-hadith-text", timer.hadithText);
+    setValue("timer-hadith-source", timer.hadithSource);
+
     const analytics = config.analytics && typeof config.analytics === "object" ? config.analytics : {};
     setValue("analytics-ga-measurement-id", analytics.gaMeasurementId);
     setValue("analytics-firebase-db-url", analytics.firebaseDbUrl);
+    state.editors.dailyHadiths = normalizeArray(config.dailyHadiths).map(item => ({
+      text: String(item?.text || ""), source: String(item?.source || ""),
+    }));
+    state.editors.audios = normalizeArray(timer.audios).map((item, index) => ({
+      id: String(item?.id || `audio-${index + 1}`),
+      title: String(item?.title || item?.name || ""),
+      reciter: String(item?.reciter || ""),
+      duration: String(item?.duration || ""),
+      url: String(item?.url || item?.src || ""),
+    }));
+    state.editors.covers = config.bookCoverOverrides && typeof config.bookCoverOverrides === "object" && !Array.isArray(config.bookCoverOverrides)
+      ? { ...config.bookCoverOverrides } : {};
+    state.editors.featuredBooks = normalizeArray(config.featuredBooks).filter(item => typeof item === "string");
+    state.editors.hiddenBooks = normalizeArray(config.hiddenBooks).filter(item => typeof item === "string");
+    renderManagedLists();
+    renderStatusOverview(config);
 
-    const badge = element("connection-badge");
-    badge.classList.remove("is-offline");
+    element("connection-badge").classList.remove("is-offline");
     element("last-updated").textContent = `آخر مزامنة: ${new Date().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}`;
     const preview = new URL("../", window.location.href);
     preview.searchParams.set("adminBypass", "1");
     element("preview-link").href = preview.href;
+    showTab("home");
     loadLiveStats(analytics.firebaseDbUrl);
+  }
+
+  function renderStatusOverview(config) {
+    const features = config.features || {};
+    const status = [
+      ["status-studio", features.studioEnabled !== false],
+      ["status-timer", features.timerEnabled !== false && config.studyTimer?.enabled !== false],
+      ["status-offline", features.offlineSave !== false],
+    ];
+    status.forEach(([id, enabled]) => {
+      const chip = element(id);
+      chip.classList.toggle("is-on", enabled);
+      chip.classList.toggle("is-off", !enabled);
+      chip.setAttribute("aria-label", `${chip.textContent}: ${enabled ? "مفعّلة" : "متوقفة"}`);
+    });
+  }
+
+  function makeManagedInput(value, placeholder, dir = "auto", type = "text") {
+      const input = type === "textarea" ? document.createElement("textarea") : document.createElement("input");
+      if (type !== "textarea") input.type = type;
+    input.value = value;
+    input.placeholder = placeholder;
+    input.dir = dir;
+    return input;
+  }
+
+  function makeManagedRow(className, fields, onChange, onRemove) {
+    const row = document.createElement("div");
+    row.className = `managed-row ${className || ""}`.trim();
+    fields.forEach(field => {
+      const label = document.createElement("label");
+      label.textContent = field.label;
+      const input = makeManagedInput(field.value, field.placeholder || "", field.dir || "auto", field.type || "text");
+      input.addEventListener("input", () => onChange(field.key, input.value));
+      label.appendChild(input);
+      row.appendChild(label);
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-item";
+    remove.textContent = "حذف";
+    remove.addEventListener("click", onRemove);
+    row.appendChild(remove);
+    return row;
+  }
+
+  function renderDailyHadiths() {
+    const host = element("daily-hadith-list");
+    host.replaceChildren();
+    state.editors.dailyHadiths.forEach((item, index) => {
+      host.appendChild(makeManagedRow("", [
+        { key: "text", label: "نص الرواية", value: item.text, placeholder: "نص الحديث", type: "textarea" },
+        { key: "source", label: "المصدر", value: item.source, placeholder: "المصدر" },
+      ], (key, value) => { item[key] = value; }, () => {
+        state.editors.dailyHadiths.splice(index, 1);
+        renderDailyHadiths();
+      }));
+    });
+  }
+
+  function renderAudios() {
+    const host = element("audio-list");
+    host.replaceChildren();
+    state.editors.audios.forEach((item, index) => {
+      host.appendChild(makeManagedRow("audio-row", [
+        { key: "title", label: "العنوان", value: item.title, placeholder: "زيارة / دعاء" },
+        { key: "reciter", label: "القارئ", value: item.reciter, placeholder: "اسم القارئ" },
+        { key: "duration", label: "المدة", value: item.duration, placeholder: "مثال: 12:30" },
+        { key: "url", label: "رابط الصوت", value: item.url, placeholder: "https://", dir: "ltr", type: "url" },
+      ], (key, value) => { item[key] = value; }, () => {
+        state.editors.audios.splice(index, 1);
+        renderAudios();
+      }));
+    });
+  }
+
+  function renderCoverOverrides() {
+    const host = element("cover-override-list");
+    host.replaceChildren();
+    Object.entries(state.editors.covers).forEach(([title, url]) => {
+      const row = document.createElement("div");
+      row.className = "managed-row cover-row";
+      const copy = document.createElement("div");
+      copy.className = "cover-row-copy";
+      const name = document.createElement("strong");
+      name.textContent = title;
+      copy.appendChild(name);
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = url;
+      copy.appendChild(link);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove-item";
+      remove.textContent = "حذف";
+      remove.addEventListener("click", () => {
+        delete state.editors.covers[title];
+        renderCoverOverrides();
+      });
+      row.append(copy, remove);
+      host.appendChild(row);
+    });
+  }
+
+  function renderStringList(key, hostId) {
+    const host = element(hostId);
+    host.replaceChildren();
+    state.editors[key].forEach((value, index) => {
+      const chip = document.createElement("div");
+      chip.className = "managed-chip";
+      const text = document.createElement("span");
+      text.textContent = value;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `حذف ${value}`);
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        state.editors[key].splice(index, 1);
+        renderStringList(key, hostId);
+      });
+      chip.append(text, remove);
+      host.appendChild(chip);
+    });
+  }
+
+  function renderManagedLists() {
+    renderDailyHadiths();
+    renderAudios();
+    renderCoverOverrides();
+    renderStringList("featuredBooks", "featured-book-list");
+    renderStringList("hiddenBooks", "hidden-book-list");
   }
 
   function collectConfig(base) {
     const config = structuredClone(base);
+    const announcement = config.announcement || {};
     config.announcement = {
-      ...(config.announcement || {}),
+      ...announcement,
       enabled: element("announcement-enabled").checked,
       style: element("announcement-style").value,
       title: element("announcement-title").value.trim(),
       text: element("announcement-text").value.trim(),
       [state.keys.announcementButtonText]: element("announcement-button-text").value.trim(),
-      [state.keys.announcementButtonUrl]: element("announcement-button-url").value.trim(),
+      [state.keys.announcementButtonUrl]: stripMarkdownUrl(element("announcement-button-url").value),
       dismissible: element("announcement-dismissible").checked,
-      id: state.newAnnouncementId || config.announcement?.id || `ann-${Date.now()}`,
+      id: state.newAnnouncementId || announcement.id || `ann-${Date.now()}`,
     };
+
     const hadith = { ...(config[state.keys.hadith] || {}) };
     hadith.enabled = element("hadith-enabled").checked;
     hadith[state.keys.hadithText] = element("hadith-text").value.trim();
     hadith[state.keys.hadithSource] = element("hadith-source").value.trim();
     config[state.keys.hadith] = hadith;
-
     config.maintenance = {
       ...(config.maintenance || {}),
       enabled: element("maintenance-enabled").checked,
       title: element("maintenance-title").value.trim(),
       message: element("maintenance-message").value.trim(),
     };
-    config.features = { ...(config.features || {}), studioEnabled: element("studio-enabled").checked };
-    if (state.keys.channelNested) {
-      config.channel = {
-        ...(config.channel || {}),
-        [state.keys.channelLabel]: element("channel-label").value.trim(),
-        [state.keys.channelUrl]: element("channel-url").value.trim(),
-      };
-    } else {
-      config[state.keys.channelLabel] = element("channel-label").value.trim();
-      config[state.keys.channelUrl] = element("channel-url").value.trim();
-    }
+
+    config.branding = {
+      ...(config.branding || {}),
+      headerTitle: element("branding-header-title").value.trim(),
+      headerSubtitle: element("branding-header-subtitle").value.trim(),
+      channelName: element("branding-channel-name").value.trim(),
+      channelUrl: element("branding-channel-url").value.trim(),
+    };
+    config.channel = {
+      ...(config.channel || {}),
+      label: config.branding.channelName,
+      url: config.branding.channelUrl,
+    };
+    config.features = {
+      ...(config.features || {}),
+      studioEnabled: element("studio-enabled").checked,
+      timerEnabled: element("timer-feature-enabled").checked,
+      offlineSave: element("offline-save-enabled").checked,
+    };
+    config.studyTimer = {
+      ...(config.studyTimer || {}),
+      enabled: element("timer-enabled").checked,
+      title: element("timer-title").value.trim(),
+      theme: element("timer-theme").value,
+      customImageUrl: element("timer-image-url").value.trim(),
+      hadithText: element("timer-hadith-text").value.trim(),
+      hadithSource: element("timer-hadith-source").value.trim(),
+      audios: state.editors.audios.map((item, index) => ({
+        id: item.id || `audio-${index + 1}`,
+        title: item.title.trim(),
+        reciter: item.reciter.trim(),
+        duration: item.duration.trim(),
+        url: item.url.trim(),
+      })).filter(item => item.title || item.url),
+    };
+    config.dailyHadiths = state.editors.dailyHadiths.map(item => ({
+      text: item.text.trim(), source: item.source.trim(),
+    })).filter(item => item.text);
+    config.bookCoverOverrides = { ...state.editors.covers };
+    config.featuredBooks = [...new Set(state.editors.featuredBooks.map(item => item.trim()).filter(Boolean))];
+    config.hiddenBooks = [...new Set(state.editors.hiddenBooks.map(item => item.trim()).filter(Boolean))];
     config.minAppVersion = element("min-app-version").value.trim();
     config.updateUrl = element("update-url").value.trim();
     config.analytics = {
@@ -265,7 +494,7 @@
     const dbUrl = firebaseDatabaseUrl(configuredUrl);
     if (!dbUrl) {
       grid.hidden = true;
-      status.textContent = configuredUrl ? "رابط قاعدة البيانات غير صالح؛ يجب أن يبدأ بـ https://." : "أضف رابط Firebase في إعدادات Analytics لعرض الإحصائيات.";
+      status.textContent = configuredUrl ? "رابط Firebase غير صالح؛ يجب أن يبدأ بـ https://." : "أضف رابط Firebase في إعدادات Analytics لعرض الإحصائيات.";
       return;
     }
     status.textContent = "جارٍ تحميل الإحصائيات…";
@@ -275,19 +504,17 @@
         fetch(`${dbUrl}/installs.json?shallow=false`, { cache: "no-store" }),
         fetch(`${dbUrl}/daily/${today}.json`, { cache: "no-store" }),
       ]);
-      if (!installsResponse.ok || !dailyResponse.ok) {
-        throw new Error(`HTTP ${!installsResponse.ok ? installsResponse.status : dailyResponse.status}`);
-      }
+      if (!installsResponse.ok || !dailyResponse.ok) throw new Error("Firebase stats request failed");
       const [installs, daily] = await Promise.all([installsResponse.json(), dailyResponse.json()]);
       const installEntries = installs && typeof installs === "object" && !Array.isArray(installs) ? Object.values(installs) : [];
-      element("stats-apk-installs").textContent = installEntries.filter((entry) => entry && entry.ch === "apk").length.toLocaleString("ar");
+      element("stats-apk-installs").textContent = installEntries.filter(entry => entry && entry.ch === "apk").length.toLocaleString("ar");
       element("stats-total-installs").textContent = installEntries.length.toLocaleString("ar");
       element("stats-daily-active").textContent = countEntries(daily).toLocaleString("ar");
       grid.hidden = false;
       status.textContent = `آخر تحديث: ${new Date().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}`;
     } catch {
       grid.hidden = true;
-      status.textContent = "تعذّر تحميل الإحصائيات. تحقق من رابط Firebase وإعدادات الوصول ثم أعد المحاولة.";
+      status.textContent = "تعذّر تحميل الإحصائيات. تحقق من رابط Firebase وصلاحيات الوصول.";
     }
   }
 
@@ -298,10 +525,10 @@
   }
 
   function setLoading(buttons, loading) {
-    for (const button of buttons) {
+    buttons.forEach(button => {
       button.disabled = loading;
       button.classList.toggle("is-loading", loading);
-    }
+    });
   }
 
   function showToast(message, isError = false, link) {
@@ -327,6 +554,7 @@
     try {
       await fetchConfig(false);
       setScreen("dashboard");
+      renderConfig(state.config);
       return true;
     } catch (error) {
       element("connection-badge").classList.add("is-offline");
@@ -345,7 +573,7 @@
   }
 
   function hexDigest(bytes) {
-    return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
   }
 
   async function hashPin(pin) {
@@ -374,7 +602,196 @@
     }
   }
 
-  element("login-form").addEventListener("submit", async (event) => {
+  async function publish() {
+    if (!state.settings || !state.sha || !state.config) return;
+    const buttons = [element("publish-top"), element("publish-bottom")];
+    setLoading(buttons, true);
+    try {
+      const nextConfig = collectConfig(state.config);
+      const result = await request(contentsUrl(state.settings), {
+        method: "PUT",
+        headers: { "Content-Type": "application/vnd.github+json" },
+        body: JSON.stringify({
+          message: "تحديث إعدادات التطبيق عن بُعد",
+          content: encodeUtf8Base64(JSON.stringify(nextConfig, null, 2) + "\n"),
+          sha: state.sha,
+          branch: state.settings.branch,
+        }),
+      });
+      state.config = nextConfig;
+      state.sha = result.content?.sha || state.sha;
+      state.newAnnouncementId = null;
+      renderConfig(nextConfig);
+      showToast(`تم نشر الإعدادات بنجاح — ${new Date().toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" })}`, false, result.commit?.html_url);
+    } catch (error) {
+      if (error.status === 403) element("connection-badge").classList.add("is-offline");
+      showToast(error.message, true);
+    } finally {
+      setLoading(buttons, false);
+    }
+  }
+
+  function setStatus(target, message, kind = "") {
+    const status = element(target);
+    status.textContent = message;
+    status.classList.toggle("is-error", kind === "error");
+    status.classList.toggle("is-success", kind === "success");
+  }
+
+  function safeSlug(value) {
+    const slug = String(value || "").normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70);
+    return slug || "book";
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("تعذّرت قراءة الملف المحدد."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadContentsFile(path, file, statusId, maximumBytes) {
+    if (!file) throw new Error("اختر ملفاً أولاً.");
+    if (maximumBytes && file.size > maximumBytes) throw new Error("حجم الملف يتجاوز الحد المسموح.");
+    const dataUrl = await readFileAsDataUrl(file);
+    const base64 = dataUrl.split(",")[1];
+    if (!base64) throw new Error("تعذّر ترميز الملف للرفع.");
+    if (statusId) setStatus(statusId, "جارٍ الرفع إلى GitHub…");
+    const result = await request(contentsUrl(state.settings, path), {
+      method: "PUT",
+      headers: { "Content-Type": "application/vnd.github+json" },
+      body: JSON.stringify({
+        message: `إضافة ملف ${path.split("/").pop()}`,
+        content: base64,
+        branch: state.settings.branch,
+      }),
+    });
+    const url = result.content?.download_url;
+    if (!url) throw new Error("تم الرفع لكن GitHub لم يُرجع رابط تنزيل صالحاً.");
+    if (statusId) setStatus(statusId, "اكتمل الرفع.", "success");
+    return url;
+  }
+
+  function imageExtension(file) {
+    const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+    return extensions[file.type] || "";
+  }
+
+  async function uploadImage(file, folder, prefix, statusId) {
+    const extension = imageExtension(file);
+    if (!extension) throw new Error("صيغة الصورة غير مدعومة. استخدم JPEG أو PNG أو WebP أو GIF أو AVIF.");
+    if (file.size > 10 * 1024 * 1024) throw new Error("يجب ألا يتجاوز حجم الصورة 10 MB.");
+    const name = `${safeSlug(prefix)}-${Date.now()}.${extension}`;
+    return uploadContentsFile(`${folder}/${name}`, file, statusId, 10 * 1024 * 1024);
+  }
+
+  async function appendBookToPrimaryManifest(slug, entry) {
+    const url = contentsUrl(state.settings, MANIFEST_PATH);
+    const payload = await request(url);
+    if (!payload || typeof payload.content !== "string" || typeof payload.sha !== "string") {
+      throw new Error("تعذّرت قراءة الفهرس الأساسي لإضافة الكتاب.");
+    }
+    let manifest;
+    try {
+      manifest = JSON.parse(decodeBase64Utf8(payload.content));
+    } catch {
+      throw new Error("ملف manifest.json ليس JSON صالحاً؛ أُبقي ملف الكتاب المرفوع دون تغيير.");
+    }
+    if (Array.isArray(manifest)) {
+      manifest.push({ id: slug, ...entry });
+    } else if (manifest && typeof manifest === "object") {
+      const collection = Array.isArray(manifest.books) || (manifest.books && typeof manifest.books === "object")
+        ? manifest.books
+        : Array.isArray(manifest.data) || (manifest.data && typeof manifest.data === "object") ? manifest.data : manifest;
+      if (Array.isArray(collection)) collection.push({ id: slug, ...entry });
+      else collection[slug] = entry;
+    } else {
+      throw new Error("صيغة manifest.json غير مدعومة؛ أُبقي ملف الكتاب المرفوع دون تغيير.");
+    }
+    const result = await request(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/vnd.github+json" },
+      body: JSON.stringify({
+        message: `إضافة كتاب ${entry.title} إلى الفهرس`,
+        content: encodeUtf8Base64(JSON.stringify(manifest, null, 2) + "\n"),
+        sha: payload.sha,
+        branch: state.settings.branch,
+      }),
+    });
+    return result.commit?.html_url;
+  }
+
+  async function uploadNewBook() {
+    const button = element("upload-book-button");
+    const file = element("book-json-file").files[0];
+    const title = element("book-title").value.trim();
+    const status = element("book-upload-status");
+    if (!file || !title) {
+      setStatus("book-upload-status", "اختر ملف JSON وأدخل عنوان الكتاب.", "error");
+      return;
+    }
+    if (!/\.json$/i.test(file.name)) {
+      setStatus("book-upload-status", "الملف يجب أن يكون بصيغة .json فقط.", "error");
+      return;
+    }
+    if (file.size > MAX_BOOK_BYTES) {
+      setStatus("book-upload-status", "حجم الكتاب يتجاوز الحد الأقصى البالغ 20 MB.", "error");
+      return;
+    }
+    setLoading([button], true);
+    status.classList.remove("is-error", "is-success");
+    try {
+      const bookText = await file.text();
+      let bookData;
+      try {
+        bookData = JSON.parse(bookText);
+      } catch {
+        throw new Error("ملف الكتاب لا يحتوي على JSON صالح.");
+      }
+      if (!bookData || typeof bookData !== "object" || Array.isArray(bookData)) {
+        throw new Error("يجب أن يكون محتوى الكتاب كائناً بصيغة JSON.");
+      }
+      const safeName = `${safeSlug(title)}-${Date.now()}`;
+      const path = `data/books/${safeName}.json`;
+      await uploadContentsFile(path, file, "book-upload-status", MAX_BOOK_BYTES);
+      const entry = {
+        title,
+        author: element("book-author").value.trim(),
+        category: element("book-category").value.trim(),
+        cover: element("book-cover-url").value.trim(),
+        file: `./${path}`,
+        json_url: `./${path}`,
+        total_pages: Array.isArray(bookData.pages) ? bookData.pages.length : Number(bookData.total_pages) || 0,
+      };
+      try {
+        const commitUrl = await appendBookToPrimaryManifest(safeName, entry);
+        setStatus("book-upload-status", "رُفع الكتاب وأُضيف إلى manifest.json بنجاح.", "success");
+        showToast("تم رفع الكتاب وإضافته إلى الفهرس.", false, commitUrl);
+        element("book-json-file").value = "";
+      } catch (error) {
+        throw new Error(`${error.message} ملف الكتاب موجود في ${path}.`);
+      }
+    } catch (error) {
+      setStatus("book-upload-status", error.message, "error");
+    } finally {
+      setLoading([button], false);
+    }
+  }
+
+  function addTitleToList(inputId, key, hostId) {
+    const input = element(inputId);
+    const title = input.value.trim();
+    if (!title) return;
+    if (!state.editors[key].includes(title)) state.editors[key].push(title);
+    input.value = "";
+    renderStringList(key, hostId);
+  }
+
+  element("login-form").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const button = form.querySelector("button[type=submit]");
@@ -400,6 +817,7 @@
       element("token").value = "";
       element("pin").value = "";
       setScreen("dashboard");
+      showTab("home");
     } catch (error) {
       state.settings = null;
       showError("login-error", error.message);
@@ -408,15 +826,13 @@
     }
   });
 
-  element("unlock-form").addEventListener("submit", async (event) => {
+  element("unlock-form").addEventListener("submit", async event => {
     event.preventDefault();
     const button = event.currentTarget.querySelector("button[type=submit]");
     element("unlock-error").hidden = true;
     setLoading([button], true);
     try {
-      if (await hashPin(element("unlock-pin").value) !== state.settings.pinHash) {
-        throw new Error("الرمز غير صحيح.");
-      }
+      if (await hashPin(element("unlock-pin").value) !== state.settings.pinHash) throw new Error("الرمز غير صحيح.");
       element("unlock-pin").value = "";
       await connect(state.settings);
     } catch (error) {
@@ -426,48 +842,7 @@
     }
   });
 
-  async function publish() {
-    if (!state.settings || !state.sha || !state.config) return;
-    const buttons = [element("publish-top"), element("publish-bottom")];
-    setLoading(buttons, true);
-    try {
-      let base = state.config;
-      let attempt = 0;
-      while (attempt < 2) {
-        const nextConfig = collectConfig(base);
-        try {
-          const result = await request(fileUrl(state.settings), {
-            method: "PUT",
-            headers: { "Content-Type": "application/vnd.github+json" },
-            body: JSON.stringify({
-              message: "تحديث إعدادات التطبيق عن بُعد",
-              content: encodeUtf8Base64(JSON.stringify(nextConfig, null, 2) + "\n"),
-              sha: state.sha,
-              branch: state.settings.branch,
-            }),
-          });
-          state.config = nextConfig;
-          state.sha = result.content?.sha || state.sha;
-          state.newAnnouncementId = null;
-          renderConfig(nextConfig);
-          const timestamp = new Date().toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" });
-          showToast(`تم نشر الإعدادات بنجاح — ${timestamp}`, false, result.commit?.html_url);
-          return;
-        } catch (error) {
-          if ((error.status !== 409 && error.status !== 422) || attempt > 0) throw error;
-          await fetchConfig();
-          base = state.config;
-          attempt += 1;
-        }
-      }
-    } catch (error) {
-      if (error.status === 403) element("connection-badge").classList.add("is-offline");
-      showToast(error.message, true);
-    } finally {
-      setLoading(buttons, false);
-    }
-  }
-
+  document.querySelectorAll(".tab-button").forEach(button => button.addEventListener("click", () => showTab(button.dataset.tab)));
   element("refresh-button").addEventListener("click", async () => {
     element("refresh-button").disabled = true;
     try {
@@ -479,21 +854,70 @@
       element("refresh-button").disabled = false;
     }
   });
-
-  element("stats-refresh").addEventListener("click", () => {
-    loadLiveStats(element("analytics-firebase-db-url").value.trim());
-  });
-
+  element("stats-refresh").addEventListener("click", () => loadLiveStats(element("analytics-firebase-db-url").value.trim()));
   element("publish-top").addEventListener("click", publish);
   element("publish-bottom").addEventListener("click", publish);
   element("logout-button").addEventListener("click", logout);
   element("locked-logout").addEventListener("click", logout);
   element("new-announcement").addEventListener("click", () => {
-    const id = `ann-${Date.now()}`;
     if (!state.config) return;
-    state.newAnnouncementId = id;
-    element("announcement-id").textContent = id;
+    state.newAnnouncementId = `ann-${Date.now()}`;
+    element("announcement-id").textContent = state.newAnnouncementId;
     showToast("تم إنشاء معرّف جديد؛ سيظهر الإعلان للجميع بعد النشر.");
+  });
+  element("add-daily-hadith").addEventListener("click", () => {
+    state.editors.dailyHadiths.push({ text: "", source: "" });
+    renderDailyHadiths();
+  });
+  element("add-audio").addEventListener("click", () => {
+    state.editors.audios.push({ id: `audio-${Date.now()}`, title: "", reciter: "", duration: "", url: "" });
+    renderAudios();
+  });
+  element("save-cover-override").addEventListener("click", () => {
+    const title = element("cover-title").value.trim();
+    const url = element("cover-url").value.trim();
+    if (!title || !url) {
+      showToast("أدخل عنوان الكتاب ورابط الغلاف أولاً.", true);
+      return;
+    }
+    state.editors.covers[title] = url;
+    element("cover-title").value = "";
+    element("cover-url").value = "";
+    renderCoverOverrides();
+  });
+  element("add-featured-book").addEventListener("click", () => addTitleToList("featured-book-input", "featuredBooks", "featured-book-list"));
+  element("add-hidden-book").addEventListener("click", () => addTitleToList("hidden-book-input", "hiddenBooks", "hidden-book-list"));
+  ["featured-book-input", "hidden-book-input"].forEach(id => element(id).addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      element(id === "featured-book-input" ? "add-featured-book" : "add-hidden-book").click();
+    }
+  }));
+  element("timer-image-file").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const url = await uploadImage(file, "assets/admin", "timer-image", "timer-image-upload-status");
+      setValue("timer-image-url", url);
+      showToast("تم رفع صورة المؤقت وتعبئة رابطها.");
+    } catch (error) {
+      setStatus("timer-image-upload-status", error.message, "error");
+    }
+  });
+  element("cover-file").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const url = await uploadImage(file, "assets/covers", element("cover-title").value.trim() || file.name, "cover-upload-status");
+      setValue("cover-url", url);
+      showToast("تم رفع الغلاف؛ احفظه في القائمة قبل النشر.");
+    } catch (error) {
+      setStatus("cover-upload-status", error.message, "error");
+    }
+  });
+  element("upload-book-button").addEventListener("click", uploadNewBook);
+  element("announcement-button-url").addEventListener("blur", event => {
+    event.target.value = stripMarkdownUrl(event.target.value);
   });
 
   initialize();

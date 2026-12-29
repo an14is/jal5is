@@ -257,16 +257,31 @@
     }
 
     function applyChannel(config) {
-        var channel = config.channel;
-        var url = channel && safeUrl(channel.url);
-        if (!url) return;
+        var branding = config.branding && typeof config.branding === "object" ? config.branding : {};
+        var channel = config.channel && typeof config.channel === "object" ? config.channel : {};
+        var url = safeUrl(branding.channelUrl || channel.url);
+        var label = branding.channelName || channel.label;
         var link = document.querySelector("#homeView .telegram-pill-link");
         if (!link) return;
-        link.href = url;
-        if (channel.label) {
+        if (url) link.href = url;
+        if (label) {
             var icon = link.querySelector("i");
-            link.textContent = channel.label + " ";
+            link.textContent = label + " ";
             if (icon) link.appendChild(icon);
+        }
+    }
+
+    function applyBranding(config) {
+        var branding = config.branding;
+        if (!branding || typeof branding !== "object") return;
+        var title = document.querySelector("#homeView .main-title");
+        var subtitle = document.querySelector("#homeView .header-brand-wrap .tag-gold");
+        if (title && typeof branding.headerTitle === "string" && branding.headerTitle.trim()) {
+            title.textContent = branding.headerTitle.trim();
+            document.title = branding.headerTitle.trim();
+        }
+        if (subtitle && typeof branding.headerSubtitle === "string" && branding.headerSubtitle.trim()) {
+            subtitle.textContent = branding.headerSubtitle.trim();
         }
     }
 
@@ -327,18 +342,29 @@
         sendAnalytics(config);
         renderMaintenance(config);
         renderAnnouncement(config);
+        applyBranding(config);
         applyPinnedHadith(config);
         applyChannel(config);
+        if (typeof window.applyRemoteDailyHadiths === "function") {
+            window.applyRemoteDailyHadiths(config.dailyHadiths);
+        }
+        if (typeof window.applyRemoteBookControls === "function") {
+            window.applyRemoteBookControls(config);
+        }
         if (typeof window.applyStudyTimerConfig === "function") {
             window.applyStudyTimerConfig(config.studyTimer || {});
         }
         var timerNavButton = document.getElementById("navTimerBtn");
-        if (timerNavButton) timerNavButton.hidden = !!(config.studyTimer && config.studyTimer.enabled === false);
+        if (timerNavButton) timerNavButton.hidden = !!(
+            config.studyTimer && config.studyTimer.enabled === false
+            || config.features && config.features.timerEnabled === false
+        );
         if (config.features && config.features.studioEnabled === false) {
             document.documentElement.classList.add("remote-studio-disabled");
         } else {
             document.documentElement.classList.remove("remote-studio-disabled");
         }
+        document.documentElement.classList.toggle("remote-offline-disabled", !!(config.features && config.features.offlineSave === false));
         renderUpdatePrompt(config);
 
         if (config.pinnedHadith && config.pinnedHadith.enabled === true) {

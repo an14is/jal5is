@@ -170,7 +170,11 @@
         select.replaceChildren(new Option("بدون صوت", ""));
         timer.audios.forEach((item, index) => {
             if (!item || typeof item !== "object") return;
-            const option = new Option(String(item.title || item.name || `مقطع ${index + 1}`), String(index));
+            const details = [item.reciter, item.duration].filter(Boolean).join(" · ");
+            const option = new Option(
+                [String(item.title || item.name || `مقطع ${index + 1}`), details].filter(Boolean).join(" — "),
+                String(index)
+            );
             select.appendChild(option);
         });
         select.value = current;
@@ -184,7 +188,7 @@
 
     function applyStudyTimerConfig(config) {
         if (!config || typeof config !== "object") return;
-        timer.theme = ["hourglass", "lantern", "manuscript"].includes(config.theme) ? config.theme : "hourglass";
+        timer.theme = ["hourglass", "lantern", "manuscript", "custom"].includes(config.theme) ? config.theme : "hourglass";
         timer.customImageUrl = validHttpUrl(config.customImageUrl);
         timer.hadithText = typeof config.hadithText === "string" && config.hadithText.trim() ? config.hadithText.trim() : defaultHadith;
         timer.hadithSource = typeof config.hadithSource === "string" ? config.hadithSource.trim() : defaultHadithSource;

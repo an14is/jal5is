@@ -1011,10 +1011,11 @@
         button.disabled = true;
         setStatus('جارٍ تجهيز ملف PNG…');
         try {
+            const { width, height } = canvas;
             const blob = await exportBlob();
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = url; link.download = 'hadith-card-2k.png';
+            link.href = url; link.download = `hadith-card-${width}x${height}.png`;
             document.body.appendChild(link); link.click(); link.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1500);
             setStatus('تم تنزيل البطاقة بدقة عالية.');

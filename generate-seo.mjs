@@ -5,8 +5,18 @@ const ROOT = process.cwd();
 const BASE_URL = 'https://jalisalkulayni-maker.github.io/jal5is';
 const MAX_URLS_PER_SITEMAP = 45000;
 
-const MANIFEST_RE = /^manifest(?:_[^.]*)?\.json$/i;
-const IGNORED_DIRS = new Set(['.git', '.github', 'node_modules', 'seo', '_site']);
+// Match the reader's MANIFEST_FILES in merge order. The admin PWA manifest
+// and unregistered JSON files are never catalog sources.
+const READER_MANIFESTS = [
+  'manifest.json',
+  'data/manifests/root/manifest_2.json',
+  'data/manifests/data/manifest_2.json',
+  'data/manifests/data3/manifest.json',
+  'data/manifests/data3/manifest_3.json',
+  'data/manifests/data4/manifest_4.json',
+  'data/manifests/data5/manifest_5.json',
+  'data/manifests/data6/manifest_6.json',
+];
 
 function normalizeArabic(text) {
   return String(text ?? '')
@@ -67,27 +77,14 @@ function stableHash(value) {
   return (h >>> 0).toString(36);
 }
 
-async function walkJsonFiles(dir, rel = '') {
-  const out = [];
-  let entries = [];
-  try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return out; }
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') && entry.name !== '.well-known') continue;
-    if (entry.isDirectory()) {
-      if (IGNORED_DIRS.has(entry.name)) continue;
-      out.push(...await walkJsonFiles(path.join(dir, entry.name), path.join(rel, entry.name)));
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
-      out.push({ abs: path.join(dir, entry.name), rel: path.join(rel, entry.name).replaceAll('\\', '/') });
-    }
-  }
-  return out;
-}
-
 async function readJson(file) {
   try {
     const text = await fs.readFile(file, 'utf8');
     return JSON.parse(text.replace(/^\uFEFF/, ''));
-  } catch { return null; }
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 function normalizeManifest(raw) {
@@ -102,7 +99,7 @@ function normalizeManifest(raw) {
     return out;
   }
   if (raw.books && typeof raw.books === 'object') return normalizeManifest(raw.books);
-  if (raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data)) return normalizeManifest(raw.data);
+  if (raw.data && typeof raw.data === 'object') return normalizeManifest(raw.data);
   if (typeof raw === 'object') return raw;
   return {};
 }
@@ -124,14 +121,11 @@ function getToc(book) {
 }
 
 function pageNumber(page, index) {
-  const n = Number(page?.page_number ?? page?.page ?? index + 1);
+  const digits = String(page?.page_number ?? page?.page ?? index + 1)
+    .replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x0660)
+    .replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x06F0);
+  const n = Number(digits);
   return Number.isFinite(n) ? n : index + 1;
-}
-
-function firstTextFromPage(page) {
-  if (!page) return '';
-  if (typeof page === 'string') return snippet(page);
-  return snippet(page.content || page.text || page.html || page.body || '');
 }
 
 function mergeBook(target, incoming) {
@@ -145,33 +139,56 @@ function mergeBook(target, incoming) {
   return out;
 }
 
-function candidateLocalPaths(book, id, jsonFiles) {
-  const c = [];
-  for (const key of ['json_url','url','json','file','file_path','path','src']) {
-    const v = book?.[key];
-    if (typeof v === 'string' && /\.json(?:$|\?)/i.test(v)) {
-      const clean = v.split('?')[0].replace(/^\.\//, '');
-      c.push(clean);
-      c.push(clean.replaceAll('/', path.sep));
+async function loadCatalog() {
+  const books = new Map();
+  let manifests = 0;
+  for (const file of READER_MANIFESTS) {
+    const raw = await readJson(path.join(ROOT, file));
+    if (!raw) continue;
+    manifests++;
+    const folder = file === 'manifest.json' ? 'root' : path.basename(path.dirname(file));
+    for (const [id, entry] of Object.entries(normalizeManifest(raw))) {
+      if (!entry || typeof entry !== 'object' || /[\\/]/.test(id)) continue;
+      const record = books.get(id) || { book: null, paths: new Set() };
+      record.book = mergeBook(record.book, { ...entry, id });
+      // Both manifest_2 files list books split between root/ and data/.
+      // Only look for an exact ID in directories that registered it.
+      const upload = `./data/books/${id}.json`;
+      const source = entry.json_url === upload || entry.file === upload
+        ? upload : `data/books/${folder}/${id}.json`;
+      record.paths.add(path.join(ROOT, source));
+      books.set(id, record);
     }
   }
-  const exactNames = new Set([`${id}.json`, `${id.replace(/_[0-9]+$/, '')}.json`]);
-  for (const f of jsonFiles) if (exactNames.has(path.basename(f.rel))) c.push(f.rel);
-  return [...new Set(c)];
+  if (!books.size) throw new Error('No books found in the reader catalog');
+  return { books, manifests };
 }
 
-function findFileByRel(jsonFiles, rel) {
-  const key = rel.replaceAll('\\', '/').replace(/^\.\//, '');
-  return jsonFiles.find(f => f.rel === key || f.rel.endsWith('/' + key));
-}
-
-function resolveDataObject(book, id, jsonFiles, byRel) {
-  if (book?.pages || book?.content || book?.text) return book;
-  for (const rel of candidateLocalPaths(book, id, jsonFiles)) {
-    const f = byRel.get(rel.replaceAll('\\', '/')) || findFileByRel(jsonFiles, rel);
-    if (f) return { __file: f.abs };
+async function resolveBook({ book, paths }) {
+  if (Array.isArray(book.pages)) return book;
+  for (const file of [...paths].reverse()) {
+    const data = await readJson(file);
+    if (data) return mergeBook(data, book);
   }
-  return null;
+  if (book.pdf_url) return book;
+  throw new Error(`Missing JSON for catalog book ${book.id}`);
+}
+
+// Remove obsolete generated book pages without deleting other files under books/.
+async function removeStaleBookPages(usedSlugs) {
+  const root = path.join(ROOT, 'books');
+  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || usedSlugs.has(entry.name)) continue;
+    const dir = path.join(root, entry.name);
+    const files = await fs.readdir(dir);
+    if (files.length !== 1 || files[0] !== 'index.html') continue;
+    const file = path.join(dir, 'index.html');
+    const html = await fs.readFile(file, 'utf8');
+    if (html.includes('"@type": "Book"') && html.includes(`<link rel="canonical" href="${BASE_URL}/books/`)) {
+      await fs.unlink(file);
+      await fs.rmdir(dir);
+    }
+  }
 }
 
 function bookSchema(book, url) {
@@ -227,29 +244,7 @@ async function ensureDir(dir) { await fs.mkdir(dir, { recursive: true }); }
 async function writeFile(file, content) { await ensureDir(path.dirname(file)); await fs.writeFile(file, content, 'utf8'); }
 
 async function main() {
-  const jsonFiles = await walkJsonFiles(ROOT);
-  const byRel = new Map(jsonFiles.map(f => [f.rel, f]));
-  const manifestFiles = jsonFiles.filter(f => MANIFEST_RE.test(path.basename(f.rel)));
-  const books = new Map();
-
-  for (const mf of manifestFiles) {
-    const raw = await readJson(mf.abs);
-    const normalized = normalizeManifest(raw);
-    for (const [id, incoming] of Object.entries(normalized)) {
-      books.set(String(id), mergeBook(books.get(String(id)), { ...incoming, id: String(id) }));
-    }
-  }
-
-  // Fallback: detect book-like JSON documents even if a manifest is incomplete.
-  for (const f of jsonFiles) {
-    if (MANIFEST_RE.test(path.basename(f.rel))) continue;
-    const raw = await readJson(f.abs);
-    if (!raw || typeof raw !== 'object') continue;
-    if (Array.isArray(raw.pages) || raw.title || raw.book_title) {
-      const id = String(raw.id || raw.book_id || path.basename(f.rel, '.json'));
-      books.set(id, mergeBook(books.get(id), { ...raw, id, __sourceFile: f.abs }));
-    }
-  }
+  const { books, manifests } = await loadCatalog();
 
   const generated = [];
   const usedSlugs = new Set();
@@ -257,20 +252,15 @@ async function main() {
   const authorMap = new Map();
   const topicMap = new Map();
 
-  for (const dir of ['books','pages','authors','topics']) { await fs.mkdir(path.join(ROOT, dir), { recursive: true }); }
-  // لا نحذف ملفات المكتبة الأصلية؛ نكتب فقط داخل المجلدات المخصصة للصفحات المولدة.
-  const generatedDirs = [path.join(ROOT,'pages'), path.join(ROOT,'authors'), path.join(ROOT,'topics')];
-  for (const dir of generatedDirs) await fs.rm(dir, { recursive: true, force: true });
-  await fs.mkdir(path.join(ROOT,'books'), { recursive: true });
+  for (const dir of ['pages', 'authors', 'topics']) {
+    await fs.rm(path.join(ROOT, dir), { recursive: true, force: true });
+  }
+  await ensureDir(path.join(ROOT, 'books'));
 
-  for (const [id, rawBook] of [...books.entries()].sort((a,b) => getTitle(a[1],a[0]).localeCompare(getTitle(b[1],b[0]), 'ar'))) {
-    let book = { ...rawBook };
-    const resolved = resolveDataObject(book, id, jsonFiles, byRel);
-    if (resolved?.__file) {
-      const local = await readJson(resolved.__file);
-      if (local) book = mergeBook(book, local);
-    }
-
+  const sorted = [...books.values()].sort((a, b) => getTitle(a.book, a.book.id).localeCompare(getTitle(b.book, b.book.id), 'ar'));
+  for (const record of sorted) {
+    const book = await resolveBook(record);
+    const id = book.id;
     const title = getTitle(book, id);
     let baseSlug = slugify(title, slugify(id, 'book'));
     let slug = baseSlug;
@@ -302,20 +292,29 @@ async function main() {
     bookRows.push({title, author, category, url:bookUrl});
 
     // Generate one crawlable page per JSON page. This exposes the actual Arabic text to crawlers without editing source JSON files.
+    const occurrences = new Map();
     for (let i=0;i<pages.length;i++) {
       const p = pages[i];
       const pn = pageNumber(p,i);
-      const pageSlug = `page-${pn}`;
+      const occurrence = (occurrences.get(pn) || 0) + 1;
+      occurrences.set(pn, occurrence);
+      const repeated = occurrence > 1 || (i + 1 < pages.length && pageNumber(pages[i + 1], i + 1) === pn);
+      // Keep the original canonical path for the first occurrence.
+      const pageSlug = occurrence === 1 ? `page-${pn}` : `page-${pn}-occ-${occurrence}`;
+      const readerUrl = `${BASE_URL}/?book=${encodeURIComponent(id)}&page=${encodeURIComponent(pn)}`
+        + (repeated ? `&occ=${occurrence}` : '');
       const pageUrl = `${BASE_URL}/pages/${encodeURIComponent(slug)}/${pageSlug}/`;
       const pageText = String(p?.content || p?.text || p?.html || '');
       const pageTitle = snippet(stripHtml(pageText), 90) || `صفحة ${pn}`;
       const bodyPage = `<header><div class="meta"><a href="${bookUrl}" style="color:#f5d77f">${escapeHtml(title)}</a></div><h1>${escapeHtml(pageTitle)}</h1><div class="meta">${author ? `المؤلف: ${escapeHtml(author)} · ` : ''}صفحة ${escapeHtml(pn)}</div></header>
       <article class="content">${pageText || '<p>لا يوجد نص ظاهر لهذه الصفحة.</p>'}</article>
-      <nav><a href="${bookUrl}">صفحة الكتاب</a><a href="${BASE_URL}/?book=${encodeURIComponent(id)}&page=${encodeURIComponent(pn)}">فتح داخل القارئ</a></nav>`;
+      <nav><a href="${bookUrl}">صفحة الكتاب</a><a href="${readerUrl}">فتح داخل القارئ</a></nav>`;
       await writeFile(path.join(ROOT,'pages',slug,pageSlug,'index.html'), htmlDoc({title:`${pageTitle} — ${title} | جليس الكليني`,description:snippet(pageText || title,180),canonical:pageUrl,body:bodyPage,schema:{'@context':'https://schema.org','@type':'WebPage',name:`${pageTitle} — ${title}`,inLanguage:'ar',url:pageUrl,isPartOf:{'@type':'Book',name:title,url:bookUrl}}}));
       generated.push(pageUrl);
     }
   }
+
+  await removeStaleBookPages(usedSlugs);
 
   const bookListBody = `<header><h1>الكتب والمتون</h1><div class="meta">فهرس الكتب والمتون المفهرسة تلقائيًا من ملفات المكتبة.</div></header><div class="content"><ul>${bookRows.map(b=>`<li><a href="${b.url}">${escapeHtml(b.title)}</a>${b.author?` — ${escapeHtml(b.author)}`:''}</li>`).join('')}</ul></div>`;
   const booksIndexUrl = `${BASE_URL}/books/`;
@@ -355,7 +354,7 @@ async function main() {
   // A simple HTML index that links to generated collections; helpful for internal discovery too.
   await writeFile(path.join(ROOT,'seo-index.html'), htmlDoc({title:'فهرس SEO | خزانة علوم العترة',description:'الفهرس القابل للفهرسة لخزانة علوم العترة.',canonical:`${BASE_URL}/seo-index.html`,body:`<header><h1>فهرس خزانة علوم العترة</h1></header><div class="content"><ul><li><a href="${BASE_URL}/books/">الكتب والمتون</a></li><li><a href="${BASE_URL}/authors/">المؤلفون</a></li><li><a href="${BASE_URL}/topics/">الموضوعات</a></li></ul></div>`,schema:{'@context':'https://schema.org','@type':'WebPage',name:'فهرس خزانة علوم العترة',url:`${BASE_URL}/seo-index.html`,inLanguage:'ar'}}));
 
-  console.log(JSON.stringify({manifests:manifestFiles.length,jsonFiles:jsonFiles.length,books:books.size,generatedUrls:urls.length,sitemaps:chunks.length},null,2));
+  console.log(JSON.stringify({manifests,books:books.size,generatedUrls:urls.length,sitemaps:chunks.length},null,2));
 }
 
 main().catch(err => { console.error(err); process.exit(1); });

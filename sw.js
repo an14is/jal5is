@@ -1,12 +1,16 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v6";
+const APP_SHELL_CACHE = "jal5is-app-shell-v7";
 const AUDIO_CATALOG = "./data/audio.json";
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
     "./style.css",
     "./main.js",
+    "./assistant-language.js",
+    "./assistant-engine.js",
+    "./assistant-index.js",
+    "./assistant-search.js",
     "./research-assistant.js",
     "./reader-media.js",
     "./reader.webmanifest",

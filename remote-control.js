@@ -183,12 +183,10 @@
         overlay.setAttribute("aria-modal", "true");
         overlay.setAttribute("aria-labelledby", "remoteMaintenanceTitle");
         var content = makeElement("div", "remote-maintenance-card");
-        var ornament = makeElement("span", "remote-maintenance-ornament", "✦");
-        ornament.setAttribute("aria-hidden", "true");
         var title = makeElement("h1", "", config.maintenance.title || "تحديثات جارية");
         title.id = "remoteMaintenanceTitle";
         var message = makeElement("p", "", config.maintenance.message || "");
-        content.append(ornament, title, message);
+        content.append(title, message);
         overlay.appendChild(content);
         document.body.appendChild(overlay);
     }

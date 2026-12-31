@@ -150,6 +150,7 @@
       { key: "title", label: "العنوان", value: item.title || "" },
       { key: "reciter", label: "المتحدث أو القارئ", value: item.reciter || "" },
       { key: "category", label: "التصنيف أو اسم الكتاب", value: item.category || "" },
+      { key: "series", label: "السلسلة (اختياري)", value: item.series || "" },
       { key: "cover", label: "رابط الغلاف (اختياري)", value: item.cover || "", dir: "ltr" },
       { key: "url", label: "رابط الصوت الخارجي المباشر", value: item.url || "", dir: "ltr", type: "url", placeholder: "https://…" },
     ], (key, value) => { item[key] = value; }, () => {

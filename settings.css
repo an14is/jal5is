@@ -1,0 +1,138 @@
+:root {
+    --bg-dark: #07130f;
+    --text-white: #f6f4e9;
+    --gold-main: #d6b875;
+    --line: rgba(164, 162, 129, .21);
+    --tint: rgba(128, 174, 151, .075);
+    font-family: Cairo, Tahoma, sans-serif;
+    color: var(--text-white);
+    background: var(--bg-dark);
+}
+.theme-dark { --bg-dark: #000; --text-white: #e4e7eb; }
+.theme-light { --bg-dark: #faf9f6; --text-white: #141414; --gold-main: #8b6508; }
+.theme-sepia { --bg-dark: #f4ecd8; --text-white: #2b2118; --gold-main: #8c6239; }
+* { box-sizing: border-box; }
+[hidden] { display: none; }
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at top right, #29826722, transparent 60%);
+}
+main {
+    width: min(100%, 660px);
+    margin: auto;
+    padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+}
+header, h2, section button, label, summary { display: flex; align-items: center; gap: 12px; }
+header { margin-bottom: 22px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 26px; line-height: 1.4; }
+small, h2, a, details[open] summary { color: var(--gold-main); }
+small { font-size: 14px; }
+svg {
+    flex: none;
+    width: 23px;
+    height: 23px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+button, summary, label, input { cursor: pointer; }
+button { font: inherit; color: inherit; text-align: start; background: none; border: 0; }
+:focus-visible { outline: 2px solid var(--gold-main); outline-offset: 2px; }
+#back, #closeSheet {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--gold-main);
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--tint);
+}
+section {
+    margin-bottom: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    padding-inline: clamp(14px, 4vw, 22px);
+    background: linear-gradient(115deg, #ffffff03, var(--tint));
+}
+h2 { font-size: 17px; line-height: 1.65; }
+section h2 { padding-block: 17px 13px; }
+section button, label, summary {
+    width: 100%;
+    justify-content: space-between;
+    padding: 12px 0;
+    min-height: 54px;
+    font-size: 16px;
+    line-height: 1.8;
+    border-top: 1px solid var(--line);
+}
+section button::after, summary::after {
+    content: "";
+    width: 16px;
+    height: 16px;
+    flex: none;
+    background: var(--gold-main);
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m16 4-8 8 8 8' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    -webkit-mask: var(--arrow);
+    mask: var(--arrow);
+}
+summary::after { transform: rotate(-90deg); }
+details[open] summary::after { transform: rotate(90deg); }
+summary::-webkit-details-marker { display: none; }
+button:hover, summary:hover { color: var(--gold-main); }
+section p { font-size: 14px; line-height: 1.85; opacity: .75; margin-bottom: 16px; }
+#resumeAudio {
+    appearance: none;
+    margin: 0;
+    width: 46px;
+    height: 26px;
+    flex: none;
+    border-radius: 20px;
+    background: var(--line);
+    padding: 4px;
+}
+#resumeAudio::before {
+    content: "";
+    display: block;
+    width: 18px;
+    height: 18px;
+    background: var(--text-white);
+    border-radius: 50%;
+}
+#resumeAudio:checked { background: var(--gold-main); }
+#resumeAudio:checked::before { background: var(--bg-dark); transform: translateX(-20px); }
+body:has(dialog[open]) { overflow: hidden; }
+#sheet {
+    color: inherit;
+    background: var(--bg-dark);
+    width: min(100%, 640px);
+    max-width: 100%;
+    max-height: 88vh;
+    max-height: 88dvh;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 0 20px calc(18px + env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+}
+#sheet::backdrop { background: #000a; }
+#sheet header {
+    position: sticky;
+    top: 0;
+    background: var(--bg-dark);
+    justify-content: space-between;
+    margin: 0;
+    padding-block: 14px;
+}
+#aboutText, details p {
+    font: 19px/2 'Noto Naskh Arabic', 'Amiri', serif;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+details p { padding-bottom: 12px; font-size: 18px; }
+@media (max-width: 660px) {
+    #sheet { margin: auto auto 0; border-radius: 22px 22px 0 0; }
+}

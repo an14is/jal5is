@@ -1,6 +1,8 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v9";
+const APP_SHELL_PREFIX = "jal5is-app-shell-v";
+const APP_SHELL_VERSION = 10;
+const APP_SHELL_CACHE = APP_SHELL_PREFIX + APP_SHELL_VERSION;
 const AUDIO_CATALOG = "./data/audio.json";
 const APP_SHELL_FILES = [
     "./",
@@ -16,7 +18,7 @@ const APP_SHELL_FILES = [
     "./assets/reader/apple-touch-icon.png",
     "./remote-control.js"
 ];
-// Keep in sync with MANIFEST_FILES in main.js.
+// Runtime requests only. Never download manifests during worker installation.
 const LIBRARY_MANIFESTS = [
     "./manifest.json",
     "./data/manifests/root/manifest_2.json",
@@ -38,11 +40,6 @@ self.addEventListener("install", event => {
                     // A transient catalog error must not prevent offline reading.
                     cache.add(request(AUDIO_CATALOG)).catch(() => {})
                 ]);
-                // The page just read these large files. Reuse fresh HTTP responses
-                // and keep only one manifest in flight while preparing offline use.
-                for (const path of LIBRARY_MANIFESTS) {
-                    await cache.add(new URL(path, self.registration.scope));
-                }
             })
             .then(() => self.skipWaiting())
     );
@@ -51,7 +48,10 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
     event.waitUntil(
         caches.keys()
-            .then(keys => Promise.all(keys.filter(key => key.startsWith("jal5is-app-shell-") && key !== APP_SHELL_CACHE).map(key => caches.delete(key))))
+            .then(keys => Promise.all(keys.filter(key => {
+                const version = key.slice(APP_SHELL_PREFIX.length);
+                return key.startsWith(APP_SHELL_PREFIX) && /^\d+$/.test(version) && Number(version) < APP_SHELL_VERSION;
+            }).map(key => caches.delete(key))))
             .then(() => self.clients.claim())
     );
 });
@@ -59,12 +59,15 @@ self.addEventListener("activate", event => {
 function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
+    // The reader already keeps its last good remote config in localStorage.
+    // Neither it nor the optional settings and tour assets need a shell copy.
+    if (["settings.html", "settings.js", "settings.css", "tour.js"].includes(relativePath)) return false;
     // Leave all research assets to the assistant page, including versioned scripts.
     if (relativePath.startsWith("assets/assistant-") || relativePath.startsWith("assistant")
         || relativePath === "research-assistant.js") return false;
     return APP_SHELL_FILES.includes("./" + relativePath)
         || LIBRARY_MANIFESTS.includes("./" + relativePath)
-        || "./" + relativePath === AUDIO_CATALOG || relativePath === "remote-config.json"
+        || "./" + relativePath === AUDIO_CATALOG
         || /\.(?:js|css)$/i.test(relativePath);
 }
 

@@ -331,7 +331,7 @@ async function assistant(browser) {
     await page.getByRole('button', { name: 'حقوق الجار' }).click();
     await page.click('#askLibrary');
     await page.waitForFunction(() => bookRequests.length > 0);
-    assert.equal(await latest.locator('progress').getAttribute('max'), '524');
+    assert.ok(await latest.locator('progress').evaluate(p => p.max > 0 && p.max < 524));
     assert.ok(await latest.locator('.research-typing').isVisible());
     assert.ok(await latest.locator('progress').isVisible());
     assert.equal(await latest.locator('.research-user').textContent(), 'حقوق الجار');
@@ -361,7 +361,7 @@ async function assistant(browser) {
     await input.fill('هل يوجد أحاديث حول بِـرّ الوالدين في الكافي؟');
     await input.press('Enter');
     await done();
-    assert.ok(await page.evaluate(() => bookRequests.length === 8 &&
+    assert.ok(await page.evaluate(() => bookRequests.length > 0 && bookRequests.length < 8 &&
         bookRequests.every(r => /\/(kafi_0[1-7]|rwdh_08)\.json$/.test(r.url) && r.cache === 'no-store')));
     assert.match(await cards.first().locator('blockquote').textContent(), /بر الوالدين/);
     const answers = await cards.evaluateAll(nodes => nodes.map(node => {
@@ -393,7 +393,7 @@ async function assistant(browser) {
     await done();
     assert.match(await latest.locator('.research-status').textContent(), /الشيخ الصدوق/);
     assert.match(await cards.first().locator('blockquote').textContent(), /فضل الصدقة/);
-    assert.ok(await page.evaluate(() => bookRequests.length === 18 &&
+    assert.ok(await page.evaluate(() => bookRequests.length > 0 && bookRequests.length < 18 &&
         bookRequests.every(r => r.cache === 'no-store' && !r.url.includes('kafi_'))));
     assert.ok(await cards.locator('a[href*="book=yhdrh_02"]').count());
 
@@ -440,6 +440,130 @@ async function assistant(browser) {
     })), { writes: [], databases: [], saved: [], offline: false, cachedBooks: 0 });
     await page.close();
     console.log('PASS chat thread, pinned composer, progress, stop/reset, scoped book/author, literal JSON excerpts, empty state, repeated page and no offline writes');
+}
+
+async function classicalResearch(browser) {
+    const page = await makePage(browser);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const books = [], shards = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.includes('/data/books/')) books.push(path.basename(url.pathname, '.json'));
+        if (/\/assistant-index\/\d+\.json$/.test(url.pathname)) shards.push(url.pathname);
+    });
+    await page.goto(base);
+    await page.waitForFunction(() => libraryManifestReady);
+    await page.click('#openResearchAssistant');
+    const latest = page.locator('.research-turn').last();
+    const cards = latest.locator('.research-card');
+    const first = cards.first();
+    const ask = async question => {
+        books.length = shards.length = 0;
+        await page.fill('#researchQuestion', question);
+        await page.press('#researchQuestion', 'Enter');
+        await page.waitForSelector('#askLibrary:visible', { timeout: 60000 });
+        assert.doesNotMatch(await latest.locator('.research-status').textContent(), /تعذّر/);
+    };
+    assert.ok(await page.isHidden('#researchMic'));
+    await ask('طيني حديث عن ومنهم قوم نصاب');
+    assert.ok(shards.length >= 1 && shards.length <= 4);
+    assert.ok(books.length >= 3 && books.length < 30);
+    assert.ok(books.includes('brh_01') && !books.includes('brhan_01'));
+    const candidates = await page.evaluate(async () => {
+        const terms = AssistantLanguage.words('ومنهم قوم نصاب').map(AssistantEngine.term);
+        const { jobs } = await AssistantIndex.lookup(searchIndex, terms, 'auto', new AbortController().signal);
+        return jobs.map(job => job.item.id);
+    });
+    assert.deepEqual(books.slice().sort(), candidates.sort());
+    assert.match(await first.locator('blockquote').textContent(), /منهم قوم نصاب لا يقدرون على القدح فينا/);
+    assert.equal(await first.locator('.research-tier').textContent(), 'تطابق عباري');
+    assert.ok(await first.locator('.match-clitic').count());
+    assert.equal(await cards.filter({ hasText: 'منهم قوم نصاب لا يقدرون' }).count(), 1);
+    await latest.locator('.research-steps summary').click();
+    assert.match(await latest.locator('.research-steps').innerText(), /منهم.*قوم.*نصاب/);
+    await first.locator('.research-duplicates summary').click();
+    assert.ok(await first.locator('.research-duplicates a[href*="book=ihtjaj_02"]').isVisible());
+    assert.ok(await first.locator('.research-duplicates a[href*="book=tfsyr_alamam_alaskry"]').isVisible());
+    await first.getByRole('button', { name: 'نسخ مع المصدر' }).click();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    assert.ok(text.startsWith(await first.locator('blockquote').textContent()));
+    assert.ok(text.includes(await first.locator('cite').textContent()));
+    assert.match(text, /book=brh_01&page=257/);
+    await latest.getByRole('button', { name: 'تصدير النتائج كمراجع' }).click();
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^1\. [\s\S]+book=ihtjaj_02/);
+    console.log('PASS first phrase, ' + shards.length + ' shards, ' + books.length +
+        ' candidate JSONs, clustered citations, clipboard excerpt and report');
+
+    await ask('يتعلمون علومنا');
+    assert.match(await first.locator('blockquote').textContent(), /يتعلمون بعض علومنا الصحيحة/);
+    assert.equal(await first.locator('.research-tier').textContent(), 'يجمع كل الكلمات');
+    await ask('شنو ورد عن بر الوالدين في الكافي');
+    const firstBatch = await cards.locator('blockquote').allTextContents();
+    assert.ok(await cards.locator('.research-isnad').count());
+    assert.ok(await cards.locator('.research-matn').count());
+    assert.ok(await cards.locator('.research-speaker').count());
+    await ask('المزيد');
+    assert.ok(await cards.count());
+    assert.ok((await cards.locator('blockquote').allTextContents()).every(t => !firstBatch.includes(t)));
+    assert.equal(books.length, 0);
+    await ask('المصادر فقط');
+    assert.ok(await latest.locator('.research-bibliography li a').count());
+    assert.equal(await cards.count(), 0);
+    await ask('لخّص النتائج');
+    assert.match(await latest.locator('.research-summary').textContent(), /الكتب.*الكافي.*الكلمات المشتركة/);
+    await ask('عن الصادق فقط');
+    const speakers = await cards.locator('.research-speaker').allTextContents();
+    assert.ok(speakers.length && speakers.length === await cards.count());
+    assert.ok(speakers.every(label => label.includes('الصادق')));
+    assert.equal(books.length, 0);
+    await ask('في الكافي فقط');
+    assert.ok(books.length && books.every(id => /^(kafi_0[1-7]|rwdh_08)$/.test(id)));
+    await ask('بالنص الحرفي فقط');
+    assert.ok(await cards.count());
+    assert.ok((await cards.locator('.research-tier').allTextContents()).every(t => t === 'تطابق عباري'));
+    await ask('جيبلي حديث عن بر الوالدبن في الكافي');
+    assert.match(await latest.locator('.research-correction').innerText(), /بحثت أيضاً عن: الوالدين/);
+    assert.ok(await cards.locator('.match-typo').count());
+    await ask('الواحد الأحد الصمد المتفرد في تفسير القمي');
+    assert.deepEqual(books, ['qmy_01']);
+    assert.ok(await first.locator('a[href*="occ=2"]').count());
+    assert.deepEqual(await page.evaluate(async () => [await indexedDB.databases(), await caches.has(OFFLINE_BOOKS_CACHE), getOfflineBookIds()]), [[], false, []]);
+    await page.close();
+    console.log('PASS proximity, follow-ups, scope, speaker, isnad, typo, literal mode and candidate-only reads');
+}
+
+async function researchFallback(browser) {
+    const page = await makePage(browser);
+    await page.route('**/assets/assistant-index/**', route => route.fulfill({ status: 503 }));
+    await page.goto(base);
+    await page.waitForFunction(() => libraryManifestReady);
+    await page.click('#openResearchAssistant');
+    await page.fill('#researchQuestion', 'الواحد الأحد الصمد المتفرد في تفسير القمي');
+    await page.press('#researchQuestion', 'Enter');
+    await page.waitForSelector('#askLibrary:visible', { timeout: 30000 });
+    assert.match(await page.textContent('.research-stage'), /دون الفهرس/);
+    assert.match(await page.locator('.research-card blockquote').first().textContent(), /الواحد الأحد الصمد المتفرد/);
+    // Small lexical fixtures exercise both matching layers independently of the catalog.
+    const actual = await page.evaluate(() => {
+        const { term, score, compile, oneEdit } = AssistantEngine;
+        const { words, stem, clusters } = AssistantLanguage;
+        function match(query, source, mode = 'expanded') {
+            return score(source, compile(words(query).map(term), mode));
+        }
+        return [
+            clusters.length >= 70, stem('وعد'), stem('وقت'), stem('وبالوالدين'),
+            match('القدح', 'الطعن')?.marks[0].kind,
+            match('غفر', 'استغفار')?.marks[0].kind,
+            match('الصبر', 'الاحتساب')?.tier,
+            match('الصبر', 'الاحتساب', 'literal'),
+            match('ومنهم قوم نصاب', 'منهم قوم نصاب لا يقدرون على القدح فينا')?.tier,
+            match('ومنهم قوم نصاب', 'قوم نصاب'),
+            oneEdit('الوالدبن', 'الوالدين'), oneEdit('العلم', 'العالم'), oneEdit('علم', 'كلام')
+        ];
+    });
+    assert.deepEqual(actual, [true, 'وعد', 'وقت', 'والد', 'synonym', 'root', 1, null, 3, null, true, true, false]);
+    await page.close();
+    console.log('PASS progressive fallback without shards, protected radicals, clitics, root and concept matching');
 }
 
 async function admin(browser) {
@@ -578,7 +702,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, audio, reader, navigation, assistant, admin, studio]) {
+        for (const test of [splash, launchGuards, audio, reader, navigation, assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }
         assert.deepEqual(errors, []);

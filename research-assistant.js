@@ -70,20 +70,18 @@
       ]],
     ].flatMap(([author, works]) => works.map(work => [work, author])));
 
-    const normalize = value => normalizeArabicText(toWesternDigits(value)).replace(/[\u0610-\u061a\u06d6-\u06ed]/g, '');
-    const words = text => normalize(text).match(/[\p{L}\p{N}]+/gu) || [];
+    const { normalize, words } = AssistantLanguage;
+    const engine = AssistantEngine;
     const stop = new Set(words(`
         أريد أود أبحث ابحث هات أعطني اعرض اذكر أخبرني أرني أرجو فضلا رجاء من فضلك لي
         أحاديث الأحاديث حديث الحديث رواية روايات الروايات الرواية نص نصوص النصوص أقوال
         ما ماذا معنى هو هي هل يوجد توجد ورد وردت جاء قيل قال يقول هناك أين كيف عن في حول بشأن
         على إلى هذا هذه التي الذي و أو كتاب كتب باب موضوع بخصوص عند لدى مكتبة المكتبة
+        طيني انطيني جيبلي جيب شنو اكو شلون ممكن عدكم فقط مصادر المؤلف
     `));
-    const synonyms = [
-        'بر إحسان', 'والدين والدان أبوين أبوان', 'حقوق حق', 'جار جيران',
-        'فضل فضائل فضايل ثواب أجر', 'صدقة صدقات تصدق إنفاق', 'دعاء أدعية',
-        'صوم صيام', 'صلاة صلوات', 'ذنب ذنوب معصية معاصي', 'رزق أرزاق',
-        'أخلاق خلق', 'رحم أرحام', 'زيارة زيارات', 'زكاة زكوة'
-    ].map(words);
+    function authorOf(item) {
+        return item.author || allBooksManifest[item.id]?.author_name || AUTHORS_BY_WORK.get(item.id.replace(/_\d+$/, ''));
+    }
 
     function parseQuestion(question) {
         const tokens = words(question);
@@ -97,7 +95,7 @@
         }
         for (const item of catalog) {
             const book = allBooksManifest[item.id];
-            const author = item.author || book.author_name || AUTHORS_BY_WORK.get(item.id.replace(/_\d+$/, ''));
+            const author = authorOf(item);
             for (const title of [item.group, book.series, item.title, getBookDisplayTitle(book)]) {
                 addName(title, item);
             }
@@ -112,7 +110,17 @@
         let items = catalog;
         const filters = [];
         const terms = [];
+        let speaker = '';
         for (let i = 0; i < tokens.length; i++) {
+            if (tokens[i] === 'عن') {
+                const next = i + (tokens[i + 1] === 'الامام' ? 2 : 1);
+                const who = { الصادق: 'sadiq', الباقر: 'baqir', علي: 'ali' }[tokens[next]];
+                if (who) {
+                    speaker = who;
+                    i = next;
+                    continue;
+                }
+            }
             let found = false;
             for (let end = tokens.length; end > i; end--) {
                 const name = tokens.slice(i, end).join(' ').replace(/^لل/, 'ال').replace(/^لابن /, 'ابن ');
@@ -129,200 +137,7 @@
             }
             if (!found && tokens[i].length > 1 && !stop.has(tokens[i])) terms.push(tokens[i]);
         }
-        return { items, filters, terms };
-    }
-
-    // Keep the complete word alongside conservative clitic and inflection variants.
-    function forms(word) {
-        const result = new Set([word]);
-        const bare = /^والد/.test(word) ? word : word.replace(/^(?:[وف]?(?:[بكل]?ال|لل)|[وف]?[بكل]|[وف])(?=.{3}|بر$|حق$)/u, '');
-        result.add(bare);
-        for (const form of [word, bare]) {
-            const noun = form.replace(/(هما|كما|هم|هن|ها|كم|كن|نا|ه|ي|ك)$/, '');
-            if (noun.length >= 3 || noun === 'حق' || noun === 'بر') result.add(noun);
-        }
-        for (const noun of [...result]) {
-            const singular = noun.replace(/(ات|ين|ون|ان)$/, '');
-            if (singular.length >= 3) result.add(singular);
-        }
-        return result;
-    }
-
-    function compileQuery(terms) {
-        const lookup = new Map();
-        terms.forEach((term, index) => {
-            const keys = forms(term);
-            for (const group of synonyms) {
-                if (group.some(key => keys.has(key))) group.forEach(key => keys.add(key));
-            }
-            keys.forEach(key => lookup.set(key, index));
-        });
-        terms.forEach((term, index) => lookup.set(term, index));
-        // Skip irrelevant pages without allocating a normalized copy of every book.
-        // Keys contain only letters and digits from words(), never raw user regex.
-        const variants = { ا: '[اأإآٱ]', ه: '[هة]', ي: '[يىئی]', و: '[وؤ]', ك: '[كک]' };
-        const marks = '[ـ\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed]*';
-        const probes = terms.map((_, index) => {
-            const patterns = [...lookup].filter(([, term]) => term === index).map(([key]) =>
-                [...key].map(c => variants[c] || c).join(marks));
-            return patterns.length ? new RegExp(patterns.join('|'), 'i') : null;
-        }).filter(Boolean);
-        function possible(text, minimum = 1) {
-            let count = 0;
-            for (const probe of probes) {
-                if (probe.test(text) && ++count >= minimum) return true;
-            }
-            return false;
-        }
-        function matches(text) {
-            if (!possible(text)) return [];
-            const hits = [];
-            for (const match of text.matchAll(/[\p{L}\p{M}\p{N}ـ]+/gu)) {
-                if (!possible(match[0])) continue;
-                const word = normalize(match[0]);
-                for (const key of forms(word)) {
-                    if (!lookup.has(key)) continue;
-                    const term = lookup.get(key);
-                    hits.push({ start: match.index, end: match.index + match[0].length, term, exact: terms[term] === word });
-                    break;
-                }
-            }
-            return hits;
-        }
-        return { possible, matches, terms };
-    }
-
-    // Choose a single contiguous window. Never combine separate quotations.
-    function passage(text, query, headingMatch) {
-        const hits = query.matches(text);
-        if (!hits.length) return null;
-        let best = null;
-        for (let i = 0; i < hits.length; i++) {
-            const start = hits[i].start;
-            const seen = new Set();
-            let phrase = true;
-            for (let j = i; j < hits.length && hits[j].end - start <= 180; j++) {
-                const hit = hits[j];
-                seen.add(hit.term);
-                phrase = phrase && hit.exact && hit.term === j - i
-                    && (i === j || !text.slice(hits[j - 1].end, hit.start).trim());
-                const exact = phrase && seen.size === query.terms.length;
-                const tier = exact ? 4 : seen.size > 1 ? 3 : headingMatch ? 2 : 1;
-                const score = tier * 100000 + seen.size * 500 + (headingMatch ? 250 : 0)
-                    + (hit.exact ? 25 : 0) - (hit.end - start);
-                if (!best || score > best.score) best = { score, start, end: hit.end, tier };
-            }
-        }
-        if (!best) return null;
-        const left = Math.max(0, best.start - 100);
-        const right = Math.min(text.length, best.end + 150);
-        const start = left ? Math.max(left - 30, text.lastIndexOf(' ', left) + 1) : 0;
-        const end = text.indexOf(' ', right);
-        const excerpt = text.slice(Math.max(0, start), end < 0 || end > right + 30 ? right : end);
-        // Within a relevance tier, favor substantive passages over index entries.
-        const score = best.score + (text.length > 75 ? 300 : 0);
-        return { score, tier: best.tier, excerpt, hits: query.matches(excerpt) };
-    }
-
-    // Parse in an inert template (no image loads, scripts or event handlers).
-    // Preserve the source's inline text and use block boundaries to delimit passages.
-    const template = document.createElement('template');
-    function bestOnPage(html, query, headingMatch, minimum) {
-        if (!html || (!query.possible(html, minimum) && !html.includes('&#'))) return null;
-        template.innerHTML = html;
-        let best = null;
-        let text = '';
-        function flush(footnote = false) {
-            if (text.trim() && !/t\.me\/jali4s/i.test(text)) {
-                const match = passage(text.trim(), query, headingMatch);
-                if (match && footnote) match.score -= 400;
-                if (match && (!best || match.score > best.score)) best = match;
-            }
-            text = '';
-        }
-        function visit(node) {
-            if (node.nodeType === Node.TEXT_NODE) {
-                text += node.data;
-                return;
-            }
-            if (node.nodeType !== Node.ELEMENT_NODE ||
-                node.matches('script, style, noscript, [hidden], [aria-hidden="true"], .pagen') ||
-                node.style.display === 'none') return;
-            const block = node.matches('p, div, br, h1, h2, h3, h4, h5, h6, li, section, blockquote, td');
-            if (block) flush();
-            node.childNodes.forEach(visit);
-            if (block) flush(node.matches('.fnote, .footnote, .hawamish, .note'));
-        }
-        template.content.childNodes.forEach(visit);
-        flush();
-        template.content.replaceChildren();
-        return best;
-    }
-
-    const limit = 10;
-    async function scan(items, query, signal, update) {
-        const best = [];
-        let failed = 0;
-        let processed = 0;
-        let lastYield = performance.now();
-        // Inspect likely books first, but still rank across the entire selected catalog.
-        const queue = [];
-        for (const item of items) {
-            if (performance.now() - lastYield > 16) {
-                await new Promise(resolve => setTimeout(resolve, 0));
-                lastYield = performance.now();
-                if (signal.aborted) return;
-            }
-            const titleMatch = query.matches(item.title).length > 0;
-            let priority = Number(titleMatch);
-            const chapters = item.toc.map(entry => {
-                const count = new Set(query.matches(entry.title || '').map(hit => hit.term)).size;
-                if (count) priority += count === query.terms.length ? 100 : 1;
-                return { page: printedPageNumber(entry), match: count > 0 };
-            }).sort((a, b) => a.page - b.page);
-            queue.push({ item, titleMatch, chapters, priority });
-        }
-        queue.sort((a, b) => b.priority - a.priority);
-
-        async function worker() {
-            while (queue.length && !signal.aborted) {
-                const { item, titleMatch, chapters } = queue.shift();
-                let data;
-                try {
-                    data = await fetchBookData(item.id, { forSearch: true, signal });
-                } catch {
-                    if (signal.aborted) return;
-                    failed++;
-                    update(++processed, failed, best);
-                    continue;
-                }
-                if (signal.aborted) return;
-                const pages = sortedBookPages(data.pages);
-                let chapter = -1;
-                let occurrence = 0;
-                for (let i = 0; i < pages.length; i++) {
-                    if (performance.now() - lastYield > 16) {
-                        lastYield = performance.now();
-                        await new Promise(resolve => setTimeout(resolve, 0));
-                    }
-                    if (signal.aborted) return;
-                    const page = printedPageNumber(pages[i]);
-                    if (!Number.isFinite(page)) continue;
-                    occurrence = i && printedPageNumber(pages[i - 1]) === page ? occurrence + 1 : 1;
-                    while (chapters[chapter + 1]?.page <= page) chapter++;
-                    // Once all ten slots have multi-term matches, single hits cannot rank.
-                    const minimum = best.length === limit && best.at(-1).tier >= 3 && query.terms.length > 1 ? 2 : 1;
-                    const match = bestOnPage(pages[i].content, query, titleMatch || chapters[chapter]?.match, minimum);
-                    if (!match || (best.length === limit && match.score < best.at(-1).score)) continue;
-                    const repeated = occurrence > 1 || (i + 1 < pages.length && printedPageNumber(pages[i + 1]) === page);
-                    best.push({ ...match, item, page, index: i + 1, occurrence, repeated });
-                    best.sort((a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id) || a.index - b.index);
-                    if (best.length > limit) best.pop();
-                }
-                update(++processed, failed, best);
-            }
-        }
-        await Promise.all([worker(), worker(), worker()]);
+        return { items, filters, terms: [...new Set(terms)].map(engine.term), speaker, mode: 'auto' };
     }
 
     const trigger = document.getElementById('openResearchAssistant');
@@ -356,41 +171,145 @@
         });
     }
 
-    function card(hit) {
-        const { item, page, excerpt, hits, occurrence, repeated } = hit;
-        const book = allBooksManifest[item.id];
-        const article = document.createElement('article');
-        article.className = 'research-card';
-        const quote = document.createElement('blockquote');
-        let offset = 0;
-        for (const { start, end } of hits) {
-            const mark = document.createElement('mark');
-            mark.className = 'search-highlight';
-            mark.textContent = excerpt.slice(start, end);
-            quote.append(excerpt.slice(offset, start), mark);
-            offset = end;
-        }
-        quote.append(excerpt.slice(offset));
-        const citation = document.createElement('cite');
-        const title = item.title || item.group;
-        citation.textContent = [title, !title.includes(book.volume) && book.volume, `ص ${page}`].filter(Boolean).join(' · ');
-        const link = document.createElement('a');
+    function node(tag, className, text) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (text !== undefined) element.textContent = text;
+        return element;
+    }
+
+    function citation(hit) {
+        const book = allBooksManifest[hit.item.id];
+        const title = hit.item.title || hit.item.group;
+        return [title, !title.includes(book.volume) && book.volume, `ص ${hit.page}`].filter(Boolean).join(' · ');
+    }
+
+    function readerURL(hit) {
         const url = new URL(location.pathname, location.origin);
-        url.searchParams.set('book', item.id);
-        url.searchParams.set('page', page);
-        if (repeated) url.searchParams.set('occ', occurrence);
-        url.searchParams.set('quote', excerpt);
+        url.searchParams.set('book', hit.item.id);
+        url.searchParams.set('page', hit.page);
+        if (hit.repeated) url.searchParams.set('occ', hit.occurrence);
+        return url;
+    }
+
+    function readerLink(hit, label = 'فتح الصفحة في الكتاب') {
+        const link = node('a', '', label);
+        const url = readerURL(hit);
+        url.searchParams.set('quote', hit.excerpt.slice(0, 1200));
         link.href = url.href;
-        link.textContent = 'فتح الصفحة في الكتاب';
         link.addEventListener('click', event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             openPassage(hit);
         });
-        const footer = document.createElement('footer');
-        footer.append(citation, link);
-        article.append(quote, footer);
+        return link;
+    }
+
+    function action(text, callback) {
+        const button = node('button', '', text);
+        button.type = 'button';
+        button.addEventListener('click', callback);
+        return button;
+    }
+
+    function copyButton(label, getText) {
+        const button = action(label, async () => {
+            try {
+                await navigator.clipboard.writeText(getText());
+                button.textContent = 'تم النسخ';
+            } catch {
+                const field = node('textarea');
+                field.value = getText();
+                dialog.append(field);
+                field.select();
+                button.textContent = document.execCommand('copy') ? 'تم النسخ' : 'تعذّر النسخ';
+                field.remove();
+            }
+            setTimeout(() => { button.textContent = label; }, 1800);
+        });
+        return button;
+    }
+
+    function quotation(hit) {
+        const quote = node('blockquote');
+        function segment(start, end, className) {
+            const span = node('span', className);
+            let offset = start;
+            for (const mark of hit.marks) {
+                if (mark.start < start || mark.start >= end) continue;
+                span.append(hit.excerpt.slice(offset, mark.start),
+                    node('mark', 'search-highlight match-' + mark.kind, hit.excerpt.slice(mark.start, mark.end)));
+                offset = mark.end;
+            }
+            span.append(hit.excerpt.slice(offset, end));
+            quote.append(span);
+        }
+        if (hit.boundary) segment(0, hit.boundary, 'research-isnad');
+        segment(hit.boundary, hit.excerpt.length, 'research-matn');
+        return quote;
+    }
+
+    function card({ hit, others }) {
+        const article = node('article', 'research-card');
+        const labels = node('div', 'research-labels');
+        labels.append(node('span', 'research-tier', engine.badges[hit.tier]));
+        if (hit.source) labels.append(node('span', 'research-speaker', 'عن ' + engine.speakers[hit.source].label + ' (ع)'));
+        article.append(labels, quotation(hit));
+        const footer = node('footer');
+        footer.append(node('cite', '', citation(hit)), readerLink(hit),
+            copyButton('نسخ مع المصدر', () => [hit.excerpt, citation(hit), readerURL(hit)].join('\n')));
+        article.append(footer);
+        if (others.length) {
+            const details = node('details', 'research-duplicates');
+            details.append(node('summary', '', `وردت أيضاً في ${others.length} مصادر أخرى`));
+            for (const source of others) details.append(readerLink(source, citation(source)));
+            article.append(details);
+        }
         return article;
+    }
+
+    const sources = groups => groups.flatMap(group => [group.hit, ...group.others]);
+    function uniqueSources(groups) {
+        return [...new Map(sources(groups).map(hit => [readerURL(hit).href, hit])).values()];
+    }
+    function report(groups) {
+        return uniqueSources(groups).map((hit, i) => `${i + 1}. ${citation(hit)}\n${readerURL(hit)}`).join('\n');
+    }
+
+    function counts(values, max = 3) {
+        const map = new Map();
+        for (const value of values) if (value) map.set(value, (map.get(value) || 0) + 1);
+        return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, max)
+            .map(([key, count]) => `${key} (${count})`).join('، ');
+    }
+
+    function statistics(groups) {
+        const hits = sources(groups);
+        const exact = hits.filter(x => x.tier === 3).length;
+        const author = counts(hits.map(x => authorOf(x.item)), 1);
+        return [`تطابق عباري (${exact})`, `مواضع مكررة (${hits.length - groups.length})`,
+            counts(hits.map(x => x.item.group), 2), author].filter(Boolean).join(' · ');
+    }
+
+    function facts(container, entries) {
+        for (const [label, value] of entries) {
+            if (value) container.append(node('dt', '', label), node('dd', '', value));
+        }
+    }
+    function extractive(groups) {
+        const hits = sources(groups);
+        const details = node('dl', 'research-summary');
+        const shared = hits.flatMap(hit => [...new Set(words(hit.excerpt)
+            .filter(w => w.length > 2 && !stop.has(w) && !['عليه','السلام','الله','عبد','محمد','ابي','فقال'].includes(w)))]);
+        const frequencies = new Map();
+        for (const word of shared) frequencies.set(word, (frequencies.get(word) || 0) + 1);
+        facts(details, [
+            ['الكتب', counts(hits.map(x => x.item.group), 10)],
+            ['النسبة الواردة', counts(hits.map(x => engine.speakers[x.source]?.label))],
+            ['الكلمات المشتركة', counts(shared.filter(w => frequencies.get(w) > 1), 8)],
+            ['المطابقة', counts(hits.map(x => engine.badges[x.tier]))]
+        ]);
+        return details;
     }
 
     function appendTurn(question) {
@@ -426,14 +345,86 @@
         finish();
     }
 
-    form.addEventListener('submit', async event => {
-        event.preventDefault();
-        const question = input.value.trim();
+    const batchSize = 5;
+    const noMatch = 'لم يُعثر على نص مطابق في كتب المكتبة الحالية. جرّب عبارة أوسع أو احذف اسم الكتاب.';
+    let memory = null;
+
+    function steps(view, request) {
+        const details = view.reply.querySelector('.research-steps');
+        details.hidden = false;
+        const scope = [...request.filters, engine.speakers[request.speaker]?.label].filter(Boolean).join(' · ') || 'كل الكتب';
+        const unique = values => [...new Set(values.filter(Boolean))].join('، ');
+        facts(details.querySelector('dl'), [
+            ['الكلمات', unique(request.terms.map(t => t.word))],
+            ['الجذور المحتملة', unique(request.terms.map(t => t.family))],
+            ['المعاني القريبة', request.mode !== 'literal' && unique(request.terms.flatMap(t => t.synonyms))],
+            ['النطاق', scope],
+            ['المطابقة', request.mode === 'literal' ? 'النص الحرفي' : request.mode === 'expanded' ? 'توسيع بالمعاني' : 'تلقائية']
+        ]);
+        view.status.textContent = 'تحديد الكتب المرشحة';
+        view.stage.textContent = 'مطابقة الكلمات مع فهرس المكتبة';
+        return scope;
+    }
+
+    function display(view, state, format = 'cards') {
+        const { request, groups, offset, pending, corrected, failed } = state;
+        const current = groups.slice(offset, offset + batchSize);
+        const { results, status, reply } = view;
+        const items = uniqueSources(current);
+        results.replaceChildren();
+        if (format === 'sources') {
+            const list = node('ol', 'research-bibliography');
+            for (const hit of items) {
+                const li = node('li');
+                li.append(readerLink(hit, citation(hit)));
+                list.append(li);
+            }
+            results.append(list);
+            status.textContent = `المصادر (${items.length})`;
+        } else if (format === 'summary') {
+            results.append(extractive(current));
+            status.textContent = 'خلاصة النتائج المعروضة';
+        } else {
+            if (current.length) {
+                status.textContent = `${view.scope} · النتائج ${offset + 1}–${offset + current.length}`;
+                view.stats.textContent = statistics(current);
+                results.append(...current.map(card));
+            } else {
+                status.textContent = failed ? 'تعذّر إكمال البحث.' : noMatch;
+                view.stats.textContent = '';
+            }
+            if (failed) status.textContent += ` تعذّر فحص ${failed} من الكتب.`;
+            if (corrected && current.length) {
+                const notice = reply.querySelector('.research-correction');
+                notice.textContent = 'بحثت أيضاً عن: ' + corrected;
+                notice.hidden = false;
+            }
+        }
+        if (items.length) {
+            reply.querySelector('.research-tools').append(copyButton('تصدير النتائج كمراجع', () => report(current)));
+        }
+        const chips = [];
+        if (offset + batchSize < groups.length || pending) chips.push('المزيد');
+        if (items.length && format !== 'sources') chips.push('المصادر فقط');
+        if (items.length && format !== 'summary') chips.push('لخّص النتائج');
+        if (request.mode !== 'expanded') chips.push('وسّع بالمعاني');
+        if (request.mode !== 'literal' && items.length) chips.push('بالنص الحرفي فقط');
+        if (!request.filters.length) chips.push('في الكافي فقط');
+        const speaker = items.find(hit => hit.source && hit.source !== request.speaker)?.source;
+        if (speaker) chips.push('عن ' + engine.speakers[speaker].label + ' فقط');
+        reply.querySelector('.research-followups').append(...chips.map(label => action(label, () => chat(label, state))));
+        memory = state;
+    }
+
+    async function chat(question, previous = memory) {
         if (active || !question) return;
-        const { turn, reply, status, progress, results } = appendTurn(question);
+        stopVoice();
+        const view = appendTurn(question);
+        const { turn, reply, status, progress, results } = view;
+        view.stage = reply.querySelector('.research-stage');
+        view.stats = reply.querySelector('.research-stats');
         input.value = '';
         updateComposer();
-        // Scroll after the initial response (including validation errors) has a height.
         requestAnimationFrame(() => {
             if (turn === messages.lastElementChild) turn.scrollIntoView({ block: 'start', behavior: 'instant' });
         });
@@ -441,17 +432,53 @@
             status.textContent = 'فهرس المكتبة غير جاهز. أعد المحاولة بعد تحميله.';
             return;
         }
-        const { items, filters, terms } = parseQuestion(question);
-        if (!terms.length) {
-            status.textContent = 'اكتب موضوعًا للبحث عنه في المكتبة.';
-            input.focus();
+        const intent = words(question).join(' ');
+        const more = /^(المزيد|غيرها)$/.test(intent);
+        const bibliography = intent === 'المصادر فقط';
+        const summary = intent === 'لخص النتايج';
+        const mode = intent === 'وسع بالمعاني' ? 'expanded' : intent === 'بالنص الحرفي فقط' ? 'literal' : '';
+        if (!previous && (mode || more || summary || bibliography)) {
+            status.textContent = 'ابدأ بسؤال عن موضوع في المكتبة.';
             return;
         }
-        const scope = filters.length ? filters.join(' · ') : 'كل الكتب';
-        const noMatch = 'لم يُعثر على نص مطابق في كتب المكتبة الحالية. جرّب عبارة أوسع أو احذف اسم الكتاب.';
-        if (!items.length) {
-            status.textContent = noMatch;
-            return;
+        if (summary || bibliography) return display(view, previous, summary ? 'summary' : 'sources');
+        let request = mode || more ? { ...previous.request } : parseQuestion(question);
+        let pending;
+        if (more) {
+            const offset = previous.offset + batchSize;
+            view.scope = steps(view, request);
+            if (offset < previous.groups.length) {
+                view.stage.textContent = 'الدفعة التالية من النتائج المرتبة';
+                return display(view, { ...previous, offset });
+            }
+            if (!previous.pending) {
+                status.textContent = 'لا توجد نتائج أخرى لهذا البحث.';
+                return;
+            }
+            pending = previous.pending;
+        } else {
+            if (mode) {
+                request.mode = mode;
+                request.terms = request.terms.map(t => engine.term(t.word));
+            }
+            if (!request.terms.length && previous && (request.filters.length || request.speaker)) {
+                request.terms = previous.request.terms.map(t => engine.term(t.word));
+                request.mode = previous.request.mode;
+                if (request.speaker && !request.filters.length) {
+                    request.filters = previous.request.filters;
+                    request.items = previous.request.items;
+                    view.scope = steps(view, request);
+                    view.stage.textContent = 'تصفية المواضع السابقة بحسب النسبة الواردة';
+                    const hits = sources(previous.groups).filter(hit => hit.source === request.speaker);
+                    return display(view, { request, groups: engine.rank(hits, !!request.filters.length), offset: 0 });
+                }
+            }
+            if (!request.terms.length) {
+                status.textContent = 'اكتب موضوعًا للبحث عنه في المكتبة.';
+                input.focus();
+                return;
+            }
+            view.scope = steps(view, request);
         }
         const controller = new AbortController();
         active = { controller, reply, status };
@@ -459,32 +486,29 @@
         updateComposer();
         if (matchMedia('(pointer: coarse)').matches) input.blur();
         else input.focus({ preventScroll: true });
-        progress.max = items.length;
-        progress.value = 0;
-        status.textContent = `جارٍ البحث في ${scope}`;
+        progress.removeAttribute('value');
         let lastRender = 0;
-        let displayed = [];
         try {
-            await scan(items, compileQuery(terms), controller.signal, (count, failed, best) => {
+            const outcome = await AssistantSearch.run(request, controller.signal, info => {
                 if (controller.signal.aborted) return;
-                progress.value = count;
-                const done = count === items.length;
-                if (!done && lastRender && performance.now() - lastRender < 500) return;
+                const { done, total, hits, indexed } = info;
+                progress.max = total || 1;
+                progress.value = done;
+                view.stage.textContent = indexed ? `فهرس المكتبة · ${total} من ${request.items.length} كتابًا` : 'فحص تدريجي دون الفهرس';
+                status.textContent = `فحص الكتب · ${done} من ${total}`;
+                if (!hits.length || performance.now() - lastRender < 450) return;
                 lastRender = performance.now();
-                // Reveal the first result without interrupting someone reading older messages.
-                const reveal = !displayed.length && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 20;
-                if (best.some((hit, index) => displayed[index] !== hit)) {
-                    results.replaceChildren(...best.map(card));
-                    displayed = best.slice();
-                }
-                if (done) {
-                    status.textContent = best.length ? `${scope} · أقرب النصوص (${best.length})` : failed ? '' : noMatch;
-                    if (failed) status.textContent += ` تعذّر فحص ${failed} من ${items.length} من الكتب. أعد المحاولة لإكمال البحث.`;
-                } else {
-                    status.textContent = `${scope} · فُحص ${count} من ${items.length}`;
-                }
+                const reveal = !results.childElementCount && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 40;
+                const groups = engine.rank(hits, !!request.filters.length).slice(0, batchSize);
+                view.stats.textContent = statistics(groups);
+                results.replaceChildren(...groups.map(card));
                 if (reveal) turn.scrollIntoView({ block: 'start', behavior: 'instant' });
-            });
+            }, pending);
+            if (controller.signal.aborted) return;
+            const reveal = !results.childElementCount && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 40;
+            view.stage.textContent += ` · اكتمل ترتيب النتائج وتجميع المصادر بعد فحص ${outcome.processed} كتابًا`;
+            display(view, { ...outcome, request, offset: 0 });
+            if (reveal) turn.scrollIntoView({ block: 'start', behavior: 'instant' });
         } catch (error) {
             if (!controller.signal.aborted) {
                 controller.abort();
@@ -494,7 +518,51 @@
         } finally {
             if (active?.controller === controller) finish();
         }
+    }
+
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        chat(input.value.trim());
     });
+
+    // Never allow a browser to fall back to a network speech recognizer.
+    let voice;
+    const mic = document.getElementById('researchMic');
+    function stopVoice() {
+        if (voice) voice.abort();
+        voice = null;
+        mic.setAttribute('aria-pressed', 'false');
+    }
+    async function enableLocalSpeech() {
+        const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Speech?.available || !('processLocally' in Speech.prototype)) return;
+        for (const lang of ['ar-IQ', 'ar-SA']) {
+            if (await Speech.available({ langs: [lang], processLocally: true }) !== 'available') continue;
+            mic.hidden = false;
+            mic.addEventListener('click', () => {
+                if (voice) return stopVoice();
+                const recognizer = new Speech();
+                recognizer.processLocally = true;
+                recognizer.lang = lang;
+                recognizer.onresult = event => {
+                    if (voice !== recognizer) return;
+                    input.value = event.results[0][0].transcript.slice(0, input.maxLength);
+                    updateComposer();
+                    input.focus();
+                };
+                recognizer.onend = () => {
+                    if (voice !== recognizer) return;
+                    voice = null;
+                    mic.setAttribute('aria-pressed', 'false');
+                };
+                voice = recognizer;
+                mic.setAttribute('aria-pressed', 'true');
+                try { recognizer.start(); } catch { stopVoice(); }
+            });
+            return;
+        }
+    }
+    enableLocalSpeech().catch(() => { mic.hidden = true; });
 
     input.addEventListener('input', updateComposer);
     examples.addEventListener('click', event => {
@@ -505,6 +573,8 @@
     });
     document.getElementById('newResearchChat').addEventListener('click', () => {
         cancel();
+        stopVoice();
+        memory = null;
         messages.replaceChildren();
         welcome.hidden = false;
         thread.scrollTop = 0;
@@ -514,7 +584,7 @@
     });
     stopButton.addEventListener('click', cancel);
     document.getElementById('closeResearchAssistant').addEventListener('click', () => dialog.close());
-    dialog.addEventListener('close', cancel);
+    dialog.addEventListener('close', () => { cancel(); stopVoice(); });
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('click', event => {
         if (event.target !== dialog) return;

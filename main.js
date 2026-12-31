@@ -346,7 +346,10 @@ function showView(viewId, pushHistory = true) {
         readerRequest++;
         document.title = document.querySelector('#homeView .main-title').textContent;
     }
-    if (viewId === 'audioView') loadAudioCatalog();
+    if (viewId === 'audioView') {
+        if (typeof loadAudioCatalog === 'function') loadAudioCatalog();
+        else document.addEventListener('DOMContentLoaded', () => window.loadAudioCatalog?.(), { once: true });
+    }
     if (document.getElementById('homeView')?.classList.contains('active') && viewId !== 'homeView') {
         savedScrollPosition = window.scrollY || document.documentElement.scrollTop || 0;
     }

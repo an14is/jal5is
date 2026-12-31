@@ -59,14 +59,15 @@ self.addEventListener("activate", event => {
 function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-    // Settings and the tour are optional, network-only resources.
+    // The reader already keeps its last good remote config in localStorage.
+    // Neither it nor the optional settings and tour assets need a shell copy.
     if (["settings.html", "settings.js", "settings.css", "tour.js"].includes(relativePath)) return false;
     // Leave all research assets to the assistant page, including versioned scripts.
     if (relativePath.startsWith("assets/assistant-") || relativePath.startsWith("assistant")
         || relativePath === "research-assistant.js") return false;
     return APP_SHELL_FILES.includes("./" + relativePath)
         || LIBRARY_MANIFESTS.includes("./" + relativePath)
-        || "./" + relativePath === AUDIO_CATALOG || relativePath === "remote-config.json"
+        || "./" + relativePath === AUDIO_CATALOG
         || /\.(?:js|css)$/i.test(relativePath);
 }
 
@@ -93,7 +94,6 @@ async function networkFirst(event, cacheKey) {
 self.addEventListener("fetch", event => {
     if (event.request.method !== "GET") return;
     const url = new URL(event.request.url);
-    if (url.pathname.endsWith("/remote-config.json") && event.request.cache === "no-store") return;
     // Book JSON bypasses the worker. Only the explicit save action stores it.
     if (!isAppShellRequest(url)) return;
     url.search = "";

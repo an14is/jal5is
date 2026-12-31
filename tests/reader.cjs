@@ -623,10 +623,10 @@ async function lazyAssistant(browser) {
         await page.click('#settingsLink');
         await page.click('#replayTour');
         await page.waitForSelector('#welcomeTour');
-        assert.ok(await page.evaluate(async () => {
+        assert.deepEqual(await page.evaluate(async () => {
             const shell = await caches.open('jal5is-app-shell-v10');
-            return !(await shell.keys()).some(req => /settings\.|tour\.js|remote-config\.json/.test(req.url));
-        }));
+            return (await shell.keys()).map(req => req.url).filter(url => /settings\.|tour\.js|remote-config\.json/.test(url));
+        }), []);
     } finally {
         server.off('request', record);
         await page.close();

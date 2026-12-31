@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#030705">
+    <meta name="color-scheme" content="dark">
+    <title>المساعد البحثي الذكي | مكتبة سيد الساجدين</title>
+    <link rel="stylesheet" href="assistant.css?v=9">
+    <script defer src="research-assistant.js?v=9"></script>
+</head>
+<body>
+    <main id="researchAssistant" aria-labelledby="researchTitle">
+        <header>
+            <a href="index.html" aria-label="العودة إلى المكتبة" title="العودة إلى المكتبة">
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 12h16m-7-7 7 7-7 7"/>
+                </svg>
+            </a>
+            <h1 id="researchTitle">المساعد البحثي الذكي</h1>
+            <button type="button" id="newResearchChat" aria-label="محادثة جديدة" title="محادثة جديدة">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7"/>
+                    <path d="m16.5 5.5 3 3M9 15l1-4 8.5-8.5a2.12 2.12 0 0 1 3 3L13 14z"/>
+                </svg>
+            </button>
+        </header>
+
+        <div id="researchThread" tabindex="0" role="region" aria-label="المحادثة">
+            <section id="researchWelcome">
+                <svg viewBox="0 0 34 32" width="60" height="56" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <g id="researchIcon">
+                        <path d="M16 12Q10 8 3 10v15q7-2 13 2 6-4 13-2V13M16 12v15"/>
+                        <circle cx="23" cy="8" r="5"/><path d="m26.5 11.5 4 4M7 15l5 1m-5 4 5 1"/>
+                    </g>
+                </svg>
+                <h2>عمّ تبحث في المكتبة؟</h2>
+                <p>اسأل عن موضوع أو حدّد كتابًا أو مؤلفًا لتقرأ النصوص كما وردت في مصادرها.</p>
+                <div id="researchExamples" role="group" aria-label="أمثلة للأسئلة">
+                    <button type="button">أحاديث عن بر الوالدين في الكافي</button>
+                    <button type="button">روايات فضل الصدقة</button>
+                    <button type="button">حقوق الجار</button>
+                </div>
+            </section>
+            <div id="researchMessages"></div>
+        </div>
+
+        <template id="researchTurn">
+            <section class="research-turn">
+                <p class="research-user" dir="auto"></p>
+                <div class="research-reply" role="group" aria-label="رد المكتبة">
+                    <div class="research-meta">
+                        <svg viewBox="0 0 32 32" width="23" height="23" fill="none" stroke="currentColor"
+                             stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <use href="#researchIcon"/>
+                        </svg>
+                        <span class="research-status" role="status"></span>
+                        <span class="research-typing" aria-hidden="true"><i></i><i></i><i></i></span>
+                    </div>
+                    <progress aria-label="تقدّم البحث" value="0"></progress>
+                    <details class="research-steps" hidden>
+                        <summary>خطوات البحث</summary>
+                        <div class="research-stage"></div>
+                        <dl></dl>
+                    </details>
+                    <p class="research-correction" hidden></p>
+                    <div class="research-stats"></div>
+                    <div class="research-results"></div>
+                    <div class="research-tools"></div>
+                    <div class="research-followups" role="group" aria-label="متابعة البحث"></div>
+                </div>
+            </section>
+        </template>
+
+        <form id="researchForm">
+            <input id="researchQuestion" type="text" dir="rtl" autocomplete="off" spellcheck="false" enterkeyhint="send"
+                   placeholder="اسأل المكتبة..." aria-label="سؤالك للمكتبة" maxlength="200" required>
+            <button type="submit" id="askLibrary" aria-label="اسأل المكتبة" title="إرسال" disabled>
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor"
+                     stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20V4m-7 7 7-7 7 7"/>
+                </svg>
+            </button>
+            <button type="button" id="stopResearch" aria-label="إيقاف" title="إيقاف" hidden>
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+                    <rect x="5" y="5" width="14" height="14" rx="2"/>
+                </svg>
+            </button>
+        </form>
+    </main>
+</body>
+</html>

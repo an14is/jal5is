@@ -41,9 +41,24 @@ const AssistantSearch = (() => {
     const compare = (a, b) => b.tier - a.tier || b.relevance - a.relevance ||
         a.item.id.localeCompare(b.item.id) || a.index - b.index;
 
+    // A saved copy may be read, but research never opens or writes a cache.
+    async function readBook(item, signal) {
+        if (window.caches && isBookSavedOffline(item.id)) {
+            try {
+                const saved = await caches.match(getOfflineBookCacheUrl(item.id), { cacheName: OFFLINE_BOOKS_CACHE });
+                const data = await saved?.json();
+                if (Array.isArray(data?.pages)) return data;
+            } catch { /* An evicted or unreadable copy can fall back to the library. */ }
+        }
+        const data = await fetchWithTimeout(item.path, { cache: 'no-store', signal },
+            6500, response => response.ok ? response.json() : null);
+        if (!Array.isArray(data?.pages)) throw Error('Missing book pages');
+        return data;
+    }
+
     async function scanBook(job, query, speaker, signal) {
         const { item } = job;
-        const data = await fetchBookData(item.id, { forSearch: true, signal });
+        const data = await readBook(item, signal);
         signal.throwIfAborted();
         const pages = sortedBookPages(data.pages);
         const hits = [];

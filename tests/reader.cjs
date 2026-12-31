@@ -44,8 +44,8 @@ const server = http.createServer((req, res) => {
 });
 
 let base;
-async function makePage(browser, workers = 'block') {
-    const page = await browser.newPage({ viewport: { width: 360, height: 810 }, serviceWorkers: workers });
+async function makePage(browser, workers = 'block', hasTouch = false) {
+    const page = await browser.newPage({ viewport: { width: 360, height: 810 }, hasTouch, serviceWorkers: workers });
     page.setDefaultTimeout(12000);
     page.on('pageerror', error => { errors.push(error.message); console.error(error); });
     await page.context().route('**/*', route => route.request().url().startsWith(base) ? route.continue() : route.abort());
@@ -273,13 +273,35 @@ async function navigation(browser) {
     console.log('PASS responsive navigation, abort, stop/restart, out-of-order loads and forward history');
 }
 
-const researchScripts = ['assistant-language.js', 'assistant-engine.js', 'assistant-index.js',
-    'assistant-search.js', 'research-assistant.js'];
+const researchScripts = ['assistant-language.js', 'assistant-engine.js', 'assistant-library.js',
+    'assistant-index.js', 'assistant-search.js'];
+
+function checkAssistantAssets() {
+    const source = name => fs.readFileSync(path.join(root, name), 'utf8');
+    const assistant = ['assistant.html', 'assistant.css', 'research-assistant.js', ...researchScripts]
+        .map(source).join('\n');
+    const launcher = source('index.html').match(/<button[^>]+id="openResearchAssistant"[\s\S]+?<\/button>/)[0];
+    assert.doesNotMatch(assistant + launcher, /[\p{Extended_Pictographic}\u2605\u2606\u2722-\u274b]|sparkle|fa-star|backdrop-filter/iu);
+    for (const name of fs.readdirSync(root).filter(name => /\.(html|js|css)$/.test(name))) {
+        assert.doesNotMatch(source(name), /\b(?:webkit)?speech\w*recognition|\bgetUserMedia\b/i, name);
+    }
+    const index = path.join(root, 'assets/assistant-index');
+    const shards = fs.readdirSync(index).filter(name => /^\d+\.json$/.test(name));
+    assert.equal(shards.length, 512);
+    const { books, version } = JSON.parse(source('assets/assistant-index/catalog.json'));
+    assert.equal(books.length, 524);
+    for (let i = 0; i < shards.length; i++) {
+        const shard = JSON.parse(source('assets/assistant-index/' + i + '.json'));
+        assert.ok(shard.index === i && shard.version === version && Object.keys(shard.rows).length);
+    }
+    console.log('PASS assistant icon and input checks, catalog and all 512 shard headers');
+}
 
 async function lazyAssistant(browser) {
-    const page = await makePage(browser, 'allow');
+    checkAssistantAssets();
+    const page = await makePage(browser, 'allow', true);
     const requests = [];
-    // Server requests include installation fetches made by the worker.
+    // Include installation fetches made by the worker.
     const record = req => {
         const name = new URL(req.url, base).pathname.slice('/jal5is/'.length);
         if (name.includes('assistant')) requests.push(name);
@@ -287,60 +309,86 @@ async function lazyAssistant(browser) {
     server.on('request', record);
     try {
         await page.addInitScript(() => {
-            window.speechReads = 0;
-            for (const key of ['SpeechRecognition', 'webkitSpeechRecognition']) {
-                Object.defineProperty(window, key, { get() { speechReads++; } });
+            if (!sessionStorage.upgradeTest) {
+                sessionStorage.upgradeTest = '1';
+                caches.open('jal5is-app-shell-v8');
             }
-            caches.open('jal5is-app-shell-v7');
         });
-        await page.goto(base + '?appVersion=1.0.0');
+        const start = base + '?appVersion=1.0.0';
+        await page.goto(start);
         await page.waitForFunction(() => libraryManifestReady && navigator.serviceWorker.controller);
-        assert.deepEqual(await page.evaluate(() => caches.keys()), ['jal5is-app-shell-v8']);
+        assert.deepEqual(await page.evaluate(() => caches.keys()), ['jal5is-app-shell-v9']);
         assert.deepEqual(requests, []);
-        assert.deepEqual(await page.evaluate(() => [typeof AssistantLanguage, typeof AssistantEngine,
-            typeof AssistantIndex, typeof AssistantSearch, typeof showResearchChat, speechReads]),
-            ['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 0]);
+        assert.equal(await page.locator('#researchAssistant, #researchForm, script[src*="assistant"]').count(), 0);
+        const books = JSON.parse(fs.readFileSync(path.join(root, 'assets/assistant-books.json'), 'utf8'));
+        const reader = await page.evaluate(() => searchIndex.filter(b => !b.pdf).map(({ id, title }) => {
+            const book = allBooksManifest[id];
+            const { series, volume, _bookPath: path } = book;
+            const author = book.author || book.writer || book.authors || book.author_name;
+            return { id, title, series, volume, ...(author && { author }), path };
+        }));
+        assert.deepEqual(books, reader);
         const button = page.locator('#openResearchAssistant');
         const box = await button.boundingBox();
-        await page.mouse.move(box.x + 12, box.y + 12);
-        await page.mouse.down();
-        await page.mouse.move(box.x - 30, box.y - 30);
-        await page.mouse.up();
+        const x = Math.round(box.x + box.width / 2);
+        const y = Math.round(box.y + box.height / 2);
+        const client = await page.context().newCDPSession(page);
+        const touch = (type, x, y) => client.send('Input.dispatchTouchEvent', {
+            type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }]
+        });
+        await touch('touchStart', x, y);
+        await touch('touchMove', x + 60, y - 60);
+        assert.ok((await button.boundingBox()).x > box.x + 50);
+        await touch('touchMove', x + 120, y - 120);
+        await touch('touchEnd');
+        const moved = await button.boundingBox();
+        assert.ok(Math.abs(moved.x - box.x - 120) < 2 && Math.abs(moved.y - box.y + 120) < 2);
+        assert.equal(page.url(), start);
         assert.deepEqual(requests, []);
-        await button.evaluate(b => { b.click(); b.click(); });
-        await page.waitForSelector('#researchAssistant[open]');
-        assert.deepEqual(requests, researchScripts);
-        await page.click('#closeResearchAssistant');
-        await button.click();
-        await page.waitForSelector('#researchAssistant[open]');
-        assert.deepEqual(requests, researchScripts);
+        await page.reload();
+        await page.waitForFunction(() => libraryManifestReady);
+        assert.deepEqual(await button.boundingBox(), moved);
+        await button.tap();
+        await page.waitForURL(base + 'assistant.html');
+        assert.deepEqual(requests.slice().sort(), ['assistant.css', 'assistant.html', 'research-assistant.js']);
+        assert.equal(await page.locator('dialog, #dynamicBooksContainer, script[src*="main.js"]').count(), 0);
+        assert.deepEqual(await page.evaluate(() => [typeof AssistantLanguage, typeof AssistantEngine,
+            typeof AssistantIndex, typeof AssistantSearch, typeof searchIndex]), Array(5).fill('undefined'));
+        assert.equal(await page.locator('#researchForm button').count(), 2);
+        assert.equal(await page.locator('#researchForm button:visible').count(), 1);
         await page.fill('#researchQuestion', 'ومنهم قوم نصاب');
         await page.press('#researchQuestion', 'Enter');
         await page.waitForSelector('#askLibrary:visible', { timeout: 60000 });
         assert.match(await page.locator('.research-card blockquote').first().textContent(), /منهم قوم نصاب/);
+        assert.deepEqual(requests.filter(name => researchScripts.includes(name)), researchScripts);
         assert.ok(requests.includes('assets/assistant-index/catalog.json'));
         assert.ok(requests.some(name => /assistant-index\/\d+\.json$/.test(name)));
         assert.ok(await page.evaluate(async () => {
-            const shell = await caches.open('jal5is-app-shell-v8');
-            return !(await shell.keys()).some(req => req.url.includes('/assets/assistant-index/'));
+            const shell = await caches.open('jal5is-app-shell-v9');
+            return !(await shell.keys()).some(req => req.url.includes('assistant') || req.url.includes('/data/books/'));
         }));
+        await page.getByRole('link', { name: 'العودة إلى المكتبة' }).click();
+        await page.waitForURL(base + 'index.html');
+        assert.deepEqual(await button.boundingBox(), moved);
     } finally {
         server.off('request', record);
         await page.close();
     }
-    console.log('PASS cold start, worker upgrade, drag, single lazy open, reopen and query-only index reads');
+    console.log('PASS cold start, worker upgrade, metadata parity, touch drag, persistence, tap, deferred query and return');
 }
 
 async function assistantRetry(browser) {
     const page = await makePage(browser);
-    await page.route('**/assistant-index.js', route => route.abort(), { times: 1 });
-    await page.goto(base);
-    await page.click('#openResearchAssistant');
-    await page.waitForSelector('#royalToast.show');
-    assert.ok(await page.isHidden('#researchAssistant'));
-    await page.click('#openResearchAssistant');
-    await page.waitForSelector('#researchAssistant[open]');
-    assert.equal(await page.locator('script[src="assistant-engine.js"]').count(), 1);
+    await page.route('**/assistant-index.js*', route => route.abort(), { times: 1 });
+    await page.goto(base + 'assistant.html');
+    const query = 'ومنهم قوم نصاب';
+    await page.fill('#researchQuestion', query);
+    await page.click('#askLibrary');
+    await page.getByText('تعذّر إكمال البحث. أعد المحاولة.').waitFor();
+    assert.equal(await page.inputValue('#researchQuestion'), query);
+    await page.click('#askLibrary');
+    await page.waitForSelector('.research-card');
+    assert.equal(await page.locator('script[src*="assistant-engine.js"]').count(), 1);
     await page.close();
     console.log('PASS retry after partial assistant download without duplicate scripts');
 }
@@ -357,7 +405,8 @@ async function assistant(browser) {
             }
             return fetch(url, options);
         };
-        for (const [object, methods] of [[IDBObjectStore, ['add', 'put']], [Cache, ['put', 'add', 'addAll']]]) {
+        for (const [object, methods] of [[IDBObjectStore, ['add', 'put', 'clear', 'delete']],
+            [IDBCursor, ['update', 'delete']], [Cache, ['put', 'add', 'addAll', 'delete']]]) {
             for (const method of methods) {
                 const original = object.prototype[method];
                 object.prototype[method] = function (...args) {
@@ -372,7 +421,7 @@ async function assistant(browser) {
     assert.equal(await page.evaluate(() => searchIndex.length), 524);
     assert.equal(await page.locator('#floatingGuide, #guideSpeechBubble').count(), 0);
     await page.getByRole('button', { name: 'المساعد البحثي الذكي' }).click();
-    await page.waitForSelector('#researchAssistant[open]');
+    await page.waitForURL(base + 'assistant.html');
     const input = page.locator('#researchQuestion');
     const turns = page.locator('.research-turn');
     const latest = turns.last();
@@ -381,11 +430,11 @@ async function assistant(browser) {
     const newChat = page.getByRole('button', { name: 'محادثة جديدة' });
     const layout = () => page.evaluate(() => {
         const bounds = selector => document.querySelector(selector).getBoundingClientRect();
-        const dialog = bounds('#researchAssistant');
+        const chat = bounds('#researchAssistant');
         const composer = bounds('#researchForm');
         const thread = bounds('#researchThread');
         const header = bounds('#researchAssistant header');
-        return dialog.height === innerHeight && composer.bottom <= innerHeight &&
+        return chat.height === innerHeight && composer.bottom <= innerHeight &&
             innerHeight - composer.bottom <= 24 && thread.bottom <= composer.top &&
             thread.top >= header.bottom && header.top === 0 &&
             document.getElementById('researchThread').scrollWidth <= thread.width + 1;
@@ -479,9 +528,6 @@ async function assistant(browser) {
         return thread.scrollHeight > thread.clientHeight && thread.scrollTop > 0 &&
             user.top >= thread.getBoundingClientRect().top && user.bottom < thread.getBoundingClientRect().bottom;
     }));
-    await page.click('#closeResearchAssistant');
-    await page.click('#openResearchAssistant');
-    assert.equal(await turns.count(), 2);
     for (const [width, height] of [[320, 640], [844, 390], [1100, 760]]) {
         await page.setViewportSize({ width, height });
         await page.waitForFunction(() => document.getElementById('researchAssistant').offsetHeight === innerHeight);
@@ -500,10 +546,14 @@ async function assistant(browser) {
     assert.equal(await turns.first().innerText(), first);
     const link = cards.locator('a[href*="book=qmy_01&page=1&occ=2&"]');
     assert.equal(await link.count(), 1);
+    assert.match(await link.getAttribute('href'), /index\.html\?book=qmy_01&page=1&occ=2&quote=/);
+    // Navigation creates a new Window. Inspect the assistant's own writes before leaving.
+    assert.deepEqual(await page.evaluate(async () => [persistentWrites, await indexedDB.databases(),
+        getOfflineBookIds(), await caches.has(OFFLINE_BOOKS_CACHE)]), [[], [], [], false]);
     await link.click();
     await page.waitForSelector('#readerView.active #pageContent mark.search-highlight');
     assert.equal(await page.isVisible('#researchAssistant'), false);
-    assert.match(page.url(), /book=qmy_01&page=1&occ=2/);
+    assert.match(page.url(), /index\.html\?book=qmy_01&page=1&occ=2/);
     assert.equal(await page.evaluate(() => currentPageIndex), 2);
     assert.match((await page.locator('#pageContent mark.search-highlight').allTextContents()).join(' '), /الواحد الأحد الصمد المتفرد/);
     assert.deepEqual(await page.evaluate(async () => ({
@@ -519,15 +569,16 @@ async function assistant(browser) {
 async function classicalResearch(browser) {
     const page = await makePage(browser);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    const books = [], shards = [];
+    const books = [], shards = [], unexpected = [];
     page.on('request', request => {
         const url = new URL(request.url());
+        if (!url.href.startsWith(base) || request.method() !== 'GET' || url.pathname.includes('manifest')) {
+            unexpected.push(request.url());
+        }
         if (url.pathname.includes('/data/books/')) books.push(path.basename(url.pathname, '.json'));
         if (/\/assistant-index\/\d+\.json$/.test(url.pathname)) shards.push(url.pathname);
     });
-    await page.goto(base);
-    await page.waitForFunction(() => libraryManifestReady);
-    await page.click('#openResearchAssistant');
+    await page.goto(base + 'assistant.html');
     const latest = page.locator('.research-turn').last();
     const cards = latest.locator('.research-card');
     const first = cards.first();
@@ -538,14 +589,14 @@ async function classicalResearch(browser) {
         await page.waitForSelector('#askLibrary:visible', { timeout: 60000 });
         assert.doesNotMatch(await latest.locator('.research-status').textContent(), /تعذّر/);
     };
-    assert.ok(await page.isHidden('#researchMic'));
     await ask('طيني حديث عن ومنهم قوم نصاب');
     assert.ok(shards.length >= 1 && shards.length <= 4);
     assert.ok(books.length >= 3 && books.length < 30);
     assert.ok(books.includes('brh_01') && !books.includes('brhan_01'));
     const candidates = await page.evaluate(async () => {
         const terms = AssistantLanguage.words('ومنهم قوم نصاب').map(AssistantEngine.term);
-        const { jobs } = await AssistantIndex.lookup(searchIndex, terms, 'auto', new AbortController().signal);
+        const { items } = AssistantLibrary.parseQuestion('ومنهم قوم نصاب');
+        const { jobs } = await AssistantIndex.lookup(items, terms, 'auto', new AbortController().signal);
         return jobs.map(job => job.item.id);
     });
     assert.deepEqual(books.slice().sort(), candidates.sort());
@@ -562,7 +613,7 @@ async function classicalResearch(browser) {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     assert.ok(text.startsWith(await first.locator('blockquote').textContent()));
     assert.ok(text.includes(await first.locator('cite').textContent()));
-    assert.match(text, /book=brh_01&page=257/);
+    assert.match(text, /index\.html\?book=brh_01&page=257/);
     await latest.getByRole('button', { name: 'تصدير النتائج كمراجع' }).click();
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^1\. [\s\S]+book=ihtjaj_02/);
     console.log('PASS first phrase, ' + shards.length + ' shards, ' + books.length +
@@ -580,7 +631,8 @@ async function classicalResearch(browser) {
     assert.ok(await cards.count());
     assert.ok((await cards.locator('blockquote').allTextContents()).every(t => !firstBatch.includes(t)));
     assert.equal(books.length, 0);
-    await ask('المصادر فقط');
+    await latest.getByRole('button', { name: 'المصادر فقط' }).click();
+    await latest.locator('.research-bibliography li a').first().waitFor();
     assert.ok(await latest.locator('.research-bibliography li a').count());
     assert.equal(await cards.count(), 0);
     await ask('لخّص النتائج');
@@ -601,6 +653,7 @@ async function classicalResearch(browser) {
     await ask('الواحد الأحد الصمد المتفرد في تفسير القمي');
     assert.deepEqual(books, ['qmy_01']);
     assert.ok(await first.locator('a[href*="occ=2"]').count());
+    assert.deepEqual(unexpected, []);
     assert.deepEqual(await page.evaluate(async () => [await indexedDB.databases(), await caches.has(OFFLINE_BOOKS_CACHE), getOfflineBookIds()]), [[], false, []]);
     await page.close();
     console.log('PASS proximity, follow-ups, scope, speaker, isnad, typo, literal mode and candidate-only reads');
@@ -609,9 +662,7 @@ async function classicalResearch(browser) {
 async function researchFallback(browser) {
     const page = await makePage(browser);
     await page.route('**/assets/assistant-index/**', route => route.fulfill({ status: 503 }));
-    await page.goto(base);
-    await page.waitForFunction(() => libraryManifestReady);
-    await page.click('#openResearchAssistant');
+    await page.goto(base + 'assistant.html');
     await page.fill('#researchQuestion', 'الواحد الأحد الصمد المتفرد في تفسير القمي');
     await page.press('#researchQuestion', 'Enter');
     await page.waitForSelector('#askLibrary:visible', { timeout: 30000 });

@@ -23,9 +23,18 @@ for (const file of list('MANIFEST_FILES')) {
         const folder = file.endsWith('/manifest_2.json') ? (shared.has(id) ? 'data' : 'root')
             : file.match(/manifests\/([^/]+)/)?.[1] || 'root';
         const upload = './data/books/' + id + '.json';
-        catalog.set(id, [item.json_url, item.file].includes(upload) ? upload : './data/books/' + folder + '/' + id + '.json');
+        const path = [item.json_url, item.file].includes(upload) ? upload : './data/books/' + folder + '/' + id + '.json';
+        const { title, series, volume } = item;
+        const author = item.author || item.writer || item.authors || item.author_name;
+        catalog.set(id, { id, title, series, volume, author, path });
     }
 }
+// The standalone chat needs titles and paths, never the multi-megabyte tables of contents.
+// Keep this separate from the optional shard index so progressive search works without it.
+await writeFile(new URL('assets/assistant-books.json', root),
+    '[\n' + [...catalog.values()].map(book => JSON.stringify(book)).join(',\n') + '\n]\n');
+if (process.argv.includes('--books-only')) process.exit(0);
+
 const { words, stem, root: triliteral, shard, shardCount, concepts, buckets } = language;
 const postings = new Map();
 const roots = new Map();
@@ -41,7 +50,7 @@ function post(map, key, n) {
     if (row.at(-1) !== n) row.push(n);
 }
 for (const id of [...catalog.keys()].sort()) {
-    const book = await json(catalog.get(id));
+    const book = await json(catalog.get(id).path);
     if (!book.pages?.length) throw Error('Missing pages in ' + id);
     const bookId = books.length;
     books.push([id, ordinal]);

@@ -1,11 +1,12 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v8";
+const APP_SHELL_CACHE = "jal5is-app-shell-v9";
 const AUDIO_CATALOG = "./data/audio.json";
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
     "./style.css",
+    "./library-data.js",
     "./main.js",
     "./reader-media.js",
     "./reader.webmanifest",
@@ -58,7 +59,9 @@ self.addEventListener("activate", event => {
 function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-    if (relativePath.startsWith("assets/assistant-index/")) return false;
+    // Leave all research assets to the assistant page, including versioned scripts.
+    if (relativePath.startsWith("assets/assistant-") || relativePath.startsWith("assistant")
+        || relativePath === "research-assistant.js") return false;
     return APP_SHELL_FILES.includes("./" + relativePath)
         || LIBRARY_MANIFESTS.includes("./" + relativePath)
         || "./" + relativePath === AUDIO_CATALOG || relativePath === "remote-config.json"

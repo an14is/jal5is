@@ -936,22 +936,43 @@
         </div>
     </nav>
 
-    <!-- المرشد التفاعلي العائم: خويدم أنيس -->
-    <div class="floating-guide-container" id="floatingGuide">
-        <div id="guideSpeechBubble" class="guide-speech-bubble">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                <span style="font-size: 9.5px; color: var(--gold-main); font-weight: bold;"><i class="fas fa-compass"></i> مرشد الباحث</span>
-                <i class="fas fa-times text-muted tactile-btn" onclick="hideGuideBubble()" style="font-size: 12px; cursor: pointer;"></i>
-            </div>
-            <div id="guideStepCounter" class="guide-step-counter"></div>
-            <p id="guideSpeechText" class="guide-speech-text"></p>
-        </div>
-        <div class="guide-avatar tactile-btn" role="button" tabindex="0" aria-label="فتح المرشد وسحب المرشد">
-            <i class="fas fa-chalkboard-user text-gold" style="font-size: 18px;"></i>
-            <span class="guide-badge-name">مرشدك</span>
-        </div>
-    </div>
+    <button type="button" class="research-trigger tactile-btn" id="openResearchAssistant"
+            aria-haspopup="dialog" aria-controls="researchAssistant">
+        <svg viewBox="0 0 32 32" width="29" height="29" fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g id="researchIcon">
+                <path d="M16 12Q10 8 3 10v15q7-2 13 2 6-4 13-2V13M16 12v15"/>
+                <circle cx="23" cy="8" r="5"/><path d="m26.5 11.5 4 4M7 15l5 1m-5 4 5 1"/>
+            </g>
+        </svg>
+        <span>المساعد البحثي الذكي</span>
+    </button>
 
+    <dialog id="researchAssistant" aria-labelledby="researchTitle" aria-describedby="researchIntro">
+        <header>
+            <svg viewBox="0 0 32 32" width="35" height="35" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <use href="#researchIcon"/>
+            </svg>
+            <h2 id="researchTitle">المساعد البحثي الذكي</h2>
+            <button type="button" id="closeResearchAssistant" aria-label="إغلاق المساعد">×</button>
+        </header>
+        <p id="researchIntro">اسأل عن موضوع وحدّد الكتاب أو المؤلف إن شئت. تظهر لك نصوص المكتبة كما وردت في مصادرها.</p>
+        <form id="researchForm">
+            <input id="researchQuestion" type="text" dir="rtl" autocomplete="off" enterkeyhint="search"
+                   placeholder="ما الذي تبحث عنه؟" aria-label="سؤالك للمكتبة" maxlength="200" required autofocus>
+            <button type="submit" id="askLibrary">اسأل المكتبة</button>
+            <button type="button" id="stopResearch" hidden>إيقاف</button>
+        </form>
+        <div id="researchExamples" role="group" aria-label="أمثلة للأسئلة">
+            <button type="button">أحاديث عن بر الوالدين في الكافي</button>
+            <button type="button">روايات فضل الصدقة</button>
+            <button type="button">حقوق الجار</button>
+        </div>
+        <div id="researchStatus" role="status"></div>
+        <progress id="researchProgress" aria-label="تقدّم البحث" hidden></progress>
+        <div id="researchResults" tabindex="0" role="region" aria-label="النصوص المطابقة"></div>
+    </dialog>
 
     <noscript>
         <section style="padding:20px; max-width:800px; margin:20px auto; font-family:sans-serif; line-height:1.9;">
@@ -969,6 +990,7 @@
 
     <script src="reader-media.js"></script>
     <script src="main.js"></script>
+    <script src="research-assistant.js"></script>
     <script src="remote-control.js"></script>
 </body>
 </html>

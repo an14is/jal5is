@@ -271,6 +271,117 @@ async function navigation(browser) {
     console.log('PASS responsive navigation, abort, stop/restart, out-of-order loads and forward history');
 }
 
+async function assistant(browser) {
+    const page = await makePage(browser, 'allow');
+    await page.addInitScript(() => {
+        window.bookRequests = [];
+        window.persistentWrites = [];
+        const fetch = window.fetch;
+        window.fetch = (url, options) => {
+            if (String(url).includes('/data/books/')) {
+                bookRequests.push({ url: String(url), signal: options.signal, cache: options.cache });
+            }
+            return fetch(url, options);
+        };
+        for (const [object, methods] of [[IDBObjectStore, ['add', 'put']], [Cache, ['put', 'add', 'addAll']]]) {
+            for (const method of methods) {
+                const original = object.prototype[method];
+                object.prototype[method] = function (...args) {
+                    persistentWrites.push(object.name + '.' + method);
+                    return original.apply(this, args);
+                };
+            }
+        }
+    });
+    await page.goto(base);
+    await page.waitForFunction(() => libraryManifestReady && navigator.serviceWorker.controller);
+    assert.equal(await page.evaluate(() => searchIndex.length), 524);
+    assert.equal(await page.locator('#floatingGuide, #guideSpeechBubble').count(), 0);
+    await page.getByRole('button', { name: 'المساعد البحثي الذكي' }).click();
+    await page.waitForSelector('#researchAssistant[open]');
+    const input = page.locator('#researchQuestion');
+    const cards = page.locator('.research-card');
+    const done = () => page.waitForSelector('#askLibrary:visible', { timeout: 30000 });
+
+    // Stall real requests, abort all in-flight reads and immediately run a scoped question.
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/data/books/**', async route => {
+        await gate;
+        await route.continue();
+    });
+    await page.getByRole('button', { name: 'حقوق الجار' }).click();
+    await page.click('#askLibrary');
+    await page.waitForFunction(() => bookRequests.length > 0);
+    assert.equal(await page.locator('#researchProgress').getAttribute('max'), '524');
+    await page.click('#stopResearch');
+    assert.ok(await page.evaluate(() => bookRequests.every(r => r.signal.aborted)));
+    release();
+    assert.equal(await cards.count(), 0);
+    await page.evaluate(() => { window.bookRequests = []; });
+    await page.getByRole('button', { name: 'أحاديث عن بر الوالدين في الكافي' }).click();
+    assert.equal(await input.inputValue(), 'أحاديث عن بر الوالدين في الكافي');
+    await input.fill('هل يوجد أحاديث حول بِـرّ الوالدين في الكافي؟');
+    await input.press('Enter');
+    await done();
+    assert.ok(await page.evaluate(() => bookRequests.length === 8 &&
+        bookRequests.every(r => /\/(kafi_0[1-7]|rwdh_08)\.json$/.test(r.url) && r.cache === 'no-store')));
+    assert.match(await cards.first().locator('blockquote').textContent(), /بر الوالدين/);
+    const answers = await cards.evaluateAll(nodes => nodes.map(node => {
+        const url = new URL(node.querySelector('a').href);
+        return {
+            id: url.searchParams.get('book'), page: Number(url.searchParams.get('page')),
+            occurrence: Number(url.searchParams.get('occ') || 1), citation: node.querySelector('cite').textContent,
+            excerpt: node.querySelector('blockquote').textContent, marks: node.querySelectorAll('mark').length
+        };
+    }));
+    for (const { id, page: number, occurrence, citation, excerpt, marks } of answers) {
+        const book = require(path.resolve(root, 'data/books/root', id + '.json'));
+        const source = book.pages.filter(p => Number(p.page_number) === number)[occurrence - 1];
+        assert.ok(source && marks > 0 && citation.includes(book.title) && citation.includes('ص ' + number));
+        assert.ok(await page.evaluate(({ html, excerpt }) => {
+            const template = document.createElement('template');
+            template.innerHTML = html;
+            return template.content.textContent.includes(excerpt);
+        }, { html: source.content, excerpt }));
+    }
+
+    await page.evaluate(() => { window.bookRequests = []; });
+    await input.fill('أريد روايات عن فضل الصدقة للشيخ الصدوق');
+    await input.press('Enter');
+    await done();
+    assert.match(await page.textContent('#researchStatus'), /الشيخ الصدوق/);
+    assert.match(await cards.first().locator('blockquote').textContent(), /فضل الصدقة/);
+    assert.ok(await page.evaluate(() => bookRequests.length === 18 &&
+        bookRequests.every(r => r.cache === 'no-store' && !r.url.includes('kafi_'))));
+    assert.ok(await cards.locator('a[href*="book=yhdrh_02"]').count());
+
+    await input.fill('أريد روايات عن غغغغغغغغ في تفسير القمي');
+    await page.click('#askLibrary');
+    await done();
+    assert.equal(await cards.count(), 0);
+    assert.match(await page.textContent('#researchStatus'), /لم يُعثر على نص مطابق في كتب المكتبة الحالية/);
+    await input.fill('ما هو معنى الواحد الأحد الصمد المتفرد في تفسير القمي؟');
+    await input.press('Enter');
+    await done();
+    const link = cards.locator('a[href*="book=qmy_01&page=1&occ=2&"]');
+    assert.equal(await link.count(), 1);
+    await link.click();
+    await page.waitForSelector('#readerView.active #pageContent mark.search-highlight');
+    assert.equal(await page.isVisible('#researchAssistant'), false);
+    assert.match(page.url(), /book=qmy_01&page=1&occ=2/);
+    assert.equal(await page.evaluate(() => currentPageIndex), 2);
+    assert.match((await page.locator('#pageContent mark.search-highlight').allTextContents()).join(' '), /الواحد الأحد الصمد المتفرد/);
+    assert.deepEqual(await page.evaluate(async () => ({
+        writes: persistentWrites, databases: await indexedDB.databases(), saved: getOfflineBookIds(),
+        offline: await caches.has(OFFLINE_BOOKS_CACHE),
+        cachedBooks: (await Promise.all((await caches.keys()).map(async key => (await caches.open(key)).keys())))
+            .flat().filter(request => request.url.includes('/data/books/')).length
+    })), { writes: [], databases: [], saved: [], offline: false, cachedBooks: 0 });
+    await page.close();
+    console.log('PASS local assistant, cancel/restart, scoped book/author, literal JSON excerpts, empty state, repeated page and no offline writes');
+}
+
 async function admin(browser) {
     const page = await makePage(browser);
     const written = [];
@@ -407,7 +518,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, audio, reader, navigation, admin, studio]) {
+        for (const test of [splash, launchGuards, audio, reader, navigation, assistant, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }
         assert.deepEqual(errors, []);

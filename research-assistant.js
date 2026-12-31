@@ -1,5 +1,5 @@
 // Local retrieval only. Keep assistant state separate from the scientific search controls.
-(() => {
+const showResearchChat = (() => {
     'use strict';
 
     // Same exact work IDs as generate-seo.mjs. The manifests omit author credits.
@@ -140,7 +140,6 @@
         return { items, filters, terms: [...new Set(terms)].map(engine.term), speaker, mode: 'auto' };
     }
 
-    const trigger = document.getElementById('openResearchAssistant');
     const dialog = document.getElementById('researchAssistant');
     const input = document.getElementById('researchQuestion');
     const form = document.getElementById('researchForm');
@@ -593,25 +592,6 @@
             event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
     });
 
-    // The floating button can be moved away from reading and library controls.
-    let drag = null;
-    trigger.addEventListener('pointerdown', event => {
-        if (!event.isPrimary || event.button !== 0) return;
-        const { left, top } = trigger.getBoundingClientRect();
-        drag = { x: event.clientX, y: event.clientY, left, top, moved: false };
-        trigger.setPointerCapture(event.pointerId);
-    });
-    trigger.addEventListener('pointermove', event => {
-        if (!drag || !trigger.hasPointerCapture(event.pointerId)) return;
-        const dx = event.clientX - drag.x;
-        const dy = event.clientY - drag.y;
-        if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 6) return;
-        drag.moved = true;
-        trigger.style.left = Math.max(4, Math.min(drag.left + dx, innerWidth - trigger.offsetWidth - 4)) + 'px';
-        trigger.style.top = Math.max(4, Math.min(drag.top + dy, innerHeight - trigger.offsetHeight - 4)) + 'px';
-        trigger.style.right = trigger.style.bottom = 'auto';
-    });
-    window.addEventListener('resize', () => trigger.removeAttribute('style'));
     // Mobile keyboards can shrink only the visual viewport, leaving 100dvh unchanged.
     function sizeChat() {
         if (!dialog.open || !window.visualViewport) return;
@@ -626,10 +606,9 @@
         target.focus({ preventScroll: true });
     }
 
-    trigger.addEventListener('click', event => {
-        if (event.detail && drag?.moved) return;
+    return () => {
         dialog.showModal();
         sizeChat();
         focusChat();
-    });
+    };
 })();

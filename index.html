@@ -97,11 +97,13 @@
 </head>
 <body id="appBody" class="theme-royal">
 
-    <div id="launchScreen">
-        <video playsinline disablepictureinpicture></video>
-        <button id="launchSkip" type="button" aria-label="تخطّي شاشة الإطلاق"><span>اضغط للدخول</span></button>
-        <button id="launchUnmute" type="button" title="تشغيل الصوت" aria-label="تشغيل الصوت" hidden>🔇</button>
-    </div>
+    <template id="launchTemplate">
+        <div id="launchScreen">
+            <video playsinline disablepictureinpicture></video>
+            <button id="launchSkip" type="button" aria-label="تخطّي شاشة الإطلاق"><span>اضغط للدخول</span></button>
+            <button id="launchUnmute" type="button" title="تشغيل الصوت" aria-label="تشغيل الصوت" hidden>🔇</button>
+        </div>
+    </template>
     <script>
         // Published uploads are relative to the reader, not the admin directory.
         function readerMediaUrl(value) {
@@ -122,8 +124,14 @@
             .catch(() => null).finally(() => clearTimeout(configTimeout));
 
         (async () => {
-            const screen = document.getElementById('launchScreen');
-            if (launchSettings === null) return screen.remove();
+            const template = document.getElementById('launchTemplate');
+            if (launchSettings === null) return template.remove();
+            // Mount and set the cached video source in the same frame, even if
+            // the HTML parser yields between the markup and this script.
+            const screen = template.content.firstElementChild;
+            template.replaceWith(screen);
+            let releaseShelves;
+            window.readerSplashDone = new Promise(resolve => { releaseShelves = resolve; });
             const root = document.documentElement;
             const video = screen.querySelector('video');
             const unmute = document.getElementById('launchUnmute');
@@ -143,6 +151,7 @@
                     video.removeAttribute('src');
                     video.load();
                     screen.remove();
+                    releaseShelves();
                 }, 350);
             };
             unmute.addEventListener('click', event => {
@@ -1048,12 +1057,7 @@
     </noscript>
 
     <script src="reader-media.js"></script>
-    <script src="main.js"></script>
-    <script src="assistant-language.js"></script>
-    <script src="assistant-engine.js"></script>
-    <script src="assistant-index.js"></script>
-    <script src="assistant-search.js"></script>
-    <script src="research-assistant.js"></script>
+    <script src="main.js?v=8"></script>
     <script src="remote-control.js"></script>
 </body>
 </html>

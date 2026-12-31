@@ -902,6 +902,9 @@ async function loadLibraryManifest() {
 
         if (Object.keys(allBooksManifest).length === 0) throw new Error('لم يتم العثور على أي بيانات في ملفات manifest');
 
+        // Download the library during the splash, but let the video release its
+        // decoder before building the shelves and starting the offline cache.
+        await window.readerSplashDone;
         libraryManifestReady = true;
         processAndRenderBooks(allBooksManifest);
         restorePinnedComparisonFromStorage();
@@ -4952,4 +4955,66 @@ function whenReaderIdle(callback) {
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
+})();
+
+// Keep only the draggable launcher on the reader's startup path.
+(() => {
+    const trigger = document.getElementById('openResearchAssistant');
+    // The floating button can be moved away from reading and library controls.
+    let drag = null;
+    trigger.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        const { left, top } = trigger.getBoundingClientRect();
+        drag = { x: event.clientX, y: event.clientY, left, top, moved: false };
+        trigger.setPointerCapture(event.pointerId);
+    });
+    trigger.addEventListener('pointermove', event => {
+        if (!drag || !trigger.hasPointerCapture(event.pointerId)) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 6) return;
+        drag.moved = true;
+        trigger.style.left = Math.max(4, Math.min(drag.left + dx, innerWidth - trigger.offsetWidth - 4)) + 'px';
+        trigger.style.top = Math.max(4, Math.min(drag.top + dy, innerHeight - trigger.offsetHeight - 4)) + 'px';
+        trigger.style.right = trigger.style.bottom = 'auto';
+    });
+    window.addEventListener('resize', () => trigger.removeAttribute('style'));
+
+    // These classic scripts share lexical bindings. Check each one so a failed
+    // download can be retried without redeclaring earlier dependencies.
+    function loadScript(src) {
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = src;
+            script.onload = resolve;
+            script.onerror = () => {
+                script.remove();
+                reject(new Error('Could not load ' + src));
+            };
+            document.head.append(script);
+        });
+    }
+
+    trigger.addEventListener('click', async event => {
+        if ((event.detail && drag?.moved) || trigger.hasAttribute('aria-busy')) return;
+        const label = trigger.querySelector('span');
+        const title = label.textContent;
+        trigger.setAttribute('aria-busy', 'true');
+        label.textContent = 'جارٍ التحميل…';
+        try {
+            if (typeof AssistantLanguage === 'undefined') await loadScript('assistant-language.js');
+            if (typeof AssistantEngine === 'undefined') await loadScript('assistant-engine.js');
+            if (typeof AssistantIndex === 'undefined') await loadScript('assistant-index.js');
+            if (typeof AssistantSearch === 'undefined') await loadScript('assistant-search.js');
+            // Bypass the old self-starting controller in the browser's HTTP cache.
+            if (typeof showResearchChat === 'undefined') await loadScript('research-assistant.js?v=8');
+            showResearchChat();
+        } catch (error) {
+            console.warn('Research assistant unavailable', error);
+            showToast('تعذّر تحميل المساعد. اضغط مرة أخرى لإعادة المحاولة.');
+        } finally {
+            label.textContent = title;
+            trigger.removeAttribute('aria-busy');
+        }
+    });
 })();

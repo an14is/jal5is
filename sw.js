@@ -1,25 +1,22 @@
 "use strict";
 
-const APP_SHELL_CACHE = "jal5is-app-shell-v7";
+const APP_SHELL_CACHE = "jal5is-app-shell-v8";
 const AUDIO_CATALOG = "./data/audio.json";
 const APP_SHELL_FILES = [
     "./",
     "./index.html",
     "./style.css",
     "./main.js",
-    "./assistant-language.js",
-    "./assistant-engine.js",
-    "./assistant-index.js",
-    "./assistant-search.js",
-    "./research-assistant.js",
     "./reader-media.js",
     "./reader.webmanifest",
     "./assets/reader/icon-192.png",
     "./assets/reader/icon-512.png",
     "./assets/reader/favicon.png",
     "./assets/reader/apple-touch-icon.png",
-    "./remote-control.js",
-    // Keep in sync with MANIFEST_FILES in main.js.
+    "./remote-control.js"
+];
+// Keep in sync with MANIFEST_FILES in main.js.
+const LIBRARY_MANIFESTS = [
     "./manifest.json",
     "./data/manifests/root/manifest_2.json",
     "./data/manifests/data/manifest_2.json",
@@ -33,13 +30,18 @@ const APP_SHELL_FILES = [
 self.addEventListener("install", event => {
     event.waitUntil(
         caches.open(APP_SHELL_CACHE)
-            .then(cache => {
+            .then(async cache => {
                 const request = path => new Request(new URL(path, self.registration.scope), { cache: "reload" });
-                return Promise.all([
+                await Promise.all([
                     cache.addAll(APP_SHELL_FILES.map(request)),
                     // A transient catalog error must not prevent offline reading.
                     cache.add(request(AUDIO_CATALOG)).catch(() => {})
                 ]);
+                // The page just read these large files. Reuse fresh HTTP responses
+                // and keep only one manifest in flight while preparing offline use.
+                for (const path of LIBRARY_MANIFESTS) {
+                    await cache.add(new URL(path, self.registration.scope));
+                }
             })
             .then(() => self.skipWaiting())
     );
@@ -56,7 +58,9 @@ self.addEventListener("activate", event => {
 function isAppShellRequest(url) {
     if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
     const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
+    if (relativePath.startsWith("assets/assistant-index/")) return false;
     return APP_SHELL_FILES.includes("./" + relativePath)
+        || LIBRARY_MANIFESTS.includes("./" + relativePath)
         || "./" + relativePath === AUDIO_CATALOG || relativePath === "remote-config.json"
         || /\.(?:js|css)$/i.test(relativePath);
 }

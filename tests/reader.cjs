@@ -82,8 +82,10 @@ async function splash(browser) {
     await page.waitForSelector('#launchScreen video.playing');
     assert.equal(await page.locator('video').evaluate(v => v.muted), false);
     assert.ok(await page.locator('video').evaluate(v => v.videoWidth > 0 && v.videoHeight > 0));
+    assert.equal(await page.locator('#dynamicBooksContainer .book-card').count(), 0);
     await page.click('#launchSkip');
     await page.waitForSelector('#launchScreen', { state: 'detached' });
+    await page.waitForSelector('#dynamicBooksContainer .book-card');
     release();
     await page.waitForFunction(() => JSON.parse(localStorage.jal5is_remote_config_cache).splash.enabled === false);
     await page.evaluate(() => sessionStorage.clear());
@@ -269,6 +271,78 @@ async function navigation(browser) {
     await page.waitForFunction(() => currentBookPages.length && currentPageIndex === 2);
     await page.close();
     console.log('PASS responsive navigation, abort, stop/restart, out-of-order loads and forward history');
+}
+
+const researchScripts = ['assistant-language.js', 'assistant-engine.js', 'assistant-index.js',
+    'assistant-search.js', 'research-assistant.js'];
+
+async function lazyAssistant(browser) {
+    const page = await makePage(browser, 'allow');
+    const requests = [];
+    // Server requests include installation fetches made by the worker.
+    const record = req => {
+        const name = new URL(req.url, base).pathname.slice('/jal5is/'.length);
+        if (name.includes('assistant')) requests.push(name);
+    };
+    server.on('request', record);
+    try {
+        await page.addInitScript(() => {
+            window.speechReads = 0;
+            for (const key of ['SpeechRecognition', 'webkitSpeechRecognition']) {
+                Object.defineProperty(window, key, { get() { speechReads++; } });
+            }
+            caches.open('jal5is-app-shell-v7');
+        });
+        await page.goto(base + '?appVersion=1.0.0');
+        await page.waitForFunction(() => libraryManifestReady && navigator.serviceWorker.controller);
+        assert.deepEqual(await page.evaluate(() => caches.keys()), ['jal5is-app-shell-v8']);
+        assert.deepEqual(requests, []);
+        assert.deepEqual(await page.evaluate(() => [typeof AssistantLanguage, typeof AssistantEngine,
+            typeof AssistantIndex, typeof AssistantSearch, typeof showResearchChat, speechReads]),
+            ['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 0]);
+        const button = page.locator('#openResearchAssistant');
+        const box = await button.boundingBox();
+        await page.mouse.move(box.x + 12, box.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 30, box.y - 30);
+        await page.mouse.up();
+        assert.deepEqual(requests, []);
+        await button.evaluate(b => { b.click(); b.click(); });
+        await page.waitForSelector('#researchAssistant[open]');
+        assert.deepEqual(requests, researchScripts);
+        await page.click('#closeResearchAssistant');
+        await button.click();
+        await page.waitForSelector('#researchAssistant[open]');
+        assert.deepEqual(requests, researchScripts);
+        await page.fill('#researchQuestion', 'ومنهم قوم نصاب');
+        await page.press('#researchQuestion', 'Enter');
+        await page.waitForSelector('#askLibrary:visible', { timeout: 60000 });
+        assert.match(await page.locator('.research-card blockquote').first().textContent(), /منهم قوم نصاب/);
+        assert.ok(requests.includes('assets/assistant-index/catalog.json'));
+        assert.ok(requests.some(name => /assistant-index\/\d+\.json$/.test(name)));
+        assert.ok(await page.evaluate(async () => {
+            const shell = await caches.open('jal5is-app-shell-v8');
+            return !(await shell.keys()).some(req => req.url.includes('/assets/assistant-index/'));
+        }));
+    } finally {
+        server.off('request', record);
+        await page.close();
+    }
+    console.log('PASS cold start, worker upgrade, drag, single lazy open, reopen and query-only index reads');
+}
+
+async function assistantRetry(browser) {
+    const page = await makePage(browser);
+    await page.route('**/assistant-index.js', route => route.abort(), { times: 1 });
+    await page.goto(base);
+    await page.click('#openResearchAssistant');
+    await page.waitForSelector('#royalToast.show');
+    assert.ok(await page.isHidden('#researchAssistant'));
+    await page.click('#openResearchAssistant');
+    await page.waitForSelector('#researchAssistant[open]');
+    assert.equal(await page.locator('script[src="assistant-engine.js"]').count(), 1);
+    await page.close();
+    console.log('PASS retry after partial assistant download without duplicate scripts');
 }
 
 async function assistant(browser) {
@@ -702,7 +776,8 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, audio, reader, navigation, assistant, classicalResearch, researchFallback, admin, studio]) {
+        for (const test of [splash, launchGuards, audio, reader, navigation, lazyAssistant, assistantRetry,
+            assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }
         assert.deepEqual(errors, []);

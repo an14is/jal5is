@@ -58,6 +58,14 @@
     "videoUrl": "assets/splash/4c8ceb1c-7719-47e1-afbd-b6012d448ff8-avc.mp4",
     "maxDurationMs": 6000
   },
+  "tour": {
+    "enabled": true
+  },
+  "aboutPages": {
+    "dedication": "",
+    "disclaimer": "",
+    "privacy": ""
+  },
   "analytics": {
     "gaMeasurementId": "G-CWEYR5MYTP",
     "firebaseDbUrl": "https://jal5is-stats-default-rtdb.firebaseio.com"

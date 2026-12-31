@@ -180,6 +180,7 @@ let readerRequest = 0;
 let previewRequest = 0;
 
 const RECENT_SEARCH_KEY = 'recent_searches_v2';
+const favoriteIcon = '<svg class="favorite-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 3.7 12a5.6 5.6 0 0 1 8.3-7 5.6 5.6 0 0 1 8.3 7Z"/></svg>';
 const FAVORITE_BOOKS_KEY = 'favorite_books_v2';
 const READING_HISTORY_KEY = 'reading_history_v2';
 const SAVED_QUOTES_KEY = 'saved_quotes_v2';
@@ -699,6 +700,12 @@ async function loadLibraryManifest() {
         }));
         results.forEach((data, i) => mergeBooks(data, MANIFEST_FILES[i]));
 
+        // The first visit can precede worker control. If all catalogs fail on
+        // reload, keep previously saved titles reachable without precaching them.
+        if (!results.some(Boolean)) {
+            const recent = new Map(readJsonStorage(READING_HISTORY_KEY, []).map(book => [book.id, book.title]));
+            allBooksManifest = Object.fromEntries(getOfflineBookIds().map(id => [id, { id, title: recent.get(id) || id }]));
+        }
         if (Object.keys(allBooksManifest).length === 0) throw new Error('لم يتم العثور على أي بيانات في ملفات manifest');
 
         // Download the library during the splash, but let the video release its
@@ -886,7 +893,7 @@ function processAndRenderBooks(data) {
         card.dataset.bookId = mainBook.id;
         card.dataset.bookIds = JSON.stringify(booksInGroup.map(book => book.id));
         card.innerHTML = `
-            <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${favorites.has(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
+            <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)">${favoriteIcon}</button>
             ${isPdfManuscript ? '' : offlineBookButton(mainBook.id, offline.has(mainBook.id))}
             ${coverHtml}
             <div class="book-info">
@@ -955,7 +962,7 @@ function renderHomeCategoryPills(categoriesCount, favorites, offline) {
     const totalGroups = Object.keys(allBookGroupsMap).length;
     let html = `<button class="filter-pill ${currentHomeCategoryFilter === 'all' ? 'active' : ''} tactile-btn" data-home-filter="all" onclick="setHomeCategoryFilter('all')">الكل (${totalGroups})</button>`;
     const favoriteGroups = Object.values(allBookGroupsMap).filter(group => group[0] && favorites.has(group[0].id)).length;
-    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'favorites' ? 'active' : ''} tactile-btn" data-home-filter="favorites" onclick="setHomeCategoryFilter('favorites')">المفضّلة <svg class="favorite-filter-star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.2 2.95 6 6.62.96-4.78 4.66 1.13 6.59L12 17.3l-5.92 3.11 1.13-6.59-4.78-4.66L9.05 8.2z"/></svg> (${favoriteGroups})</button>`;
+    html += `<button class="filter-pill ${currentHomeCategoryFilter === 'favorites' ? 'active' : ''} tactile-btn" data-home-filter="favorites" onclick="setHomeCategoryFilter('favorites')">المفضّلة ${favoriteIcon} (${favoriteGroups})</button>`;
     html += `<button class="filter-pill ${currentHomeCategoryFilter === 'offline' ? 'active' : ''} tactile-btn" data-home-filter="offline" onclick="setHomeCategoryFilter('offline')">المحفوظة بدون نت (${offline.size})</button>`;
     const categoryOrder = [
         "الكتب الأربعة", "تفسير أهل البيت", "الحديث والرواية", "كتب الغيبة",
@@ -1117,7 +1124,7 @@ function renderCatalogAccordion() {
             card.dataset.bookId = mainBook.id;
             card.dataset.bookIds = JSON.stringify(booksInGroup.map(book => book.id));
             card.innerHTML = `
-                <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)"><i class="${favorites.has(mainBook.id) ? 'fas' : 'far'} fa-star"></i></button>
+                <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)">${favoriteIcon}</button>
                 ${isPdfManuscript ? '' : offlineBookButton(mainBook.id, offline.has(mainBook.id))}
                 ${coverHtml}
                 <div class="book-info">
@@ -1386,7 +1393,7 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     } catch (err) {
         if (request !== readerRequest) return;
         if (contentDiv) {
-            contentDiv.innerHTML = `<div style="text-align:center; color:#ff6b6b; padding:30px;">⚠️ تعذر فتح الكتاب (${escapeHtml(bookId)}.json). تأكد من اتصال الإنترنت أو رفع الأجزاء.</div>`;
+            contentDiv.innerHTML = `<div style="text-align:center; color:#ff6b6b; padding:30px;">تعذر فتح الكتاب (${escapeHtml(bookId)}.json). تأكد من اتصال الإنترنت أو رفع الأجزاء.</div>`;
         }
     }
 }
@@ -2343,7 +2350,7 @@ function shareTaggedSnippet(itemId) {
     const target = items.find(i => i.id === itemId);
     if (!target) return;
 
-    const shareContent = `✦ [${target.tagName}] من علوم آل محمد:\n\n«${target.text}»\n\n📖 المصدر: ${target.bookTitle} (صـ ${target.pageNum})\n✦ خزانة علوم العترة: https://t.me/Jali4s`;
+    const shareContent = `[${target.tagName}] من علوم آل محمد:\n\n«${target.text}»\n\nالمصدر: ${target.bookTitle} (صـ ${target.pageNum})\nخزانة علوم العترة: https://t.me/Jali4s`;
 
     if (navigator.share) {
         navigator.share({ title: target.bookTitle, text: shareContent }).catch(() => {});
@@ -2722,7 +2729,7 @@ function autoBalanceAppearance() {
     if (contrastRatio(accent, bg) < 3) document.getElementById('uiAccentColor').value = mixHex(accent, text, 0.42);
     document.getElementById('uiTextColor').value = text;
     applyCustomAppearance();
-    showToast('تمت موازنة التباين والألوان تلقائياً', 'fa-wand-magic-sparkles');
+    showToast('تمت موازنة التباين والألوان تلقائياً');
 }
 
 function syncAppearanceControls() {
@@ -3060,10 +3067,10 @@ function toggleFavoriteBook(id, event) {
     const idx = list.indexOf(id);
     if (idx >= 0) {
         list.splice(idx, 1);
-        showToast('أزيل الكتاب من المفضلة', 'fa-star');
+        showToast('أزيل الكتاب من المفضلة');
     } else {
         list.unshift(id);
-        showToast('أضيف الكتاب إلى المفضلة', 'fa-star');
+        showToast('أضيف الكتاب إلى المفضلة');
     }
     writeJsonStorage(FAVORITE_BOOKS_KEY, list.slice(0, 150));
     if (Object.keys(allBooksManifest).length) {
@@ -3248,7 +3255,7 @@ async function shareSelectedQuote() {
     const pageData = currentBookPages[currentPageIndex - 1];
     const pageNum = pageData ? (pageData.page_number || currentPageIndex) : currentPageIndex;
     const deepLink = buildDeepLink(currentPageIndex, selectedText);
-    const quoteFormatted = `«${selectedText}»\n\n📖 ${currentBookTitle} — صـ ${pageNum}\n🔗 فتح الموضع مباشرة: ${deepLink}\n✦ صُحُف المطهَّرين | Jali4s`;
+    const quoteFormatted = `«${selectedText}»\n\n${currentBookTitle} — صـ ${pageNum}\nفتح الموضع مباشرة: ${deepLink}\nصُحُف المطهَّرين | Jali4s`;
 
     try {
         if (navigator.share) {
@@ -3328,7 +3335,7 @@ function copyCurrentCitation() {
     const text = (tmp.textContent || '').trim();
     if (!text) return;
     const pageNum = pageData.page_number || currentPageIndex;
-    const citation = `${text}\n\n📖 المصدر: ${currentBookTitle} — صـ ${pageNum}\n✦ خزانة علوم العترة | صُحُف المطهَّرين`;
+    const citation = `${text}\n\nالمصدر: ${currentBookTitle} — صـ ${pageNum}\nخزانة علوم العترة | صُحُف المطهَّرين`;
     navigator.clipboard?.writeText(citation)
         .then(() => showToast('تم نسخ نص الصفحة مع المصدر', 'fa-copy'))
         .catch(() => showToast('تعذر النسخ التلقائي', 'fa-triangle-exclamation'));
@@ -3426,7 +3433,7 @@ function renderPersonalLibrary() {
         };
         const icons = {
             recent: 'fa-book-open',
-            favorites: 'fa-star',
+            favorites: 'fa-book',
             bookmarks: 'fa-bookmark',
             quotes: 'fa-quote-right',
             notes: 'fa-note-sticky',
@@ -3455,7 +3462,7 @@ function renderPersonalLibrary() {
             const title = book?.title || getGroupName(book || {}, id);
             const group = getGroupName(book || {}, id);
             const page = currentPersonalLibraryTab === 'bookmarks' ? (item.pageNum || item.pageIndex || 1) : (Number(readJsonStorage(`last_page_${id}`, 0)) || item.page || 1);
-            row.innerHTML = `<div class="v2-library-icon"><i class="fas ${currentPersonalLibraryTab === 'favorites' ? 'fa-star' : 'fa-book'}"></i></div><div class="v2-library-row-main"><b>${escapeHtml(group)}</b><span>${escapeHtml(title)} · صـ ${escapeHtml(page)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
+            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-book"></i></div><div class="v2-library-row-main"><b>${escapeHtml(group)}</b><span>${escapeHtml(title)} · صـ ${escapeHtml(page)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
             row.onclick = () => {
                 closePersonalLibrary();
                 if (currentPersonalLibraryTab === 'bookmarks') jumpToTaggedSnippet(id, title, item.pageNum, item.pageIndex);
@@ -4401,7 +4408,7 @@ function renderQuickPreviewModalContent() {
     if (!pageObj || !bodyEl) return;
 
     const pNum = pageObj.page_number || (currentPreviewState.pageIndex + 1);
-    if (metaEl) metaEl.innerHTML = `<svg class="inline-ornament" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8z"/></svg> معاينة السياق — صفحة ${pNum} من ${currentPreviewState.pages.length}`;
+    if (metaEl) metaEl.textContent = `معاينة السياق — صفحة ${pNum} من ${currentPreviewState.pages.length}`;
 
     const cleaned = cleanPageWatermarkHtml(pageObj.content || '');
     bodyEl.innerHTML = currentPreviewState.query
@@ -4427,7 +4434,7 @@ function copyPreviewModalCitation() {
     tmp.innerHTML = cleanPageWatermarkHtml(pageObj.content || '');
     const text = (tmp.textContent || '').trim();
     const pNum = pageObj.page_number || (currentPreviewState.pageIndex + 1);
-    const out = `«${text}»\n\n📖 المصدر: ${currentPreviewState.bookTitle} — صـ ${pNum}\n✦ خزانة علوم العترة | صُحُف المطهَّرين`;
+    const out = `«${text}»\n\nالمصدر: ${currentPreviewState.bookTitle} — صـ ${pNum}\nخزانة علوم العترة | صُحُف المطهَّرين`;
     navigator.clipboard?.writeText(out).then(() => showToast('تم نسخ الصفحة مع توثيقها الكامل', 'fa-copy'));
 }
 
@@ -4575,7 +4582,7 @@ function sendDailyHadithToStudio() {
 
 function shareDailyHadith() {
     if (!currentDailyHadith) return;
-    const shareContent = `✦ إشراقة النور من علوم آل محمد:\n\n${currentDailyHadith.text}\n\n📖 ${currentDailyHadith.source}\n✦ خزانة علوم العترة: https://t.me/Jali4s`;
+    const shareContent = `إشراقة النور من علوم آل محمد:\n\n${currentDailyHadith.text}\n\n${currentDailyHadith.source}\nخزانة علوم العترة: https://t.me/Jali4s`;
 
     if (navigator.share) {
         navigator.share({ title: "إشراقة علوم العترة", text: shareContent }).catch(() => {});
@@ -4673,6 +4680,33 @@ function whenReaderIdle(callback) {
     if (window.requestIdleCallback) window.requestIdleCallback(callback, { timeout: 1500 });
     else setTimeout(callback, 0);
 }
+
+// Capture the original link before reader navigation can change the URL.
+async function scheduleWelcomeTour() {
+    const params = new URLSearchParams(location.search);
+    if (['book', 'page', 'occ', 'quote', 'q', 'adminBypass'].some(key => params.has(key))) return;
+    const eligible = () => {
+        try {
+            return !localStorage.getItem('jal5is_tour_seen') && !document.hidden
+                && window.Jal5isRemoteConfig?.config?.tour?.enabled !== false
+                && document.querySelector('#homeView.active')
+                && !document.querySelector('.remote-maintenance, dialog[open]')
+                && !Array.from(document.querySelectorAll('.glass-modal')).some(modal => modal.style.display === 'flex')
+                && !document.activeElement?.matches('input, textarea, select');
+        } catch { return false; }
+    };
+    await window.readerSplashDone;
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    await window.Jal5isRemoteConfig?.ready;
+    whenReaderIdle(async () => {
+        if (!eligible()) return;
+        try {
+            const tour = await import('./tour.js');
+            if (eligible()) tour.showTour();
+        } catch { /* A failed optional resource must not block the reader. */ }
+    });
+}
+scheduleWelcomeTour();
 
 (() => {
     'use strict';

@@ -1,3 +1,4 @@
 <resources>
     <item type="drawable" name="launch_window">#090B0E</item>
+    <string name="retry_webview">تعذر فتح الصفحة. إعادة المحاولة</string>
 </resources>

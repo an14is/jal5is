@@ -26,8 +26,13 @@ public final class ReaderMessagingService extends FirebaseMessagingService {
     private static final AtomicInteger NEXT_ID = new AtomicInteger((int) System.currentTimeMillis());
 
     static void subscribe() {
-        FirebaseMessaging.getInstance().subscribeToTopic("all_users")
-                .addOnFailureListener(error -> Log.w("Reader", "Topic registration failed", error));
+        try {
+            FirebaseMessaging.getInstance().subscribeToTopic("all_users")
+                    .addOnFailureListener(error -> Log.w("Reader", "Topic registration failed", error));
+        } catch (RuntimeException | LinkageError error) {
+            // Firebase can fail synchronously before it returns a Task.
+            Log.w("Reader", "Topic registration unavailable", error);
+        }
     }
 
     @Override
@@ -61,6 +66,14 @@ public final class ReaderMessagingService extends FirebaseMessagingService {
 
     @Override
     public void onMessageReceived(RemoteMessage message) {
+        try {
+            postNotification(message);
+        } catch (RuntimeException error) {
+            Log.w("Reader", "Could not post library notification", error);
+        }
+    }
+
+    private void postNotification(RemoteMessage message) {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         Map<String, String> data = message.getData();

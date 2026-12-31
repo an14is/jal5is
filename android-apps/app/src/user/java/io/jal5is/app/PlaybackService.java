@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.ResultReceiver;
+import android.util.Log;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,9 +32,7 @@ public final class PlaybackService extends Service {
     private MediaSession session;
     private ResultReceiver commands;
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
+    private void createSession() {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager.class).createNotificationChannel(
                     new NotificationChannel(CHANNEL, "الصوتيات", NotificationManager.IMPORTANCE_LOW));
@@ -70,11 +69,20 @@ public final class PlaybackService extends Service {
             return START_NOT_STICKY;
         }
 
-        commands = intent.getParcelableExtra("commands");
         try {
-            update(new JSONObject(intent.getStringExtra("playback")));
-        } catch (JSONException | SecurityException | IllegalStateException error) {
-            stopSelf();
+            commands = intent.getParcelableExtra("commands");
+            String playback = intent.getStringExtra("playback");
+            if (commands == null || playback == null) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            JSONObject track = new JSONObject(playback);
+            if (session == null) createSession();
+            update(track);
+        } catch (JSONException | RuntimeException error) {
+            // Includes SecurityException and foreground-start restrictions on Android 12+.
+            Log.w("Reader", "Media controls unavailable", error);
+            stopSelf(startId);
         }
         return START_NOT_STICKY;
     }
@@ -97,9 +105,9 @@ public final class PlaybackService extends Service {
                         position, playing ? (float) track.optDouble("rate", 1) : 0).build());
         session.setActive(true);
 
-        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName())
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent tap = PendingIntent.getActivity(this, 0, open, FLAGS);
+        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        PendingIntent tap = open == null ? null : PendingIntent.getActivity(this, 0,
+                open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), FLAGS);
         session.setSessionActivity(tap);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
@@ -135,9 +143,17 @@ public final class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(expire);
-        session.release();
         commands = null;
-        getSystemService(NotificationManager.class).cancel(ID);
+        try {
+            if (session != null) session.release();
+        } catch (RuntimeException error) {
+            Log.w("Reader", "Could not release media session", error);
+        }
+        try {
+            getSystemService(NotificationManager.class).cancel(ID);
+        } catch (RuntimeException error) {
+            Log.w("Reader", "Could not clear media notification", error);
+        }
         super.onDestroy();
     }
 

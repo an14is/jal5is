@@ -300,8 +300,26 @@ async function assistant(browser) {
     await page.getByRole('button', { name: 'المساعد البحثي الذكي' }).click();
     await page.waitForSelector('#researchAssistant[open]');
     const input = page.locator('#researchQuestion');
-    const cards = page.locator('.research-card');
+    const turns = page.locator('.research-turn');
+    const latest = turns.last();
+    const cards = latest.locator('.research-card');
     const done = () => page.waitForSelector('#askLibrary:visible', { timeout: 30000 });
+    const newChat = page.getByRole('button', { name: 'محادثة جديدة' });
+    const layout = () => page.evaluate(() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+        const dialog = bounds('#researchAssistant');
+        const composer = bounds('#researchForm');
+        const thread = bounds('#researchThread');
+        const header = bounds('#researchAssistant header');
+        return dialog.height === innerHeight && composer.bottom <= innerHeight &&
+            innerHeight - composer.bottom <= 24 && thread.bottom <= composer.top &&
+            thread.top >= header.bottom && header.top === 0 &&
+            document.getElementById('researchThread').scrollWidth <= thread.width + 1;
+    });
+    assert.ok(await page.isVisible('#researchWelcome'));
+    assert.equal(await input.getAttribute('placeholder'), 'اسأل المكتبة...');
+    assert.ok(await page.isDisabled('#askLibrary'));
+    assert.ok(await layout());
 
     // Stall real requests, abort all in-flight reads and immediately run a scoped question.
     let release;
@@ -313,11 +331,30 @@ async function assistant(browser) {
     await page.getByRole('button', { name: 'حقوق الجار' }).click();
     await page.click('#askLibrary');
     await page.waitForFunction(() => bookRequests.length > 0);
-    assert.equal(await page.locator('#researchProgress').getAttribute('max'), '524');
-    await page.click('#stopResearch');
+    assert.equal(await latest.locator('progress').getAttribute('max'), '524');
+    assert.ok(await latest.locator('.research-typing').isVisible());
+    assert.ok(await latest.locator('progress').isVisible());
+    assert.equal(await latest.locator('.research-user').textContent(), 'حقوق الجار');
+    assert.ok(await page.isHidden('#researchWelcome'));
+    assert.ok(await page.isHidden('#askLibrary'));
+    assert.equal(await input.inputValue(), '');
+    await page.getByRole('button', { name: 'إيقاف' }).click();
+    assert.ok(await page.evaluate(() => bookRequests.every(r => r.signal.aborted)));
+    assert.equal(await cards.count(), 0);
+    assert.match(await latest.locator('.research-status').textContent(), /توقّف البحث/);
+    assert.ok(await latest.locator('.research-typing').isHidden());
+    await page.evaluate(() => { window.bookRequests = []; });
+
+    // Reset must invalidate the running turn, even if its requests finish later.
+    await input.fill('حقوق الجار في بحار الأنوار');
+    await input.press('Enter');
+    await page.waitForFunction(() => bookRequests.length > 0);
+    assert.equal(await turns.count(), 2);
+    await newChat.click();
     assert.ok(await page.evaluate(() => bookRequests.every(r => r.signal.aborted)));
     release();
-    assert.equal(await cards.count(), 0);
+    assert.equal(await turns.count(), 0);
+    assert.ok(await page.isVisible('#researchWelcome'));
     await page.evaluate(() => { window.bookRequests = []; });
     await page.getByRole('button', { name: 'أحاديث عن بر الوالدين في الكافي' }).click();
     assert.equal(await input.inputValue(), 'أحاديث عن بر الوالدين في الكافي');
@@ -346,24 +383,47 @@ async function assistant(browser) {
         }, { html: source.content, excerpt }));
     }
 
+    assert.equal(await turns.count(), 1);
+    assert.ok(await layout());
+    const first = await turns.first().innerText();
     await page.evaluate(() => { window.bookRequests = []; });
     await input.fill('أريد روايات عن فضل الصدقة للشيخ الصدوق');
+    assert.equal(await turns.first().innerText(), first);
     await input.press('Enter');
     await done();
-    assert.match(await page.textContent('#researchStatus'), /الشيخ الصدوق/);
+    assert.match(await latest.locator('.research-status').textContent(), /الشيخ الصدوق/);
     assert.match(await cards.first().locator('blockquote').textContent(), /فضل الصدقة/);
     assert.ok(await page.evaluate(() => bookRequests.length === 18 &&
         bookRequests.every(r => r.cache === 'no-store' && !r.url.includes('kafi_'))));
     assert.ok(await cards.locator('a[href*="book=yhdrh_02"]').count());
 
+    assert.equal(await turns.count(), 2);
+    assert.equal(await turns.first().innerText(), first);
+    assert.ok(await page.evaluate(() => {
+        const thread = document.getElementById('researchThread');
+        const user = document.querySelector('.research-turn:last-child .research-user').getBoundingClientRect();
+        return thread.scrollHeight > thread.clientHeight && thread.scrollTop > 0 &&
+            user.top >= thread.getBoundingClientRect().top && user.bottom < thread.getBoundingClientRect().bottom;
+    }));
+    await page.click('#closeResearchAssistant');
+    await page.click('#openResearchAssistant');
+    assert.equal(await turns.count(), 2);
+    for (const [width, height] of [[320, 640], [844, 390], [1100, 760]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(() => document.getElementById('researchAssistant').offsetHeight === innerHeight);
+        await page.locator('#researchThread').evaluate(el => { el.scrollTop = el.scrollHeight; });
+        assert.ok(await layout(), 'Pinned composer and header at ' + width + 'px');
+    }
     await input.fill('أريد روايات عن غغغغغغغغ في تفسير القمي');
     await page.click('#askLibrary');
     await done();
     assert.equal(await cards.count(), 0);
-    assert.match(await page.textContent('#researchStatus'), /لم يُعثر على نص مطابق في كتب المكتبة الحالية/);
+    assert.match(await latest.locator('.research-status').textContent(), /لم يُعثر على نص مطابق في كتب المكتبة الحالية/);
     await input.fill('ما هو معنى الواحد الأحد الصمد المتفرد في تفسير القمي؟');
     await input.press('Enter');
     await done();
+    assert.equal(await turns.count(), 4);
+    assert.equal(await turns.first().innerText(), first);
     const link = cards.locator('a[href*="book=qmy_01&page=1&occ=2&"]');
     assert.equal(await link.count(), 1);
     await link.click();
@@ -379,7 +439,7 @@ async function assistant(browser) {
             .flat().filter(request => request.url.includes('/data/books/')).length
     })), { writes: [], databases: [], saved: [], offline: false, cachedBooks: 0 });
     await page.close();
-    console.log('PASS local assistant, cancel/restart, scoped book/author, literal JSON excerpts, empty state, repeated page and no offline writes');
+    console.log('PASS chat thread, pinned composer, progress, stop/reset, scoped book/author, literal JSON excerpts, empty state, repeated page and no offline writes');
 }
 
 async function admin(browser) {

@@ -948,30 +948,70 @@
         <span>المساعد البحثي الذكي</span>
     </button>
 
-    <dialog id="researchAssistant" aria-labelledby="researchTitle" aria-describedby="researchIntro">
+    <dialog id="researchAssistant" aria-labelledby="researchTitle">
         <header>
-            <svg viewBox="0 0 32 32" width="35" height="35" fill="none" stroke="currentColor"
-                 stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <use href="#researchIcon"/>
-            </svg>
             <h2 id="researchTitle">المساعد البحثي الذكي</h2>
-            <button type="button" id="closeResearchAssistant" aria-label="إغلاق المساعد">×</button>
+            <button type="button" id="newResearchChat" aria-label="محادثة جديدة" title="محادثة جديدة">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7"/>
+                    <path d="m16.5 5.5 3 3M9 15l1-4 8.5-8.5a2.12 2.12 0 0 1 3 3L13 14z"/>
+                </svg>
+            </button>
+            <button type="button" id="closeResearchAssistant" aria-label="إغلاق المساعد" title="إغلاق">×</button>
         </header>
-        <p id="researchIntro">اسأل عن موضوع وحدّد الكتاب أو المؤلف إن شئت. تظهر لك نصوص المكتبة كما وردت في مصادرها.</p>
-        <form id="researchForm">
-            <input id="researchQuestion" type="text" dir="rtl" autocomplete="off" enterkeyhint="search"
-                   placeholder="ما الذي تبحث عنه؟" aria-label="سؤالك للمكتبة" maxlength="200" required autofocus>
-            <button type="submit" id="askLibrary">اسأل المكتبة</button>
-            <button type="button" id="stopResearch" hidden>إيقاف</button>
-        </form>
-        <div id="researchExamples" role="group" aria-label="أمثلة للأسئلة">
-            <button type="button">أحاديث عن بر الوالدين في الكافي</button>
-            <button type="button">روايات فضل الصدقة</button>
-            <button type="button">حقوق الجار</button>
+
+        <div id="researchThread" tabindex="0" role="region" aria-label="المحادثة">
+            <section id="researchWelcome">
+                <svg viewBox="0 0 48 48" width="64" height="64" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <use href="#researchIcon" x="7" y="10"/>
+                    <path fill="currentColor" stroke="none" d="M14 2q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6M38 4q0 4 4 4-4 0-4 4 0-4-4-4 4 0 4-4"/>
+                </svg>
+                <h3>عمّ تبحث في المكتبة؟</h3>
+                <p>اسأل عن موضوع أو حدّد كتابًا أو مؤلفًا لتقرأ النصوص كما وردت في مصادرها.</p>
+                <div id="researchExamples" role="group" aria-label="أمثلة للأسئلة">
+                    <button type="button">أحاديث عن بر الوالدين في الكافي</button>
+                    <button type="button">روايات فضل الصدقة</button>
+                    <button type="button">حقوق الجار</button>
+                </div>
+            </section>
+            <div id="researchMessages"></div>
         </div>
-        <div id="researchStatus" role="status"></div>
-        <progress id="researchProgress" aria-label="تقدّم البحث" hidden></progress>
-        <div id="researchResults" tabindex="0" role="region" aria-label="النصوص المطابقة"></div>
+
+        <template id="researchTurn">
+            <section class="research-turn">
+                <p class="research-user" dir="auto"></p>
+                <div class="research-reply" role="group" aria-label="رد المكتبة">
+                    <div class="research-meta">
+                        <svg viewBox="0 0 32 32" width="23" height="23" fill="none" stroke="currentColor"
+                             stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <use href="#researchIcon"/>
+                        </svg>
+                        <span class="research-status" role="status"></span>
+                        <span class="research-typing" aria-hidden="true"><i></i><i></i><i></i></span>
+                    </div>
+                    <progress aria-label="تقدّم البحث" value="0"></progress>
+                    <div class="research-results"></div>
+                </div>
+            </section>
+        </template>
+
+        <form id="researchForm">
+            <input id="researchQuestion" type="text" dir="rtl" autocomplete="off" enterkeyhint="send"
+                   placeholder="اسأل المكتبة..." aria-label="سؤالك للمكتبة" maxlength="200" required>
+            <button type="submit" id="askLibrary" aria-label="اسأل المكتبة" title="إرسال" disabled>
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor"
+                     stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20V4m-7 7 7-7 7 7"/>
+                </svg>
+            </button>
+            <button type="button" id="stopResearch" aria-label="إيقاف" title="إيقاف" hidden>
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+                    <rect x="5" y="5" width="14" height="14" rx="2"/>
+                </svg>
+            </button>
+        </form>
     </dialog>
 
     <noscript>

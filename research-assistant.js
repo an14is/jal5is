@@ -332,9 +332,10 @@
     const ask = document.getElementById('askLibrary');
     const stopButton = document.getElementById('stopResearch');
     const examples = document.getElementById('researchExamples');
-    const status = document.getElementById('researchStatus');
-    const progress = document.getElementById('researchProgress');
-    const results = document.getElementById('researchResults');
+    const welcome = document.getElementById('researchWelcome');
+    const thread = document.getElementById('researchThread');
+    const messages = document.getElementById('researchMessages');
+    const turnTemplate = document.getElementById('researchTurn');
     let active = null;
 
     async function openPassage(hit) {
@@ -392,31 +393,55 @@
         return article;
     }
 
-    function setBusy(busy) {
-        input.readOnly = busy;
-        ask.hidden = busy;
-        stopButton.hidden = progress.hidden = !busy;
-        examples.hidden = busy || results.childElementCount > 0;
+    function appendTurn(question) {
+        const turn = turnTemplate.content.firstElementChild.cloneNode(true);
+        turn.querySelector('.research-user').textContent = question;
+        welcome.hidden = true;
+        messages.append(turn);
+        return {
+            turn,
+            reply: turn.querySelector('.research-reply'),
+            status: turn.querySelector('.research-status'),
+            progress: turn.querySelector('progress'),
+            results: turn.querySelector('.research-results')
+        };
+    }
+
+    function updateComposer() {
+        ask.disabled = !input.value.trim();
+        ask.hidden = !!active;
+        stopButton.hidden = !active;
+    }
+
+    function finish() {
+        active.reply.classList.remove('is-searching');
+        active = null;
+        updateComposer();
     }
 
     function cancel() {
         if (!active) return;
-        active.abort();
-        active = null;
-        setBusy(false);
-        status.textContent = 'توقّف البحث.';
+        active.controller.abort();
+        active.status.textContent = 'توقّف البحث.';
+        finish();
     }
 
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (active) return;
-        results.replaceChildren();
-        results.scrollTop = 0;
+        const question = input.value.trim();
+        if (active || !question) return;
+        const { turn, reply, status, progress, results } = appendTurn(question);
+        input.value = '';
+        updateComposer();
+        // Scroll after the initial response (including validation errors) has a height.
+        requestAnimationFrame(() => {
+            if (turn === messages.lastElementChild) turn.scrollIntoView({ block: 'start', behavior: 'instant' });
+        });
         if (!libraryManifestReady) {
             status.textContent = 'فهرس المكتبة غير جاهز. أعد المحاولة بعد تحميله.';
             return;
         }
-        const { items, filters, terms } = parseQuestion(input.value);
+        const { items, filters, terms } = parseQuestion(question);
         if (!terms.length) {
             status.textContent = 'اكتب موضوعًا للبحث عنه في المكتبة.';
             input.focus();
@@ -429,12 +454,14 @@
             return;
         }
         const controller = new AbortController();
-        active = controller;
-        setBusy(true);
-        input.blur();
+        active = { controller, reply, status };
+        reply.classList.add('is-searching');
+        updateComposer();
+        if (matchMedia('(pointer: coarse)').matches) input.blur();
+        else input.focus({ preventScroll: true });
         progress.max = items.length;
         progress.value = 0;
-        status.textContent = `جارٍ البحث في ${scope}…`;
+        status.textContent = `جارٍ البحث في ${scope}`;
         let lastRender = 0;
         let displayed = [];
         try {
@@ -444,16 +471,19 @@
                 const done = count === items.length;
                 if (!done && lastRender && performance.now() - lastRender < 500) return;
                 lastRender = performance.now();
+                // Reveal the first result without interrupting someone reading older messages.
+                const reveal = !displayed.length && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 20;
                 if (best.some((hit, index) => displayed[index] !== hit)) {
                     results.replaceChildren(...best.map(card));
                     displayed = best.slice();
                 }
-                if (!done) {
+                if (done) {
+                    status.textContent = best.length ? `${scope} · أقرب النصوص (${best.length})` : failed ? '' : noMatch;
+                    if (failed) status.textContent += ` تعذّر فحص ${failed} من ${items.length} من الكتب. أعد المحاولة لإكمال البحث.`;
+                } else {
                     status.textContent = `${scope} · فُحص ${count} من ${items.length}`;
-                    return;
                 }
-                status.textContent = best.length ? `${scope} · أقرب النصوص (${best.length})` : failed ? '' : noMatch;
-                if (failed) status.textContent += ` تعذّر فحص ${failed} من ${items.length} من الكتب. أعد المحاولة لإكمال البحث.`;
+                if (reveal) turn.scrollIntoView({ block: 'start', behavior: 'instant' });
             });
         } catch (error) {
             if (!controller.signal.aborted) {
@@ -462,24 +492,25 @@
                 status.textContent = 'تعذّر إكمال البحث. أعد المحاولة.';
             }
         } finally {
-            if (active === controller) {
-                active = null;
-                setBusy(false);
-            }
+            if (active?.controller === controller) finish();
         }
     });
 
-    input.addEventListener('input', () => {
-        if (active) return;
-        results.replaceChildren();
-        status.textContent = '';
-        examples.hidden = false;
-    });
+    input.addEventListener('input', updateComposer);
     examples.addEventListener('click', event => {
         if (!event.target.matches('button')) return;
         input.value = event.target.textContent;
-        status.textContent = '';
+        updateComposer();
         input.focus();
+    });
+    document.getElementById('newResearchChat').addEventListener('click', () => {
+        cancel();
+        messages.replaceChildren();
+        welcome.hidden = false;
+        thread.scrollTop = 0;
+        input.value = '';
+        updateComposer();
+        focusChat();
     });
     stopButton.addEventListener('click', cancel);
     document.getElementById('closeResearchAssistant').addEventListener('click', () => dialog.close());
@@ -511,9 +542,24 @@
         trigger.style.right = trigger.style.bottom = 'auto';
     });
     window.addEventListener('resize', () => trigger.removeAttribute('style'));
+    // Mobile keyboards can shrink only the visual viewport, leaving 100dvh unchanged.
+    function sizeChat() {
+        if (!dialog.open || !window.visualViewport) return;
+        dialog.style.height = window.visualViewport.height + 'px';
+        dialog.style.top = window.visualViewport.offsetTop + 'px';
+    }
+    window.visualViewport?.addEventListener('resize', sizeChat);
+    window.visualViewport?.addEventListener('scroll', sizeChat);
+
+    function focusChat() {
+        const target = matchMedia('(pointer: coarse)').matches ? thread : input;
+        target.focus({ preventScroll: true });
+    }
+
     trigger.addEventListener('click', event => {
         if (event.detail && drag?.moved) return;
         dialog.showModal();
-        input.focus();
+        sizeChat();
+        focusChat();
     });
 })();

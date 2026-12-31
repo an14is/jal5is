@@ -49,6 +49,7 @@ android {
 
     if (hasPush) {
         sourceSets.getByName("user").java.srcDir("src/fcm/java")
+        sourceSets.getByName("testUser").java.srcDir("src/testFcm/java")
         // Layer optional FCM components over the reader's playback manifest.
         listOf("userDebug", "userRelease").forEach {
             sourceSets.maybeCreate(it).manifest.srcFile("src/fcm/AndroidManifest.xml")
@@ -59,6 +60,8 @@ android {
         buildConfig = true
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -68,4 +71,6 @@ android {
 dependencies {
     add("userImplementation", "androidx.webkit:webkit:1.11.0")
     if (hasPush) add("userImplementation", "com.google.firebase:firebase-messaging:24.0.3")
+    add("testUserImplementation", "junit:junit:4.13.2")
+    add("testUserImplementation", "org.robolectric:robolectric:4.14.1")
 }

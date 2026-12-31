@@ -18,10 +18,14 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
 import android.provider.MediaStore;
+import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -30,6 +34,8 @@ import android.webkit.WebSettings;
 import android.webkit.URLUtil;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.io.File;
@@ -55,6 +61,7 @@ public class MainActivity extends Activity {
             "fr.readAsDataURL(b)}).catch(function(){AndroidImageBridge.saveFailed()})},true)})();";
 
     private WebView webView;
+    private boolean retriedRenderer;
     private PendingImage pendingImage;
     private ValueCallback<Uri[]> fileCallback;
 
@@ -64,15 +71,22 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.rgb(9, 11, 14));
         getWindow().setNavigationBarColor(Color.rgb(9, 11, 14));
         getWindow().getDecorView().setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        loadStartPage();
+    }
 
+    private void createWebView() {
         webView = new WebView(this);
         if ("user".equals(BuildConfig.FLAVOR)) {
             webView.setBackgroundColor(Color.rgb(247, 249, 252));
         }
         setContentView(webView);
         configureWebView();
-        configurePlayback(webView);
-        loadStartPage();
+        try {
+            // Install before navigation so the first document can use the bridge.
+            configurePlayback(webView);
+        } catch (RuntimeException | LinkageError error) {
+            Log.w("Reader", "WebView media controls unavailable", error);
+        }
     }
 
     // The reader keeps its WebView running while backgrounded. Calling onPause()
@@ -88,9 +102,6 @@ public class MainActivity extends Activity {
         if ("user".equals(BuildConfig.FLAVOR)) settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportMultipleWindows(true);
-        settings.setCacheMode(isOnline()
-                ? WebSettings.LOAD_DEFAULT
-                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptCookie(true);
@@ -124,11 +135,17 @@ public class MainActivity extends Activity {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
                         Uri uri = request.getUrl();
-                        if (isLibraryPage(uri)) {
+                        if (isLibraryPage(uri) && webView != null) {
                             webView.loadUrl(uri.toString());
                         } else {
                             openExternal(uri);
                         }
+                        popupView.destroy();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onRenderProcessGone(WebView popupView, RenderProcessGoneDetail detail) {
                         popupView.destroy();
                         return true;
                     }
@@ -141,8 +158,25 @@ public class MainActivity extends Activity {
         });
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != webView) return true;
+                Log.w("Reader", "WebView renderer exited");
+                // A dead renderer cannot accept file picker results or playback commands.
+                fileCallback = null;
+                discardWebView();
+                if (isFinishing() || isDestroyed()) return true;
+                if (retriedRenderer) {
+                    showWebViewRetry();
+                } else {
+                    retriedRenderer = true;
+                    loadStartPage();
+                }
+                return true;
+            }
+
+            @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                onPageLeaving();
+                if (view == webView) onPageLeaving();
             }
 
             @Override
@@ -164,14 +198,14 @@ public class MainActivity extends Activity {
                     WebResourceRequest request,
                     WebResourceError error
             ) {
-                if (request.isForMainFrame()) {
+                if (view == webView && request.isForMainFrame()) {
                     showOfflinePage();
                 }
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript(SAVE_SCRIPT, null);
+                if (view == webView) view.evaluateJavascript(SAVE_SCRIPT, null);
             }
         });
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
@@ -236,24 +270,48 @@ public class MainActivity extends Activity {
     }
 
     protected void loadStartPage() {
-        webView.getSettings().setCacheMode(isOnline()
-                ? WebSettings.LOAD_DEFAULT
-                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
-        webView.loadUrl(startUrl());
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            if (webView == null) createWebView();
+            webView.getSettings().setCacheMode(isOnline()
+                    ? WebSettings.LOAD_DEFAULT
+                    : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            webView.loadUrl(startUrl());
+        } catch (RuntimeException | LinkageError error) {
+            Log.e("Reader", "Cannot open the start page", error);
+            discardWebView();
+            showWebViewRetry();
+        }
+    }
+
+    // A native retry works even if Android cannot create a WebView or a page crashes repeatedly.
+    private void showWebViewRetry() {
+        FrameLayout screen = new FrameLayout(this);
+        Button retry = new Button(this);
+        retry.setText(R.string.retry_webview);
+        retry.setOnClickListener(v -> {
+            retriedRenderer = false;
+            loadStartPage();
+        });
+        screen.addView(retry, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        setContentView(screen);
     }
 
     private boolean isOnline() {
-        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
-        if (manager == null) {
+        try {
+            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            Network network = manager == null ? null : manager.getActiveNetwork();
+            NetworkCapabilities capabilities = network == null
+                    ? null
+                    : manager.getNetworkCapabilities(network);
+            return capabilities != null
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (SecurityException error) {
+            Log.w("Reader", "Cannot check connectivity, using cached content", error);
             return false;
         }
-        Network network = manager.getActiveNetwork();
-        NetworkCapabilities capabilities = network == null
-                ? null
-                : manager.getNetworkCapabilities(network);
-        return capabilities != null
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
     private void showOfflinePage() {
@@ -451,13 +509,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void discardWebView() {
+        if (webView == null) return;
+        onPageLeaving();
+        WebView old = webView;
+        webView = null;
+        if (old.getParent() instanceof ViewGroup parent) parent.removeView(old);
+        old.destroy();
+    }
+
     @Override
     protected void onDestroy() {
         finishFileChooser(null);
-        if (webView != null) {
-            webView.removeJavascriptInterface("AndroidImageBridge");
-            webView.destroy();
-        }
+        discardWebView();
         super.onDestroy();
     }
 

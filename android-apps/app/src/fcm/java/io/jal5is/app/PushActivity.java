@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 
 import java.net.URI;
 
@@ -12,13 +13,21 @@ public final class PushActivity extends ReaderActivity {
     @Override
     protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
-        ReaderMessagingService.createChannel(this);
+        try {
+            ReaderMessagingService.createChannel(this);
+        } catch (RuntimeException error) {
+            Log.w("Reader", "Notification channel unavailable", error);
+        }
         ReaderMessagingService.subscribe();
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                && !getPreferences(MODE_PRIVATE).getBoolean("askedNotifications", false)) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("askedNotifications", true).apply();
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 44);
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    && !getPreferences(MODE_PRIVATE).getBoolean("askedNotifications", false)) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 44);
+                getPreferences(MODE_PRIVATE).edit().putBoolean("askedNotifications", true).apply();
+            }
+        } catch (RuntimeException error) {
+            Log.w("Reader", "Notification permission prompt unavailable", error);
         }
     }
 

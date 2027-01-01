@@ -12,11 +12,11 @@ const fixture = { ...config, analytics: {}, splash: { enabled: false } };
 const errors = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
-    '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.mp4': 'video/mp4', '.png': 'image/png' };
+    '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.mp4': 'video/mp4', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
 // Silence keeps tests independent of hosting providers and autoplay restrictions.
 function silence() {
-    const wav = Buffer.alloc(44 + 8000 * 30, 128);
+    const wav = Buffer.alloc(44 + 8000 * 96, 128);
     wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4);
     wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
     wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
@@ -138,14 +138,17 @@ async function launchGuards(browser) {
 }
 
 const trackUrl = 'https://audio.test/silence.wav';
-function serveAudio(page) {
+function serveAudio(page, requests = []) {
     return page.route(trackUrl + '*', route => {
         const data = silence();
         const range = route.request().headers().range;
-        const start = Number(range?.match(/bytes=(\d+)/)?.[1] || 0);
+        const [, from, to] = range?.match(/bytes=(\d+)-(\d*)/) || [];
+        const start = Number(from || 0);
+        const end = Math.min(Number(to || data.length - 1), data.length - 1);
+        requests.push({ range, start, end });
         return route.fulfill({
-            status: range ? 206 : 200, contentType: 'audio/wav', body: data.subarray(start),
-            headers: { 'Accept-Ranges': 'bytes', ...(range && { 'Content-Range': `bytes ${start}-${data.length - 1}/${data.length}` }) }
+            status: range ? 206 : 200, contentType: 'audio/wav', body: data.subarray(start, end + 1),
+            headers: { 'Accept-Ranges': 'bytes', ...(range && { 'Content-Range': `bytes ${start}-${end}/${data.length}` }) }
         });
     });
 }
@@ -170,9 +173,10 @@ async function audio(browser) {
     await page.goto(base);
     await page.click('#openAudio');
     await page.click('#audioCatalog button');
-    await page.waitForSelector('audio');
-    assert.equal(await page.locator('audio').count(), 2);
-    await page.locator('audio').first().evaluate(a => a.play());
+    await page.waitForSelector('.audio-item');
+    assert.equal(await page.locator('.audio-item').count(), 2);
+    assert.equal(await page.locator('audio').count(), 1);
+    await page.locator('.lecture-play').first().click();
     await page.waitForFunction(() => navigator.mediaSession.metadata?.title === 'أ');
     await page.click('#navHomeBtn');
     await page.waitForFunction(() => libraryManifestReady);
@@ -188,9 +192,13 @@ async function audio(browser) {
     await page.waitForFunction(() => activeAudio.currentTime > 5 && nativeReports.at(-1).state === 'playing');
     await page.goBack();
     await page.click('#openAudio');
-    await page.locator('audio').last().evaluate(a => a.play());
+    await page.locator('.lecture-play').last().click();
     await page.waitForFunction(() => navigator.mediaSession.metadata?.title === 'ب');
-    assert.equal(await page.locator('audio').first().evaluate(a => a.paused), true);
+    assert.equal(await page.locator('audio').count(), 1);
+    assert.equal(await page.evaluate(() => activeAudio.src), trackUrl + '?b');
+    assert.ok(Number(await page.evaluate(url => localStorage['jal5is_audio_position:' + url], trackUrl)) >= 5);
+    assert.equal(await page.locator('.audio-item').first().locator('.lecture-play').getAttribute('aria-label'), 'تشغيل');
+    await page.waitForFunction(() => nativeReports.at(-1).title === 'ب');
     assert.equal(requests, 2);
     await command({ action: 'stop' });
     assert.equal(await page.evaluate(() => navigator.mediaSession.metadata), null);
@@ -346,6 +354,207 @@ async function tour(browser) {
     console.log('PASS cold splash DOM and delayed idle fetch, first impression, skip, replay, swipe, deep links and remote disable');
 }
 
+function checkConsole(page) {
+    page.on('console', message => {
+        if (message.type() !== 'error') return;
+        const url = message.location().url;
+        if (url && !url.startsWith(base) && /net::ERR_FAILED/.test(message.text())) return;
+        errors.push(message.text() + ' ' + url);
+    });
+}
+
+async function capture(page, name) {
+    if (process.env.READER_SCREENSHOTS) await page.screenshot({
+        path: path.join(process.env.READER_SCREENSHOTS, name + '.png'), animations: 'disabled'
+    });
+}
+
+async function audioFolders(browser) {
+    const page = await makePage(browser);
+    checkConsole(page);
+    const requests = [];
+    await serveAudio(page, requests);
+    const titles = ['مدخل إلى علوم القرآن', 'التدبّر في آيات الكتاب', 'أسباب النزول', 'المحكم والمتشابه', 'الوقف والابتداء'];
+    const tracks = Array.from({ length: 120 }, (_, i) => ({
+        id: 'lesson-' + i, url: trackUrl + '?' + i, title: titles[i] || 'المجلس ' + i,
+        reciter: i < 5 ? 'الشيخ أحمد' : '', duration: i < 5 ? ['32:18', '01:36', '46:09', '1:34:30', '28:05'][i] : '',
+        category: i < 105 ? 'دروس في التفسير' : i < 117 ? 'السيرة' : i < 119 ? 'الزيارات' : '',
+        series: i < 5 ? 'علوم القرآن' : ''
+    }));
+    tracks[119].title = 'إِضَاءَة على الهُدَى ١٢';
+    await page.route('**/audio.json', route => route.fulfill({ json: tracks }));
+    await page.goto(base);
+    await page.evaluate(() => {
+        localStorage['jal5is_audio_position:lesson-0'] = '141';
+        localStorage['jal5is_audio_position:lesson-119'] = '28';
+    });
+    await page.click('#openAudio');
+    const view = page.locator('#audioView');
+    const folder = view.locator('.lecture-folder');
+    const rows = view.locator('.audio-item');
+    await folder.first().waitFor();
+    assert.deepEqual(await folder.locator('small').allTextContents(),
+        ['5 مقاطع', '100 مقطع', '12 مقطعاً', 'مقطعان', 'مقطع واحد']);
+    assert.equal(await folder.last().locator('span').textContent(), 'متفرقات');
+    assert.equal(await rows.count(), 0);
+    assert.equal(await view.locator('[aria-expanded=true]').count(), 0);
+    assert.equal(await page.locator('audio[hidden][preload=none]:not([src])').count(), 1);
+    const filter = view.getByRole('searchbox');
+    const original = await filter.elementHandle();
+    await filter.fill('اضاءه علي الهدي 12');
+    assert.equal(await rows.count(), 1);
+    assert.equal(await rows.first().locator('.lecture-progress').count(), 0);
+    assert.equal(await folder.last().getAttribute('aria-expanded'), 'true');
+    await filter.fill('لا يطابق أي مقطع');
+    await view.getByText('لا توجد نتائج').waitFor();
+    assert.ok(await original.evaluate(el => document.activeElement === el));
+    await filter.fill('');
+    await folder.first().click();
+    assert.deepEqual(await view.locator('article:visible h3').allTextContents(), titles);
+    assert.equal(await rows.first().locator('.lecture-progress').count(), 1);
+    assert.deepEqual(requests, []);
+    const active = rows.nth(1);
+    await active.locator('.lecture-play').click();
+    await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.paused);
+    assert.ok(requests.some(r => r.range));
+    assert.equal(await active.locator('.lecture-play').count(), 1);
+    assert.ok(await active.locator('h3').evaluate(el => el.offsetWidth > 250));
+    assert.equal(await view.locator('select, audio[controls], [aria-label*="كتم"], [aria-label*="mute" i], input[type=file]').count(), 0);
+    assert.equal(await view.locator('input[type=range][dir=ltr], .lecture-time[dir=ltr], .lecture-controls[dir=ltr]').count(), 3);
+    assert.ok(await active.locator('button').evaluateAll(buttons => buttons.length === 4 && buttons.every(b =>
+        b.offsetHeight >= 44 && b.offsetWidth >= 44 && /[أ-ي]/.test(b.ariaLabel))));
+    await active.locator('.lecture-speed').click();
+    await folder.first().click();
+    const now = view.locator('.lecture-now');
+    await now.getByText('يُشغَّل الآن').waitFor();
+    assert.ok((await now.textContent()).includes(titles[1]));
+    assert.equal(await now.locator('button').getAttribute('aria-label'), 'إيقاف مؤقت');
+    await now.locator('button').click();
+    await page.waitForFunction(() => activeAudio.paused);
+    await filter.fill('السيرة');
+    assert.equal(await now.locator('button').getAttribute('aria-label'), 'تشغيل');
+    assert.equal(await view.locator('article:visible').count(), 12);
+    assert.ok(await view.locator('*').evaluateAll(nodes => nodes.every(n =>
+        !['fixed', 'sticky'].includes(getComputedStyle(n).position))));
+    await filter.fill('');
+    await folder.first().click();
+    assert.ok(await now.isHidden());
+    const slider = active.locator('input[type=range]');
+    assert.equal(await slider.evaluate(el => getComputedStyle(el).touchAction), 'pan-y');
+    const box = await slider.boundingBox();
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 20);
+    await page.evaluate(() => activeAudio.dispatchEvent(new Event('timeupdate')));
+    assert.ok(await page.evaluate(() => activeAudio.currentTime < 5));
+    assert.ok(Math.abs(Number(await slider.inputValue()) - 48) < 1, await slider.inputValue());
+    await page.mouse.up();
+    await page.waitForFunction(() => !activeAudio.seeking && Math.abs(activeAudio.currentTime - 48) < 1);
+    assert.match(await active.locator('.lecture-time').textContent(), /^00:4[78] \/ 01:36$/);
+    await slider.evaluate(el => {
+        el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1 }));
+        el.dispatchEvent(new PointerEvent('pointercancel'));
+        activeAudio.currentTime = 35;
+    });
+    await page.waitForFunction(() => document.querySelector('.lecture-scrub').valueAsNumber === 35);
+    for (const [theme, preset] of [['dark', 'royal'], ['light', 'paper']]) {
+        await page.evaluate(preset => applyPalettePreset(preset), preset);
+        assert.ok(await view.evaluate(el => el.scrollWidth <= 360));
+        await capture(page, 'audio-' + theme);
+    }
+    await folder.last().click();
+    await rows.last().locator('.lecture-play').click();
+    await page.waitForFunction(() => activeAudio.currentTime >= 28 && !activeAudio.seeking);
+    assert.deepEqual(await page.evaluate(() => [activeAudio.defaultPlaybackRate, activeAudio.playbackRate]), [1.25, 1.25]);
+    await rows.first().locator('.lecture-play').click();
+    assert.equal(await rows.last().locator('.lecture-duration').textContent(), '01:36');
+    assert.equal(await rows.last().locator('.lecture-progress').count(), 1);
+    await folder.nth(1).click();
+    assert.equal(await folder.nth(1).evaluate(el => el.closest('section').querySelectorAll('article').length), 100);
+    assert.equal(await page.locator('audio').count(), 1);
+    await page.close();
+    console.log('PASS 120 lectures, lazy folders, normalized search, custom controls, hidden playback and themes');
+}
+
+async function resumeSafety(browser) {
+    const page = await makePage(browser);
+    checkConsole(page);
+    await serveAudio(page);
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'mediaSession', { value: undefined });
+        localStorage['jal5is_audio_position:saved'] = '42';
+        window.writes = [];
+        const put = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('jal5is_audio_position:')) writes.push([key.split(':')[1], Number(value)]);
+            put.call(this, key, value);
+        };
+    });
+    await page.route('**/audio.json', route => route.fulfill({ json: ['saved', 'fresh'].map(id =>
+        ({ id, title: id, url: trackUrl + '?' + id })) }));
+    await page.goto(base);
+    await page.click('#openAudio');
+    const rows = page.locator('.audio-item');
+    await rows.first().waitFor();
+    // Interrupt the resume seek before seeked. Simulate a player that still reports zero.
+    await page.evaluate(() => {
+        const audio = document.querySelector('audio');
+        audio.addEventListener('loadedmetadata', () => {
+            Object.defineProperty(audio, 'currentTime', { configurable: true, value: 0 });
+            audio.pause();
+            audio.dispatchEvent(new Event('pause'));
+            document.querySelectorAll('.lecture-play')[1].click();
+            delete audio.currentTime;
+        }, { once: true });
+    });
+    await rows.first().locator('button').click();
+    await page.waitForFunction(() => activeAudio.title === 'fresh' && activeAudio.readyState >= 2);
+    assert.deepEqual(await page.evaluate(() => writes.filter(([id]) => id === 'saved')), []);
+    await page.evaluate(() => { activeAudio.currentTime = 23; });
+    await page.waitForFunction(() => Number(localStorage['jal5is_audio_position:fresh']) >= 23);
+    await page.evaluate(() => {
+        const audio = activeAudio;
+        audio.play = () => new Promise((resolve, reject) => { window.failPlay = reject; });
+    });
+    await rows.first().locator('button').click();
+    await page.getByText('جارٍ التحميل...').waitFor();
+    await page.evaluate(() => failPlay(new Error('Playback failed')));
+    await page.getByText('تعذّر التشغيل').waitFor();
+    await page.evaluate(() => {
+        const audio = document.querySelector('audio');
+        delete audio.play;
+        audio.addEventListener('loadstart', () => {
+            audio.dispatchEvent(new Event('seeked'));
+            document.dispatchEvent(new Event('visibilitychange'));
+        }, { once: true });
+    });
+    await page.getByText('إعادة المحاولة').click();
+    await page.waitForFunction(() => activeAudio?.currentTime >= 42 && !activeAudio.seeking);
+    assert.ok(await page.evaluate(() => writes.every(([id, time]) => id !== 'saved' || time >= 42)));
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        writes.length = 0;
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.ok(await page.evaluate(() => writes.some(([id, time]) => id === 'saved' && time >= 42)));
+    await page.evaluate(() => {
+        activeAudio.play = () => new Promise((resolve, reject) => { window.rejectStale = reject; });
+    });
+    await rows.last().locator('button').click();
+    await page.evaluate(() => { delete activeAudio.play; });
+    await rows.first().locator('button').click();
+    await page.evaluate(() => rejectStale(new Error('Previous source')));
+    await page.waitForFunction(() => activeAudio?.currentTime >= 42 && !activeAudio.paused);
+    await page.evaluate(() => {
+        activeAudio.pause();
+        activeAudio.play = () => Promise.reject(new DOMException('Interrupted', 'AbortError'));
+    });
+    await rows.first().locator('.lecture-play').click();
+    assert.equal(await page.locator('.lecture-retry').count(), 0);
+    await page.close();
+    console.log('PASS interrupted resume, first save, failed play, retry, stale rejection, hidden save and absent Media Session');
+}
+
 async function lectures(browser) {
     const page = await makePage(browser);
     const checkStorage = await watchStorage(page);
@@ -359,37 +568,45 @@ async function lectures(browser) {
     const position = id => page.evaluate(id => localStorage.getItem('jal5is_audio_position:' + id), id);
     await page.goto(base);
     await page.click('#openAudio');
-    await first.waitFor();
-    assert.deepEqual(await page.locator('#audioCatalog h2').allTextContents(), ['دروس', 'القرآن']);
-    assert.equal(await page.locator('audio[preload=none]').count(), 3);
-    const controls = page.locator('.lecture-controls').first();
-    const speed = controls.locator('select');
-    assert.deepEqual(await speed.locator('option').allTextContents(), ['1x', '1.25x', '1.5x', '2x']);
-    await speed.selectOption('1.5');
-    await first.evaluate(a => a.play());
+    await first.waitFor({ state: 'attached' });
+    assert.deepEqual(await page.locator('.lecture-folder span').allTextContents(), ['دروس', 'القرآن']);
+    assert.equal(await page.locator('audio[preload=none]').count(), 1);
+    const startFirst = async () => {
+        await page.locator('.lecture-folder').first().click();
+        await page.locator('.lecture-play').first().click();
+        await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.seeking);
+    };
+    await startFirst();
+    const controls = page.locator('.lecture-controls');
+    const speed = controls.locator('.lecture-speed');
+    for (const rate of ['1x', '1.25x', '1.5x', '2x', '1x', '1.25x']) {
+        assert.equal(await speed.textContent(), rate);
+        await speed.click();
+    }
     await page.waitForFunction(() => activeAudio.playbackRate === 1.5);
     await page.waitForFunction(() => Number(localStorage['jal5is_audio_position:one']) > 0);
     await first.evaluate(a => a.pause());
     await page.waitForFunction(() => Math.abs(activeAudio.currentTime - Number(localStorage['jal5is_audio_position:one'])) < .01);
     const before = await first.evaluate(a => a.currentTime);
-    await controls.getByText('+15s').click();
+    await controls.getByLabel('تقديم 15 ثانية').click();
     assert.ok(Math.abs((await first.evaluate(a => a.currentTime)) - before - 15) < .01);
-    await controls.getByText('−15s').click();
+    await controls.getByLabel('رجوع 15 ثانية').click();
     assert.ok(Math.abs((await first.evaluate(a => a.currentTime)) - before) < .01);
-    await controls.getByText('−15s').click();
+    await controls.getByLabel('رجوع 15 ثانية').click();
     assert.equal(await first.evaluate(a => a.currentTime), 0);
-    await controls.getByText('+15s').click();
+    await controls.getByLabel('تقديم 15 ثانية').click();
     await first.evaluate(a => a.play());
     const filter = page.getByRole('searchbox', { name: 'تصفية الصوتيات' });
     await filter.fill('تفسير');
-    assert.equal(await page.locator('audio:visible').count(), 1);
+    await page.locator('.lecture-now:visible [aria-label="إيقاف مؤقت"]').waitFor();
+    assert.equal(await page.locator('.audio-item:visible').count(), 1);
     assert.equal(await first.evaluate(a => a.paused), false);
     await filter.fill('احمد');
-    assert.ok(await first.isVisible());
+    assert.ok(await controls.isVisible());
     await filter.fill('دروس');
-    assert.equal(await page.locator('audio:visible').count(), 2);
+    assert.equal(await page.locator('.audio-item:visible').count(), 2);
     await filter.fill('غير موجود');
-    await page.getByText('لا توجد مقاطع مطابقة.').waitFor();
+    await page.getByText('لا توجد نتائج').waitFor();
     await page.click('#navHomeBtn');
     assert.equal(await page.locator('audio:visible, .lecture-controls:visible').count(), 0);
     assert.equal(await page.locator('audio:not(#audioCatalog audio)').count(), 0);
@@ -397,15 +614,17 @@ async function lectures(browser) {
     const saved = Number(await position('one'));
     assert.ok(saved >= 15 && saved < 25);
     await page.click('#openAudio');
-    await first.evaluate(a => a.play());
+    await startFirst();
     assert.ok(Math.abs(await first.evaluate(a => a.currentTime) - saved) < 1);
-    await page.locator('audio').nth(1).evaluate(a => a.play());
-    await page.waitForFunction(() => activeAudio.title === 'الدرس الثاني' && activeAudio.currentTime < 2);
-    await page.evaluate(() => { activeAudio.currentTime = 29.8; });
+    await page.locator('.audio-item').nth(1).locator('.lecture-play').click();
+    await page.waitForFunction(() => activeAudio.title === 'الدرس الثاني' && activeAudio.readyState >= 2 && activeAudio.currentTime < 2);
+    await page.evaluate(() => { activeAudio.currentTime = 95.8; });
     await page.waitForFunction(() => activeAudio === null);
     assert.equal(await position('two'), null);
     assert.ok(Number(await position('one')) >= saved);
-    await first.evaluate(async a => { await a.play(); a.currentTime = 29.8; });
+    await page.locator('.lecture-play').first().click();
+    await page.waitForFunction(() => activeAudio?.currentTime >= 15 && !activeAudio.seeking);
+    await first.evaluate(a => { a.currentTime = 95.8; });
     await page.waitForFunction(() => activeAudio === null);
     assert.equal(await position('one'), null);
     await page.click('#navHomeBtn');
@@ -416,7 +635,7 @@ async function lectures(browser) {
     await page.evaluate(() => localStorage.setItem('jal5is_audio_position:one', '12'));
     await page.click('#back');
     await page.click('#openAudio');
-    await first.evaluate(a => a.play());
+    await startFirst();
     assert.ok(await first.evaluate(a => a.currentTime < 2));
     await first.evaluate(a => { a.currentTime = 6; a.pause(); });
     await page.reload();
@@ -461,7 +680,8 @@ async function reader(browser) {
     await page.waitForFunction(() => currentPageIndex === 2 && currentBookPages.length > 0);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.reading_history_v2)[0].totalPages), pages.length);
     await page.evaluate(() => showView('audioView'));
-    await page.waitForSelector('#audioCatalog audio');
+    await page.waitForSelector('#audioCatalog .lecture-folder');
+    assert.equal(await page.locator('#audioCatalog audio').count(), 1);
     await page.goto(base + 'settings.html');
     await page.click('#removeDownloads');
     await page.click('#deleteDownloads');
@@ -1097,7 +1317,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, settings, tour, audio, lectures, reader, navigation, lazyAssistant, assistantRetry,
+        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, resumeSafety, reader, navigation, lazyAssistant, assistantRetry,
             assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }

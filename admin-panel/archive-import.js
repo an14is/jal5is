@@ -179,7 +179,7 @@ function archiveImporter(getItems, appendItems) {
     // The draft may have been edited since preview.
     const items = unique(selected).map(item => ({
       ...item, category: category.value.trim(), series: series.value.trim() || series.defaultValue,
-      reciter: reciter.value.trim() || reciter.defaultValue,
+      reciter: reciter.value.trim(),
     }));
     appendItems(items);
     clearPreview();

@@ -91,7 +91,7 @@
           button.type = "button";
           button.className = "button " + (preview ? "button-outline" : "button-gold");
           button.textContent = preview ? "معاينة التغييرات" : "حفظ القسم";
-          button.addEventListener("click", () => prepare([section], preview));
+          button.addEventListener("click", () => prepare(section === "audio" ? ["audio", "audioUiConfig"] : [section], preview));
           actions.append(button);
         }
         content.append(actions);
@@ -158,13 +158,13 @@
   const serialize = value => JSON.stringify(value, null, 2) + "\n";
   const utf8Bytes = text => new TextEncoder().encode(text).byteLength;
 
-  function showConfigSize(target, json) {
+  function showConfigSize(target, json, label = "حجم الإعدادات: ") {
     const bytes = utf8Bytes(json);
     const warning = bytes >= 800 * 1024;
     const value = document.createElement("bdi");
     value.dir = "ltr";
     value.textContent = (bytes / 1024).toFixed(2) + " KB / 900 KB";
-    target.replaceChildren("حجم الإعدادات: ", value);
+    target.replaceChildren(label, value);
     target.classList.toggle("is-warning", warning);
     if (warning) target.append(bytes > 900 * 1024 ? " · تجاوز الحد" : " · اقتربت من الحد");
   }
@@ -199,20 +199,29 @@
 
   window.confirmAdminExit = mayDiscard;
 
-  const importer = archiveImporter(() => catalog?.sha && catalog.items, items => {
-    for (const item of items) {
-      catalog.items.push(item);
-      appendAudioRow(item);
-    }
+  const getTracks = () => catalog?.sha && catalog.items;
+  const audio = initAudioEditors(getTracks, changeCatalog, item => {
+    if (originalKeys.has(item)) catalog.removed = true;
+    catalog.items.splice(catalog.items.indexOf(item), 1);
+    changeCatalog();
+  }, normalizeBookTitle);
+  const importer = archiveImporter(getTracks, items => {
+    catalog.items.push(...items);
+    changeCatalog();
+  });
+
+  function changeCatalog() {
+    audio.render();
+    showConfigSize(element("catalog-size"), serialize(catalog.items), "الفهرس: ");
     setStatus("catalog-status", "");
     updateDirty();
-  });
+  }
 
   function resetCatalog() {
     importer.reset();
     catalog = null;
-    element("catalog-audio-list").replaceChildren();
-    element("catalog-add").disabled = true;
+    audio.render();
+    element("catalog-size").replaceChildren();
     setStatus("catalog-status", "");
     if (!element("catalog-audio-card").querySelector(".card-content").hidden) loadCatalog();
   }
@@ -227,7 +236,6 @@
       const { value: items, sha } = await readVersionedJson(url);
       if (catalog !== loading) return;
       renderCatalog(items, sha);
-      element("catalog-add").disabled = false;
       element("archive-fetch").disabled = false;
       setStatus("catalog-status", items.length ? "" : "أضف أول مقطع للمكتبة.");
     } catch (error) {
@@ -240,30 +248,9 @@
   function renderCatalog(items, sha) {
     if (!Array.isArray(items) || !items.every(record)) throw Error("فهرس الصوتيات غير صالح.");
     catalog = { items: structuredClone(items), sha, base: items };
-    element("catalog-audio-list").replaceChildren();
-    catalog.items.forEach(item => {
-      originalKeys.set(item, AdminSchema.identity(item));
-      appendAudioRow(item);
-    });
+    for (const item of catalog.items) originalKeys.set(item, AdminSchema.identity(item));
+    changeCatalog();
     showValidation(AdminSchema.validate(items, items, true), ["audio"]);
-  }
-
-  function appendAudioRow(item) {
-    const row = makeManagedRow("catalog-row", [
-      { key: "title", label: "العنوان", value: item.title || "" },
-      { key: "reciter", label: "المتحدث أو القارئ", value: item.reciter || "" },
-      { key: "category", label: "التصنيف أو اسم الكتاب", value: item.category || "" },
-      { key: "series", label: "السلسلة / المجلد (اختياري)", value: item.series || "" },
-      { key: "cover", label: "رابط الغلاف (اختياري)", value: item.cover || "", dir: "ltr" },
-      { key: "url", label: "رابط الصوت الخارجي المباشر", value: item.url || "", dir: "ltr", inputMode: "url", placeholder: "https://…" },
-    ], (key, value) => { item[key] = value; }, () => {
-      if (originalKeys.has(item)) catalog.removed = true;
-      catalog.items.splice(catalog.items.indexOf(item), 1);
-      row.remove();
-      updateDirty();
-    });
-    element("catalog-audio-list").append(row);
-    return row;
   }
 
   async function checkSplashFile(file) {
@@ -330,17 +317,18 @@
   initUiEditors(element("ui-editors"));
   initAccordions();
   search.addEventListener("input", filterCards);
-  for (const field of fields) {
+  const controls = [...fields.filter(field => field.input), ...audio.fields];
+  for (const field of controls) {
     const { path, input, section } = field;
-    if (!input) continue;
     const control = element(input);
     const edit = event => {
       let value = control.type === "checkbox" ? control.checked : control.value;
       if (input === "splash-seconds" && value !== "") value = Number(value) * 1000;
-      if (section === "uiSizes" && value !== "") value = control.valueAsNumber;
+      if ((section === "uiSizes" || control.type === "range") && value !== "") value = control.valueAsNumber;
       value = AdminSchema.cleanField(field, value);
       if (field.group && event.type === "change" && control.type !== "checkbox") control.value = value;
       if (section === "designTokens" && event.type === "change") syncPicker(control);
+      field.sync?.(value);
       AdminSchema.editField(state.draft, state.config, field, value);
       if (path === "branding.channelName") write(state.draft, "channel.label", value);
       if (path === "branding.channelUrl") write(state.draft, "channel.url", value);
@@ -357,12 +345,6 @@
     event.returnValue = "";
   });
   element("send-push").addEventListener("click", dispatchPush);
-  element("catalog-add").addEventListener("click", () => {
-    const item = { id: crypto.randomUUID(), title: "", reciter: "", category: "", cover: "", url: "" };
-    catalog.items.push(item);
-    appendAudioRow(item).querySelector("input").focus();
-    setStatus("catalog-status", "");
-  });
 
   function getSavedSettings() {
     try {
@@ -600,8 +582,7 @@
   function renderConfig() {
     const config = state.draft;
     const values = normalize(config);
-    for (const { input, path } of fields) {
-      if (!input) continue;
+    for (const { input, path, sync } of controls) {
       let value = values[path];
       if (input === "branding-channel-name") value ||= values["channel.label"];
       if (input === "branding-channel-url") value ||= values["channel.url"];
@@ -609,6 +590,7 @@
       const control = element(input);
       if (control.type === "checkbox") control.checked = value === true;
       else setValue(input, value);
+      sync?.(value);
       if (path.startsWith("designTokens.")) syncPicker(control);
     }
     element("announcement-id").textContent = config.announcement?.id || "غير محدد";
@@ -931,12 +913,13 @@
       if (section === "audio") roots.push("audio");
       if (section === "features") roots.push("القراءة بدون إنترنت");
       const related = messages.filter(message => roots.some(root => message.includes(root)));
-      let note = card.querySelector(".validation-note");
+      const host = card.querySelector(".card-content") || card;
+      let note = host.querySelector(":scope > .validation-note");
       if (!note) {
         note = document.createElement("p");
         note.className = "validation-note";
         note.setAttribute("role", "status");
-        (card.querySelector(".card-content") || card).prepend(note);
+        host.prepend(note);
       }
       note.hidden = !related.length;
       note.textContent = related.join("\n");
@@ -984,12 +967,10 @@
     for (const [i, plan] of plans.entries()) {
       const { job, changes, conflicts } = plan;
       host.append(node("h3", job.path));
-      if (!job.audio) {
-        const size = node("p", "");
-        size.className = "config-size";
-        showConfigSize(size, plan.json);
-        host.append(size);
-      }
+      const size = node("p", "");
+      size.className = "config-size";
+      showConfigSize(size, plan.json, job.audio ? "الفهرس: " : undefined);
+      host.append(size);
       const byPath = new Set(conflicts.map(entry => entry.path));
       for (const entry of [...conflicts, ...changes.filter(entry => !byPath.has(entry.path))]) {
         const article = node("article", "");
@@ -1053,7 +1034,8 @@
       const jobs = [];
       const file = !restore && sections.includes("splash") && element("splash-file").files[0];
       const draft = restore || collectConfig();
-      const configSections = sections.filter(section => section !== "audio");
+      const configSections = sections.filter(section => section !== "audio" &&
+        (section !== "audioUiConfig" || restore || !equal(draft.audioUiConfig, state.config.audioUiConfig)));
       if (configSections.length) {
         const { value: remote, sha } = await getConfig();
         const job = { path: CONFIG_PATH, remote, sha, base: state.config, form: draft,
@@ -1103,11 +1085,10 @@
           if (job.audio) {
             catalog.base = job.remote;
             catalog.items = structuredClone(value);
-            element("catalog-audio-list").replaceChildren();
             catalog.items.forEach((item, i) => {
               originalKeys.set(item, rowKey(value[i]));
-              appendAudioRow(item);
             });
+            changeCatalog();
           } else {
             const refreshed = AdminMerge.refresh(state.config, collectConfig(), job.remote, job.sections, value);
             state.config = refreshed.base;

@@ -1,12 +1,6 @@
 "use strict";
 
-function initUiEditors(hub) {
-  const editors = [
-    ["designTokens", "التصميم والأحجام", "M4 7h9m4 0h3M4 17h3m4 0h9M13 5h4v4h-4ZM7 15h4v4H7Z", "uiSizes"],
-    ["uiLabels", "تعديل الأسماء والأزرار", "M4 8V5h16v3M12 5v14m-4 0h8"],
-    ["uiVisibility", "إظهار وإخفاء العناصر", "M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"],
-    ["policiesAndAbout", "سياسة الاستخدام وصفحات عن المكتبة", "M6 3h9l4 4v14H6ZM14 3v5h5M9 12h7m-7 4h5"],
-  ];
+const UiEditor = (() => {
   function append(parent, tag, className, text = "") {
     const child = document.createElement(tag);
     child.className = className;
@@ -49,8 +43,7 @@ function initUiEditors(hub) {
     }
   }
 
-  for (const [section, title, path, extra] of editors) {
-    const card = append(hub, "div", "control-card editor-card");
+  function create(card, section, title, path) {
     const opener = append(card, "button", "card-heading");
     opener.setAttribute("aria-haspopup", "dialog");
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -69,23 +62,23 @@ function initUiEditors(hub) {
     const close = append(header, "button", "editor-close", "×");
     close.setAttribute("aria-label", "إغلاق");
     const content = append(dialog, "div", "editor-scroll");
-    if (section === "policiesAndAbout") {
-      append(content, "p", "field-note", "اترك الحقل فارغًا لاستخدام النص الافتراضي. لإظهار الصفحة، ألغِ إخفاءها هنا وفعّلها في «إظهار وإخفاء العناصر».");
-    }
-    const fields = AdminSchema.stageFields.filter(f => f.section === section || f.section === extra);
-    for (const key of [section, extra].filter(Boolean)) {
-      const panel = append(content, "div", "card-content");
-      panel.dataset.section = key;
-      let group;
-      for (const field of fields.filter(f => f.section === key)) {
-        if (group !== field.group) {
-          group = field.group;
-          append(panel, "h3", "", group);
-        }
-        control(panel, field);
-      }
-    }
     const footer = append(dialog, "footer", "");
+    close.onclick = () => dialog.close();
+    dialog.onclick = event => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    };
+    function open() {
+      dialog.showModal();
+      content.scrollTop = 0;
+    }
+    opener.onclick = open;
+    return { opener, dialog, header, content, footer, open };
+  }
+
+  function settingsActions({ dialog, footer }, fields) {
     append(footer, "output", "config-size");
     const reset = append(footer, "button", "button button-outline");
     const done = append(footer, "button", "button button-gold", "تم");
@@ -110,16 +103,39 @@ function initUiEditors(hub) {
     };
     dialog.oninput = disarm;
     dialog.onclose = disarm;
-    done.onclick = close.onclick = () => dialog.close();
-    dialog.onclick = event => {
-      if (event.target !== dialog) return;
-      const box = dialog.getBoundingClientRect();
-      if (event.clientX < box.left || event.clientX > box.right ||
-          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
-    };
-    opener.onclick = () => {
-      dialog.showModal();
-      content.scrollTop = 0;
-    };
+    done.onclick = () => dialog.close();
+  }
+  return { append, control, create, settingsActions };
+})();
+
+function initUiEditors(hub) {
+  const editors = [
+    ["designTokens", "التصميم والأحجام", "M4 7h9m4 0h3M4 17h3m4 0h9M13 5h4v4h-4ZM7 15h4v4H7Z", "uiSizes"],
+    ["uiLabels", "تعديل الأسماء والأزرار", "M4 8V5h16v3M12 5v14m-4 0h8"],
+    ["uiVisibility", "إظهار وإخفاء العناصر", "M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"],
+    ["policiesAndAbout", "سياسة الاستخدام وصفحات عن المكتبة", "M6 3h9l4 4v14H6ZM14 3v5h5M9 12h7m-7 4h5"],
+  ];
+  const { append, control } = UiEditor;
+  for (const [section, title, path, extra] of editors) {
+    const card = append(hub, "div", "control-card editor-card");
+    const editor = UiEditor.create(card, section, title, path);
+    const { content } = editor;
+    if (section === "policiesAndAbout") {
+      append(content, "p", "field-note", "اترك الحقل فارغًا لاستخدام النص الافتراضي. لإظهار الصفحة، ألغِ إخفاءها هنا وفعّلها في «إظهار وإخفاء العناصر».");
+    }
+    const fields = AdminSchema.stageFields.filter(f => f.section === section || f.section === extra);
+    for (const key of [section, extra].filter(Boolean)) {
+      const panel = append(content, "div", "card-content");
+      panel.dataset.section = key;
+      let group;
+      for (const field of fields.filter(f => f.section === key)) {
+        if (group !== field.group) {
+          group = field.group;
+          append(panel, "h3", "", group);
+        }
+        control(panel, field);
+      }
+    }
+    UiEditor.settingsActions(editor, fields);
   }
 }

@@ -111,7 +111,7 @@ async function run(browser, theme) {
   assert.match(await size.getAttribute("class"), /is-warning/);
   await click("[data-tab=library]");
   await click(panel + " .card-toggle");
-  await click("#archive-import summary");
+  await click("#catalog-import");
   for (const bad of ["bad/id", "https://evil.example/details/id", "a?b", ".."]) {
     await load(bad, "معرّفاً صالحاً");
   }
@@ -154,6 +154,7 @@ async function run(browser, theme) {
   assert.equal(await page.inputValue("#archive-series"), "اختيار يدوي");
   assert.equal(await page.inputValue("#archive-reciter"), "قارئ آخر");
   assert.equal(await page.textContent("#archive-preview span"), "المحكم والمتشابه");
+  await page.keyboard.press("Escape");
   assert.ok(await page.isVisible("#unsaved"));
   assert.deepEqual(puts, []);
   for (invalid of unreadable) {
@@ -179,7 +180,9 @@ async function run(browser, theme) {
   assert.ok(imported.every(item => item.id && item.category === "التفسير" &&
     item.series === "مدخل إلى علوم القرآن" && item.reciter === "الشيخ أحمد، السيد علي"));
   files[audio][2].duration = "1:35:00";
-  await page.locator(".catalog-row").nth(2).getByLabel("السلسلة / المجلد").fill("تعديل");
+  await page.locator(".catalog-row").nth(2).getByText("تعديل").click();
+  await page.fill("#track-series", "تعديل");
+  await click(".ui-editor[open] .button-gold");
   await save(panel);
   assert.equal(files[audio][2].series, "تعديل");
   assert.equal(files[audio][2].duration, "1:35:00");

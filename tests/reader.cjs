@@ -155,6 +155,9 @@ function serveAudio(page, requests = []) {
 
 async function audio(browser) {
     const page = await makePage(browser);
+    await page.route('**/data/books/**', route => route.fulfill({ json: {
+        pages: [{ page_number: 1, content: 'صفحة تجريبية' }]
+    } }));
     await serveAudio(page);
     await page.addInitScript(() => {
         window.nativeReports = [];
@@ -370,9 +373,24 @@ async function capture(page, name) {
     });
 }
 
-async function audioFolders(browser) {
+async function catalogPage(browser) {
     const page = await makePage(browser);
-    checkConsole(page);
+    page.on('console', msg => {
+        if (msg.type() === 'error') errors.push(msg.text() + ' ' + msg.location().url);
+    });
+    // Stub third-party fonts, icons and cover art on the landing page.
+    await page.route('https://**/*', route => {
+        if (route.request().resourceType() === 'stylesheet') return route.fulfill({ contentType: 'text/css', body: '' });
+        if (route.request().resourceType() === 'image') return route.fulfill({
+            contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>'
+        });
+        return route.fallback();
+    });
+    return page;
+}
+
+async function audioFolders(browser) {
+    const page = await catalogPage(browser);
     const requests = [];
     await serveAudio(page, requests);
     const titles = ['مدخل إلى علوم القرآن', 'التدبّر في آيات الكتاب', 'أسباب النزول', 'المحكم والمتشابه', 'الوقف والابتداء'];
@@ -380,7 +398,7 @@ async function audioFolders(browser) {
         id: 'lesson-' + i, url: trackUrl + '?' + i, title: titles[i] || 'المجلس ' + i,
         reciter: i < 5 ? 'الشيخ أحمد' : '', duration: i < 5 ? ['32:18', '01:36', '46:09', '1:34:30', '28:05'][i] : '',
         category: i < 105 ? 'دروس في التفسير' : i < 117 ? 'السيرة' : i < 119 ? 'الزيارات' : '',
-        series: i < 5 ? 'علوم القرآن' : ''
+        series: i < 5 ? 'علوم القرآن' : i < 105 ? 'تفسير السور' : ''
     }));
     tracks[119].title = 'إِضَاءَة على الهُدَى ١٢';
     await page.route('**/audio.json', route => route.fulfill({ json: tracks }));
@@ -395,14 +413,20 @@ async function audioFolders(browser) {
     const rows = view.locator('.audio-item');
     await folder.first().waitFor();
     assert.deepEqual(await folder.locator('small').allTextContents(),
-        ['5 مقاطع', '100 مقطع', '12 مقطعاً', 'مقطعان', 'مقطع واحد']);
+        ['105 مقاطع', '5 مقاطع', '100 مقطع', '12 مقطعاً', 'مقطعان', 'مقطع واحد']);
     assert.equal(await folder.last().locator('span').textContent(), 'متفرقات');
     assert.equal(await rows.count(), 0);
     assert.equal(await view.locator('[aria-expanded=true]').count(), 0);
     assert.equal(await page.locator('audio[hidden][preload=none]:not([src])').count(), 1);
     const filter = view.getByRole('searchbox');
     const original = await filter.elementHandle();
+    await filter.fill('ا');
+    await delay(260);
+    assert.equal(await rows.count(), 0);
+    assert.equal(await view.locator('[aria-expanded=true]').count(), 0);
     await filter.fill('اضاءه علي الهدي 12');
+    assert.equal(await rows.count(), 0);
+    await rows.first().waitFor();
     assert.equal(await rows.count(), 1);
     assert.equal(await rows.first().locator('.lecture-progress').count(), 0);
     assert.equal(await folder.last().getAttribute('aria-expanded'), 'true');
@@ -411,6 +435,8 @@ async function audioFolders(browser) {
     assert.ok(await original.evaluate(el => document.activeElement === el));
     await filter.fill('');
     await folder.first().click();
+    assert.equal(await rows.count(), 0);
+    await folder.nth(1).click();
     assert.deepEqual(await view.locator('article:visible h3').allTextContents(), titles);
     assert.equal(await rows.first().locator('.lecture-progress').count(), 1);
     assert.deepEqual(requests, []);
@@ -425,14 +451,19 @@ async function audioFolders(browser) {
     assert.ok(await active.locator('button').evaluateAll(buttons => buttons.length === 4 && buttons.every(b =>
         b.offsetHeight >= 44 && b.offsetWidth >= 44 && /[أ-ي]/.test(b.ariaLabel))));
     await active.locator('.lecture-speed').click();
-    await folder.first().click();
+    await folder.nth(1).click();
     const now = view.locator('.lecture-now');
     await now.getByText('يُشغَّل الآن').waitFor();
+    await folder.nth(1).click();
+    assert.ok(await now.isHidden());
+    await folder.first().click();
+    assert.ok(await now.isVisible());
     assert.ok((await now.textContent()).includes(titles[1]));
     assert.equal(await now.locator('button').getAttribute('aria-label'), 'إيقاف مؤقت');
     await now.locator('button').click();
     await page.waitForFunction(() => activeAudio.paused);
     await filter.fill('السيرة');
+    await rows.nth(11).waitFor();
     assert.equal(await now.locator('button').getAttribute('aria-label'), 'تشغيل');
     assert.equal(await view.locator('article:visible').count(), 12);
     assert.ok(await view.locator('*').evaluateAll(nodes => nodes.every(n =>
@@ -461,7 +492,8 @@ async function audioFolders(browser) {
     for (const [theme, preset] of [['dark', 'royal'], ['light', 'paper']]) {
         await page.evaluate(preset => applyPalettePreset(preset), preset);
         assert.ok(await view.evaluate(el => el.scrollWidth <= 360));
-        await capture(page, 'audio-' + theme);
+        await page.evaluate(() => document.getElementById('audioView').scrollIntoView({ behavior: 'instant' }));
+        await capture(page, 'audio-series-' + theme);
     }
     await folder.last().click();
     await rows.last().locator('.lecture-play').click();
@@ -470,11 +502,72 @@ async function audioFolders(browser) {
     await rows.first().locator('.lecture-play').click();
     assert.equal(await rows.last().locator('.lecture-duration').textContent(), '01:36');
     assert.equal(await rows.last().locator('.lecture-progress').count(), 1);
-    await folder.nth(1).click();
-    assert.equal(await folder.nth(1).evaluate(el => el.closest('section').querySelectorAll('article').length), 100);
+    await folder.nth(2).click();
+    const second = view.locator('.lecture-series').nth(1);
+    assert.equal(await second.locator('article').count(), 100);
+    await second.locator('.lecture-play').last().click();
+    await page.waitForFunction(() => activeAudio?.title === 'المجلس 104' && activeAudio.readyState >= 2);
+    await filter.fill('مج');
+    await view.getByText('عرض المزيد').waitFor();
+    assert.equal(await rows.count(), 50);
+    assert.ok(await original.evaluate(el => document.activeElement === el));
+    assert.ok(await now.isVisible());
+    assert.match(await now.textContent(), /المجلس 104/);
+    await view.getByText('عرض المزيد').click();
+    assert.equal(await rows.count(), 100);
+    assert.ok(await now.isHidden());
+    await view.getByText('عرض المزيد').click();
+    assert.equal(await rows.count(), 114);
+    assert.ok(await view.getByText('عرض المزيد').isHidden());
+    await filter.fill('');
+    assert.equal(await rows.count(), 106);
+    assert.equal(await folder.nth(3).getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('audio').count(), 1);
     await page.close();
     console.log('PASS 120 lectures, lazy folders, normalized search, custom controls, hidden playback and themes');
+}
+
+async function audioSeries(browser) {
+    const page = await catalogPage(browser);
+    const attack = '<img src=x onerror=window.injected=1>';
+    const category = 'العقيدة ' + attack, series = 'مشتركة ' + attack;
+    const tracks = [
+        { category, series, title: attack, reciter: attack },
+        { category, title: 'مباشر', series: '  ', speaker: 'مصطفى' },
+        { category: 'الفقه', series, title: 'مستقل' },
+        { category, series, title: 'الثاني' },
+        { category: ' ', title: 'متفرقات' }
+    ].map((item, i) => ({ ...item, url: trackUrl + '?' + i }));
+    await page.route('**/audio.json', route => route.fulfill({ json: tracks }));
+    await page.goto(base);
+    await page.click('#openAudio');
+    const catalog = page.locator('#audioCatalog');
+    const categories = catalog.locator('.lecture-category');
+    const folders = catalog.locator('.lecture-folder');
+    const rows = catalog.locator('article h3');
+    await categories.first().waitFor();
+    assert.deepEqual(await folders.locator('span').allTextContents(), [category, series, 'الفقه', series, 'متفرقات']);
+    await folders.first().click();
+    assert.deepEqual(await rows.allTextContents(), ['مباشر']);
+    await folders.nth(1).click();
+    assert.deepEqual(await rows.allTextContents(), [attack, 'الثاني', 'مباشر']);
+    assert.equal(await catalog.locator('article p').first().textContent(), attack);
+    const filter = catalog.getByRole('searchbox');
+    await filter.fill('مشتركه');
+    await catalog.getByText('مستقل').waitFor();
+    assert.deepEqual(await rows.allTextContents(), [attack, 'الثاني', 'مستقل']);
+    assert.equal(await categories.nth(1).locator('article').count(), 1);
+    await folders.first().click();
+    await filter.fill('مصطفي');
+    await catalog.getByText('مباشر').waitFor();
+    assert.equal(await rows.count(), 1);
+    await filter.fill('');
+    assert.deepEqual(await rows.allTextContents(), [attack, 'الثاني', 'مباشر']);
+    assert.equal(await folders.nth(2).getAttribute('aria-expanded'), 'false');
+    assert.equal(await catalog.locator('img').count(), 0);
+    assert.equal(await page.evaluate(() => window.injected), undefined);
+    await page.close();
+    console.log('PASS category-scoped series, mixed row order, escaped metadata, speaker and search state');
 }
 
 async function resumeSafety(browser) {
@@ -539,6 +632,13 @@ async function resumeSafety(browser) {
     });
     assert.ok(await page.evaluate(() => writes.some(([id, time]) => id === 'saved' && time >= 42)));
     await page.evaluate(() => {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+    });
+    await page.waitForFunction(() => !activeAudio.seeking);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    assert.ok(await page.evaluate(() => writes.every(([, time]) => time > 0)));
+    await page.evaluate(() => {
         activeAudio.play = () => new Promise((resolve, reject) => { window.rejectStale = reject; });
     });
     await rows.last().locator('button').click();
@@ -562,7 +662,7 @@ async function lectures(browser) {
     await serveAudio(page);
     await page.route('**/audio.json', route => route.fulfill({ json: [
         { id: 'one', title: 'مقدمة', reciter: 'أحمد', series: 'دروس', category: 'فقه', url: trackUrl },
-        { id: 'two', title: 'الدرس الثاني', series: 'دروس', url: trackUrl + '?b' },
+        { id: 'two', title: 'الدرس الثاني', category: 'فقه', series: 'دروس', url: trackUrl + '?b' },
         { title: 'تفسير', category: 'القرآن', url: trackUrl + '?c' }
     ] }));
     const first = page.locator('audio').first();
@@ -570,10 +670,11 @@ async function lectures(browser) {
     await page.goto(base);
     await page.click('#openAudio');
     await first.waitFor({ state: 'attached' });
-    assert.deepEqual(await page.locator('.lecture-folder span').allTextContents(), ['دروس', 'القرآن']);
+    assert.deepEqual(await page.locator('.lecture-folder span').allTextContents(), ['فقه', 'دروس', 'القرآن']);
     assert.equal(await page.locator('audio[preload=none]').count(), 1);
     const startFirst = async () => {
         await page.locator('.lecture-folder').first().click();
+        await page.locator('.lecture-series .lecture-folder').click();
         await page.locator('.lecture-play').first().click();
         await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.seeking);
     };
@@ -603,8 +704,9 @@ async function lectures(browser) {
     assert.equal(await page.locator('.audio-item:visible').count(), 1);
     assert.equal(await first.evaluate(a => a.paused), false);
     await filter.fill('احمد');
-    assert.ok(await controls.isVisible());
+    await controls.waitFor();
     await filter.fill('دروس');
+    await page.locator('.audio-item').nth(1).waitFor();
     assert.equal(await page.locator('.audio-item:visible').count(), 2);
     await filter.fill('غير موجود');
     await page.getByText('لا توجد نتائج').waitFor();
@@ -759,6 +861,9 @@ async function offlinePicker(browser) {
 
 async function metadataFallback(browser) {
     const page = await makePage(browser);
+    await page.route('**/data/books/**', route => route.fulfill({ json: {
+        pages: [{ page_number: 1, content: 'صفحة تجريبية' }]
+    } }));
     const track = { title: 'عنوان جديد', url: trackUrl, series: 'دروس' };
     const fresh = { ...fixture, offlineDownloads: { enabled: true, allowAll: false } };
     let valid = true;
@@ -773,6 +878,8 @@ async function metadataFallback(browser) {
         await page.goto(base + '?book=qmy_01');
         await page.waitForSelector('#saveOffline:enabled');
         await page.evaluate(() => showView('audioView'));
+        await page.locator('.lecture-folder').first().click();
+        await page.locator('.lecture-series .lecture-folder').click();
         await page.getByText(track.title).waitFor();
         assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.jal5is_audio_catalog)), [track]);
         assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.jal5is_remote_config_cache)), fresh);
@@ -1499,7 +1606,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
+        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, audioSeries, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
             assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }

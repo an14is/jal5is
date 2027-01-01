@@ -167,7 +167,17 @@
 
   window.confirmAdminExit = mayDiscard;
 
+  const importer = archiveImporter(() => catalog?.sha && catalog.items, items => {
+    for (const item of items) {
+      catalog.items.push(item);
+      appendAudioRow(item);
+    }
+    setStatus("catalog-status", "");
+    updateDirty();
+  });
+
   function resetCatalog() {
+    importer.reset();
     catalog = null;
     element("catalog-audio-list").replaceChildren();
     element("catalog-add").disabled = true;
@@ -186,6 +196,7 @@
       if (catalog !== loading) return;
       renderCatalog(items, sha);
       element("catalog-add").disabled = false;
+      element("archive-fetch").disabled = false;
       setStatus("catalog-status", items.length ? "" : "أضف أول مقطع للمكتبة.");
     } catch (error) {
       if (catalog !== loading) return;
@@ -411,6 +422,12 @@
     return sha;
   }
 
+  function requireInlineContent(data, path) {
+    if (data?.encoding !== "base64" || typeof data.content !== "string" || !data.content.trim()) {
+      throw Error("تعذّرت قراءة " + path + " من GitHub. المحتوى فارغ أو غير متاح، وقد يتجاوز حجم الملف الحد المسموح.");
+    }
+  }
+
   // Contents omits inline data above 1 MB. Read the immutable blob for the
   // exact SHA we will use for the conditional PUT, even if the branch advances.
   async function readVersionedJson(url) {
@@ -418,9 +435,7 @@
     const meta = await request(url, { cache: "no-store" });
     const sha = meta?.sha;
     if (typeof sha !== "string" || !sha.trim()) throw Error("تعذّرت قراءة معرّف نسخة الملف.");
-    if (meta.encoding !== "base64" && url !== contentsUrl(state.settings, MANIFEST_PATH)) {
-      throw Error("ترميز فهرس الصوتيات غير صالح.");
-    }
+    if (url !== contentsUrl(state.settings, MANIFEST_PATH)) requireInlineContent(meta, catalogPath);
     const value = meta.encoding === "base64"
       ? JSON.parse(decodeBase64Utf8(meta.content))
       : await request(`${API_ROOT}/repos/${owner}/${repo}/git/blobs/${encodeURIComponent(sha)}`, {
@@ -431,8 +446,8 @@
 
   async function getConfig() {
     const data = await request(contentsUrl(state.settings), { cache: "no-store" });
-    if (data?.encoding !== "base64" || typeof data.content !== "string" ||
-        typeof data.sha !== "string" || !data.sha.trim()) throw Error("استجابة GitHub غير صالحة.");
+    requireInlineContent(data, CONFIG_PATH);
+    if (typeof data.sha !== "string" || !data.sha.trim()) throw Error("استجابة GitHub غير صالحة.");
     let value;
     try {
       value = JSON.parse(decodeBase64Utf8(data.content));
@@ -893,6 +908,11 @@
   function buildPlan(job) {
     const result = AdminMerge.plan(job, job.decisions);
     const json = JSON.stringify(result.value, null, 2) + "\n";
+    // Check the exact reviewed payload, including indentation and trailing newline.
+    if (result.changes.length && new TextEncoder().encode(json).byteLength > 900 * 1024) {
+      result.errors.push("يتجاوز حجم " + job.path + " الحد المسموح للنشر (900 كيلوبايت). قلّل المحتوى ثم أعد المحاولة.");
+      return { ...result, json, job };
+    }
     const body = JSON.stringify({
       message: job.audio ? "تحديث فهرس الصوتيات" : "تحديث إعدادات التطبيق عن بُعد",
       content: encodeUtf8Base64(json), sha: job.sha, branch: state.settings.branch,

@@ -260,3 +260,35 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .tab-button small { font-size: 11px; }
   .stat-box span { font-size: 10px; }
 }
+
+#archive-import {
+  min-width: 0; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--text); font-size: 13px;
+}
+#archive-import summary {
+  cursor: pointer; padding: 14px; font-weight: 600; color: var(--gold-light);
+}
+.archive-fields { display: grid; gap: 12px; padding: 0 13px 14px; }
+.archive-fields label { color: inherit; gap: 5px; font-size: 12px; }
+.archive-fields input:not([type="checkbox"]) { font-size: 13px; min-height: 41px; }
+#archive-status:empty, #archive-preview:empty { display: none; }
+#archive-preview {
+  max-height: 235px; overflow: auto; border-block: 1px solid var(--line);
+  accent-color: var(--gold);
+}
+#archive-preview label {
+  cursor: pointer; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px;
+  align-items: center; min-height: 46px; padding-block: 7px; overflow-wrap: anywhere;
+}
+#archive-preview label + label { border-top: 1px solid var(--line); }
+#archive-preview input { width: 17px; height: 17px; margin: 0; }
+#archive-preview bdi { direction: ltr; font: 12px Arial, sans-serif; color: var(--muted); }
+@media (prefers-color-scheme: light) {
+  #archive-import[open] {
+    color-scheme: light; --panel: #faf8f3; --text: #302b23; --muted: #645f55;
+    --line: #dfd8c9; --gold-light: #73541b; --gold: #856221;
+  }
+  .archive-fields input:not([type="checkbox"]) { background: white; border-color: #d4ccb9; }
+  .archive-fields .button-outline { background: #fffaf0; border-color: #b99b62; }
+  .archive-fields .is-error { color: #a12b20; }
+}

@@ -820,10 +820,10 @@ async function reader(browser) {
     const save = page.locator('#readerTopBar #saveOffline');
     const stored = 'محفوظ بدون إنترنت';
     const absent = 'حفظ بدون إنترنت';
-    await save.getByText(stored).waitFor();
+    await page.waitForFunction(label => document.querySelector('#saveOffline')?.getAttribute('aria-label') === label, stored);
     await save.click();
-    await save.getByText('اضغط مجدداً للحذف').waitFor();
-    await save.getByText(stored).waitFor();
+    await page.waitForFunction(() => document.querySelector('#saveOffline')?.getAttribute('aria-label') === 'اضغط مجدداً للحذف');
+    await page.waitForFunction(label => document.querySelector('#saveOffline')?.getAttribute('aria-label') === label, stored);
     await page.evaluate(async () => {
         await loadAndOpenBook('add_01');
         await loadAndOpenBook('qmy_02');
@@ -835,7 +835,7 @@ async function reader(browser) {
         await OfflineStore.database({ ...state, books: {} });
         dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
-    await save.getByText(absent, { exact: true }).waitFor();
+    await page.waitForFunction(label => document.querySelector('#saveOffline')?.getAttribute('aria-label') === label, absent);
     await page.evaluate(async () => {
         await OfflineStore.database(savedState);
         const cache = await caches.open(OfflineStore.BOOKS);
@@ -848,7 +848,7 @@ async function reader(browser) {
         await (await caches.open(OfflineStore.BOOKS)).put('./data/books/root/qmy_01.json', volume);
         dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
-    await save.getByText(stored).waitFor();
+    await page.waitForFunction(label => document.querySelector('#saveOffline')?.getAttribute('aria-label') === label, stored);
     await page.goto(link);
     await page.context().setOffline(true);
     await page.reload();

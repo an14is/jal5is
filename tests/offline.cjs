@@ -216,15 +216,24 @@ async function shellOnly() {
 
 async function inBook() {
     const button = page.locator('#saveOffline');
-    const expectLabel = text => button.getByText(text, { exact: true }).waitFor();
+    const expectLabel = text => page.waitForFunction(
+        expected => document.querySelector('#saveOffline')?.getAttribute('aria-label') === expected, text);
     const url = base + 'index.html?book=qmy_02&page=12';
+    await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(url);
     await page.waitForFunction(() => currentBookPages.length && !!navigator.serviceWorker.controller);
     await expectLabel(save);
+    assert.equal(await button.getAttribute('title'), save);
     assert.equal(await button.getAttribute('data-book'), 'qmy_02');
-    assert.ok((await button.boundingBox()).height >= 44);
-    assert.ok((await page.locator('#readerTopBar').boundingBox()).height <= 120);
-    assert.equal(await button.locator('svg').count(), 1);
+    assert.deepEqual(await button.boundingBox().then(({ width, height }) => [width, height]), [44, 44]);
+    assert.deepEqual(await page.locator('#readerTopBar').evaluate(bar => {
+        const rects = [bar.querySelector('#saveOffline'), ...bar.querySelectorAll('.reader-top-actions button')]
+            .map(button => button.getBoundingClientRect());
+        return [bar.getBoundingClientRect().height, ...rects.map(rect => rect.height),
+            ...rects.map(rect => Math.round(rect.top))];
+    }), [58, 44, 44, 44, 44, 7, 7, 7, 7]);
+    assert.equal(await button.locator('svg').count(), 3);
+    assert.equal(await button.locator('svg:visible').count(), 1);
     assert.deepEqual(downloads, []);
     await capture('reader-save');
     await page.evaluate(() => {
@@ -247,10 +256,13 @@ async function inBook() {
     await held;
     await expectLabel('جارٍ الحفظ...');
     assert.ok(await button.isDisabled());
+    assert.equal(await button.getAttribute('title'), 'جارٍ الحفظ...');
     assert.equal(await page.evaluate(async () => (await OfflineStore.database())?.books.qmy_01), undefined);
     hold = false;
     release();
     await expectLabel(saved);
+    assert.equal(await button.getAttribute('title'), saved);
+    await page.waitForFunction(() => document.querySelector('#offlineStatus')?.textContent === 'تم الحفظ بدون إنترنت');
     assert.deepEqual(downloads.slice(start), ['data/books/root/qmy_01.json', 'data/books/root/qmy_02.json']);
     await capture('reader-saved');
     await page.goto(base + 'settings.html');
@@ -265,6 +277,7 @@ async function inBook() {
     await page.evaluate(() => { window.confirm = () => { window.confirmCalled = true; return true; }; });
     await button.click();
     await expectLabel('اضغط مجدداً للحذف');
+    assert.equal(await page.locator('#offlineStatus').textContent(), 'اضغط مجدداً للحذف');
     assert.equal(await page.evaluate(async () => (await (await caches.open('offline-books-v1')).keys()).length), 2);
     await button.click();
     await expectLabel(save);

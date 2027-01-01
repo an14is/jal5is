@@ -1,101 +1,102 @@
 "use strict";
 
-const APP_SHELL_PREFIX = "jal5is-app-shell-v";
-const APP_SHELL_VERSION = 10;
-const APP_SHELL_CACHE = APP_SHELL_PREFIX + APP_SHELL_VERSION;
-const AUDIO_CATALOG = "./data/audio.json";
-const APP_SHELL_FILES = [
-    "./",
-    "./index.html",
-    "./style.css",
-    "./library-data.js",
-    "./main.js",
-    "./reader-media.js",
-    "./reader.webmanifest",
-    "./assets/reader/icon-192.png",
-    "./assets/reader/icon-512.png",
-    "./assets/reader/favicon.png",
-    "./assets/reader/apple-touch-icon.png",
-    "./remote-control.js"
+const APP_SHELL_VERSION = 11;
+const SHELL = "jal5is-offline-shell-v" + APP_SHELL_VERSION;
+const BOOKS = "offline-books-v1";
+const scope = self.registration.scope;
+const absolute = path => new URL(path, scope).href;
+const shellFiles = [
+    "index.html", "style.css?v=10", "library-data.js?v=11", "main.js?v=11",
+    "reader-media.js?v=10", "remote-control.js?v=11",
+    "settings.html", "settings.css?v=11", "settings.js?v=11", "offline.js?v=11",
+    "offline-manifest.json", "data/audio.json",
+    "manifest.json", "data/manifests/root/manifest_2.json", "data/manifests/data/manifest_2.json",
+    "data/manifests/data3/manifest.json", "data/manifests/data3/manifest_3.json",
+    "data/manifests/data4/manifest_4.json", "data/manifests/data5/manifest_5.json",
+    "data/manifests/data6/manifest_6.json"
 ];
-// Runtime requests only. Never download manifests during worker installation.
-const LIBRARY_MANIFESTS = [
-    "./manifest.json",
-    "./data/manifests/root/manifest_2.json",
-    "./data/manifests/data/manifest_2.json",
-    "./data/manifests/data3/manifest.json",
-    "./data/manifests/data3/manifest_3.json",
-    "./data/manifests/data4/manifest_4.json",
-    "./data/manifests/data5/manifest_5.json",
-    "./data/manifests/data6/manifest_6.json"
-];
+const shellURLs = new Set(shellFiles.map(absolute));
+
+// Only an explicit download or an upgrade of an opted-in installation prepares
+// this snapshot. addAll commits HTML, its exact script URLs and catalogs together.
+async function prepareShell() {
+    const cache = await caches.open(SHELL);
+    const existing = new Set((await cache.keys()).map(request => request.url));
+    if (shellFiles.every(path => existing.has(absolute(path)))) return;
+    await cache.addAll(shellFiles.map(path => new Request(absolute(path), { cache: "reload" })));
+}
+
+self.addEventListener("message", event => {
+    if (event.data !== "prepare-offline") return;
+    event.waitUntil(prepareShell().then(
+        () => event.ports[0].postMessage("ready"),
+        error => event.ports[0].postMessage(error.name)
+    ));
+});
 
 self.addEventListener("install", event => {
-    event.waitUntil(
-        caches.open(APP_SHELL_CACHE)
-            .then(async cache => {
-                const request = path => new Request(new URL(path, self.registration.scope), { cache: "reload" });
-                await Promise.all([
-                    cache.addAll(APP_SHELL_FILES.map(request)),
-                    // A transient catalog error must not prevent offline reading.
-                    cache.add(request(AUDIO_CATALOG)).catch(() => {})
-                ]);
-            })
-            .then(() => self.skipWaiting())
-    );
+    event.waitUntil((async () => {
+        // Keep the previous worker and snapshot if the replacement cannot be built.
+        const legacy = "jal5is-offline-books-v1";
+        if (await caches.has(BOOKS) || (await caches.has(legacy) && (await (await caches.open(legacy)).keys()).length)) {
+            await prepareShell();
+        }
+        await self.skipWaiting();
+    })());
 });
 
 self.addEventListener("activate", event => {
-    event.waitUntil(
-        caches.keys()
-            .then(keys => Promise.all(keys.filter(key => {
-                const version = key.slice(APP_SHELL_PREFIX.length);
-                return key.startsWith(APP_SHELL_PREFIX) && /^\d+$/.test(version) && Number(version) < APP_SHELL_VERSION;
-            }).map(key => caches.delete(key))))
-            .then(() => self.clients.claim())
-    );
+    // NEVER delete offline-books-v1 on activation. Only Settings may clear books.
+    event.waitUntil((async () => {
+        for (const name of await caches.keys()) {
+            const match = /^jal5is-(?:app|offline)-shell-v(\d+)$/.exec(name);
+            if (match && Number(match[1]) < APP_SHELL_VERSION) await caches.delete(name);
+        }
+        await self.clients.claim();
+    })());
 });
 
-function isAppShellRequest(url) {
-    if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return false;
-    const relativePath = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-    // The reader already keeps its last good remote config in localStorage.
-    // Neither it nor the optional settings and tour assets need a shell copy.
-    if (["settings.html", "settings.js", "settings.css", "tour.js"].includes(relativePath)) return false;
-    // Leave all research assets to the assistant page, including versioned scripts.
-    if (relativePath.startsWith("assets/assistant-") || relativePath.startsWith("assistant")
-        || relativePath === "research-assistant.js") return false;
-    return APP_SHELL_FILES.includes("./" + relativePath)
-        || LIBRARY_MANIFESTS.includes("./" + relativePath)
-        || "./" + relativePath === AUDIO_CATALOG
-        || /\.(?:js|css)$/i.test(relativePath);
+async function readBook(request, key) {
+    const saved = await caches.match(key, { cacheName: BOOKS }).catch(() => null);
+    if (!saved) return fetch(request);
+    if (saved.headers.get("X-Offline-Encoding") !== "gzip") return saved;
+    return new Response(saved.body.pipeThrough(new DecompressionStream("gzip")), {
+        headers: { "Content-Type": "application/json; charset=utf-8" }
+    });
 }
 
-async function networkFirst(event, cacheKey) {
-    // Private browsing or a full/disabled store must not break online requests.
-    const cache = await caches.open(APP_SHELL_CACHE).catch(() => null);
-    if (!cache) return fetch(event.request);
+async function networkFirst(request, key) {
     let response;
     try {
-        response = await fetch(event.request);
-    } catch (error) {
-        const cached = await cache.match(cacheKey);
-        if (cached) return cached;
-        throw error;
+        response = await fetch(request);
+        if (response.ok) return response;
+    } catch { /* Use the last complete snapshot. */ }
+    const saved = await caches.match(key, { cacheName: SHELL }).catch(() => null);
+    if (saved) {
+        const headers = new Headers(saved.headers);
+        headers.set("X-Offline-Shell", "1");
+        return new Response(saved.body, { headers });
     }
-    if (!response.ok) return (await cache.match(cacheKey).catch(() => null)) || response;
-    // Let the reader consume large manifests while their offline copies are written.
-    event.waitUntil(cache.put(cacheKey, response.clone()).catch(error => {
-        console.warn("App shell response could not be cached:", error);
-    }));
-    return response;
+    return response || Response.error();
 }
 
 self.addEventListener("fetch", event => {
-    if (event.request.method !== "GET") return;
-    const url = new URL(event.request.url);
-    // Book JSON bypasses the worker. Only the explicit save action stores it.
-    if (!isAppShellRequest(url)) return;
-    url.search = "";
-    event.respondWith(networkFirst(event, url.href));
+    const request = event.request;
+    if (request.method !== "GET" || !request.url.startsWith(scope)) return;
+    const url = new URL(request.url);
+    const path = url.pathname.slice(new URL(scope).pathname.length);
+    if (path.startsWith("data/books/") && path.endsWith(".json")) {
+        // Explicit downloads must reach the network even when replacing an older copy.
+        if (!request.headers.has("X-Offline-Download")) event.respondWith(readBook(request, absolute(path)));
+        return;
+    }
+    if (path === "assistant.html" && request.mode === "navigate") {
+        event.respondWith(fetch(request).catch(() => new Response(
+            '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>المساعد البحثي</title><p>المساعد البحثي غير متاح بدون إنترنت.</p><a href="./">العودة إلى المكتبة</a></html>',
+            { headers: { "Content-Type": "text/html; charset=utf-8" } }
+        )));
+        return;
+    }
+    const key = /\.(js|css)$/.test(path) ? request.url : absolute(path || "index.html");
+    if (shellURLs.has(key)) event.respondWith(networkFirst(request, key));
 });

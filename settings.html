@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#07130f">
     <title>الإعدادات | مكتبة سيد الساجدين</title>
-    <link rel="stylesheet" href="settings.css">
-    <script defer src="settings.js"></script>
+    <link rel="stylesheet" href="settings.css?v=11">
+    <script defer src="settings.js?v=11"></script>
+    <script defer src="offline.js?v=11"></script>
 </head>
 <body>
     <main>
@@ -51,6 +52,39 @@
             </label>
             <p id="audioHint">عند تشغيل المقطع من جديد، تتابع من حيث توقّفت.</p>
         </section>
+        <section id="downloads" hidden>
+            <h2>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+                القراءة بدون إنترنت وإدارة المساحة
+            </h2>
+            <p id="downloadSummary"></p>
+            <p id="downloadUsage"></p>
+            <div id="newDownloads" hidden>
+                <p>يفضّل الاتصال بـ Wi-Fi. أبقِ هذه الصفحة مفتوحة أثناء التحميل.</p>
+                <button id="restoreDownloads" hidden>إعادة تحميل الكتب الناقصة</button>
+                <button id="downloadAll">تحميل كل المكتبة</button>
+                <button id="chooseDownload" aria-expanded="false" aria-controls="downloadPicker">اختيار قسم أو كتاب</button>
+                <div id="downloadPicker" hidden>
+                    <label for="downloadCategory">القسم</label>
+                    <select id="downloadCategory"></select>
+                    <label for="downloadBook">الكتاب بجميع أجزائه</label>
+                    <select id="downloadBook"></select>
+                    <p id="selectionSize"></p>
+                    <button id="downloadSelection">تحميل الاختيار</button>
+                </div>
+            </div>
+            <p id="downloadStatus" role="status"></p>
+            <progress id="downloadProgress" aria-label="تقدّم التحميل" hidden></progress>
+            <button id="pauseDownload" hidden>إيقاف مؤقت</button>
+            <button id="resumeDownload" hidden>استئناف التحميل</button>
+            <button id="removeDownloads" hidden>حذف الكتب المحمّلة وتفريغ المساحة</button>
+            <div id="confirmRemoval" hidden>
+                <p>هل تريد حذف جميع الكتب المحمّلة وإلغاء التحميل المعلّق؟ ستبقى المفضّلة وملاحظاتك.</p>
+                <button id="cancelRemoval">إلغاء</button>
+                <button id="deleteDownloads">تأكيد الحذف</button>
+            </div>
+        </section>
+        <button id="webVersion">إصدار المكتبة 11</button>
     </main>
 
     <dialog id="sheet" aria-labelledby="sheetTitle">
@@ -105,6 +139,12 @@
                 <summary>ألوان الواجهة والقراءة والمفضلة</summary>
                 <p>من «ألوان الواجهة» أعلى الرواق جرّب «زمردي علوي» أو خصّص الألوان والسطوع. داخل الكتاب افتح «أدوات وإعدادات القراءة» لتغيير الخط والتباعد ولون الورق، أو اختر «وضع التركيز» لإخفاء الأشرطة.</p>
                 <p>اضغط زر المفضلة على غلاف الكتاب ثم اختر «المفضّلة» في الرواق لتجد كتبك معًا. اضغط الزر مجددًا لإزالة الكتاب من القائمة.</p>
+            </details>
+            <details name="guide">
+                <summary>القراءة بدون إنترنت وإدارة المساحة</summary>
+                <p>عند إتاحة التحميل، افتح الإعدادات واختر قسمًا أو كتابًا لتحميل جميع أجزائه، أو حمّل المكتبة كاملة. يفضّل الاتصال بـ Wi-Fi. أبقِ هذه الصفحة مفتوحة أثناء التحميل. يمكنك إيقافه مؤقتًا واستئنافه من هنا، ولن يُستأنف تلقائيًا.</p>
+                <p>افتح «المحفوظة بدون نت» في الرواق. يمكنك تبديل الأجزاء والانتقال إلى الصفحة المطبوعة والبحث داخل الكتاب. يحتاج البحث الشامل في النصوص والمساعد البحثي إلى الإنترنت.</p>
+                <p>قد يحذف النظام الملفات عند الحاجة إلى مساحة. راجع الإعدادات لإعادة تحميلها أو تحديثها، أو اضغط زرّ الحذف وأكّد اختيارك لتفريغ المساحة.</p>
             </details>
             <details name="guide">
                 <summary>إشعارات أخبار المكتبة</summary>

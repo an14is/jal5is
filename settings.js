@@ -75,7 +75,7 @@ for (const button of document.querySelectorAll('#openGuide, [data-about]')) {
 document.getElementById('closeSheet').onclick = () => sheet.close();
 
 renderConfig();
-// Settings only reads the two relevant options. Leave reader startup and analytics on index.
+// Read settings without starting reader services. Leave reader startup and analytics on index.
 const controller = new AbortController();
 const timeout = setTimeout(() => controller.abort(), 5000);
 const configReady = fetch('./remote-config.json', { cache: 'no-store', signal: controller.signal })

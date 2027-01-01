@@ -136,3 +136,25 @@ details p { padding-bottom: 12px; font-size: 18px; }
 @media (max-width: 660px) {
     #sheet { margin: auto auto 0; border-radius: 22px 22px 0 0; }
 }
+#webVersion {
+    display: block;
+    margin: auto;
+    padding: 12px;
+    font-size: 14px;
+    opacity: .75;
+    touch-action: manipulation;
+}
+#downloads select {
+    width: 100%;
+    color: inherit;
+    background: var(--bg-dark);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px;
+    font: inherit;
+    margin-bottom: 12px;
+}
+#downloads progress { width: 100%; accent-color: var(--gold-main); margin-bottom: 12px; }
+#downloads p:empty { display: none; }
+#downloadStatus, #downloadUsage { color: var(--gold-main); opacity: 1; }
+#downloads button:disabled { opacity: .55; cursor: default; }

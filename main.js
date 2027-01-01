@@ -338,6 +338,7 @@ function attachTactilePhysics(btn) {
 // ==================== إدارة التبويبات والشاشات ====================
 function showView(viewId, pushHistory = true) {
     if (!document.getElementById(viewId)?.classList.contains('stage-view')) viewId = 'homeView';
+    if (viewId === 'searchView') updateSearchAvailability();
     if (viewId !== 'searchView') {
         clearTimeout(searchDebounceTimer);
         if (activeTextSearch) stopGlobalSearch();
@@ -570,78 +571,31 @@ function getBookCategory(book) {
     return "المتون العامة";
 }
 
-const pendingOfflineChanges = new Set();
-const OFFLINE_BOOK_URLS_STORAGE_KEY = 'jal5is_offline_book_urls_v1';
-
-function offlineBookButton(bookId, saved) {
-    if (!remoteBookControls.offlineSave) return '';
-    const icon = saved ? 'fa-circle-check' : 'fa-cloud-arrow-down';
-    const label = saved ? 'محفوظ بدون نت ✓' : 'حفظ بدون إنترنت';
-    return `<button type="button" class="book-offline-btn ${saved ? 'is-saved' : ''}" data-book-id="${escapeHtml(bookId)}" onclick="toggleOfflineBook('${escapeJsAttr(bookId)}', event)" title="${label}" aria-label="${label}"><i class="fas ${icon}"></i></button>`;
+// Only Settings writes downloads. Include pre-existing single-volume saves on the shelf.
+function shelfDownloads() {
+    return [...new Set([...getOfflineBookIds(), ...readJsonStorage('jal5is_downloaded_volumes', [])])];
 }
 
-function syncOfflineBookButtons(bookId) {
-    const saved = isBookSavedOffline(bookId);
-    document.querySelectorAll('.book-offline-btn, .offline-reader-btn').forEach(button => {
-        if (button.dataset.bookId !== String(bookId)) return;
-        button.classList.toggle('is-saved', saved);
-        button.title = saved ? 'محفوظ بدون نت ✓ — اضغط للإزالة' : 'حفظ بدون إنترنت';
-        button.setAttribute('aria-label', button.title);
-        button.innerHTML = `<i class="fas ${saved ? 'fa-circle-check' : 'fa-cloud-arrow-down'}"></i>${button.classList.contains('offline-reader-btn') ? `<span class="offline-reader-label">${saved ? 'محفوظ بدون نت ✓' : 'حفظ بدون إنترنت'}</span>` : ''}`;
-    });
-    const offlineChip = document.querySelector('#homeCategoryPills [data-home-filter="offline"]');
-    if (offlineChip) offlineChip.textContent = `المحفوظة بدون نت (${getOfflineBookIds().length})`;
-    if (currentHomeCategoryFilter === 'offline') filterHomeBooksGrid(document.getElementById('homeQuickFilterInput')?.value || '');
+function offlineBookButton(saved) {
+    if (!saved) return '';
+    return `<button type="button" class="book-offline-btn is-saved" onclick="event.stopPropagation();location.href='settings.html#downloads'" aria-label="إدارة الكتب المحمّلة"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>`;
 }
 
-async function toggleOfflineBook(bookId, event) {
-    event?.stopPropagation();
-    if (!remoteBookControls.offlineSave) {
-        showToast('ميزة الحفظ دون إنترنت غير متاحة حالياً', 'fa-triangle-exclamation');
-        return;
-    }
-    const id = String(bookId || '').trim();
-    if (!id || pendingOfflineChanges.has(id)) return;
-    pendingOfflineChanges.add(id);
-    try {
-        if (!window.caches) throw new Error('التخزين دون اتصال غير مدعوم في هذا المتصفح');
-        const cache = await caches.open(OFFLINE_BOOKS_CACHE);
-        const key = getOfflineBookCacheUrl(id);
-        if (isBookSavedOffline(id)) {
-            await cache.delete(key);
-            if (lastReadBook?.id === id) lastReadBook = null;
-            // Older versions also stored a copy under the source URL.
-            const urlMap = readJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, {});
-            if (Array.isArray(urlMap[id])) {
-                await Promise.all(urlMap[id].map(url => cache.delete(url)));
-                delete urlMap[id];
-                writeJsonStorage(OFFLINE_BOOK_URLS_STORAGE_KEY, urlMap);
-            }
-            writeJsonStorage(OFFLINE_BOOKS_STORAGE_KEY, getOfflineBookIds().filter(savedId => savedId !== id));
-            showToast('تمت إزالة الكتاب من المحفوظات دون إنترنت', 'fa-trash');
-        } else {
-            const data = await fetchBookData(id);
-            await cache.put(key, new Response(JSON.stringify(data), {
-                headers: { 'Content-Type': 'application/json; charset=utf-8' }
-            }));
-            const ids = getOfflineBookIds();
-            if (!ids.includes(id)) ids.push(id);
-            try {
-                localStorage.setItem(OFFLINE_BOOKS_STORAGE_KEY, JSON.stringify(ids));
-            } catch (error) {
-                await cache.delete(key);
-                throw error;
-            }
-            showToast('حُفظ الكتاب للقراءة دون إنترنت', 'fa-circle-check');
-        }
-        syncOfflineBookButtons(id);
-    } catch (error) {
-        console.error('Offline book storage failed:', error);
-        showToast(error.message || 'تعذر حفظ الكتاب دون إنترنت', 'fa-triangle-exclamation');
-    } finally {
-        pendingOfflineChanges.delete(id);
-    }
+window.addEventListener('pageshow', event => {
+    if (event.persisted && libraryManifestReady) processAndRenderBooks(allBooksManifest);
+});
+
+let usingOfflineCatalog = false;
+function updateSearchAvailability() {
+    const notice = document.getElementById('searchOffline');
+    notice.hidden = navigator.onLine && !usingOfflineCatalog;
+    if (!notice.hidden && activeTextSearch) stopGlobalSearch();
 }
+window.addEventListener('offline', updateSearchAvailability);
+window.addEventListener('online', () => {
+    usingOfflineCatalog = false;
+    updateSearchAvailability();
+});
 
 // ==================== تحميل ودمج الفهارس الذكي ====================
 async function loadLibraryManifest() {
@@ -695,7 +649,10 @@ async function loadLibraryManifest() {
             for (const url of navigator.onLine ? [fileUrl, remote] : [fileUrl]) {
                 try {
                     const data = await fetchWithTimeout(url, {}, 7000,
-                        response => response.ok ? response.json() : null);
+                        response => {
+                            if (response.headers.get('X-Offline-Shell')) usingOfflineCatalog = true;
+                            return response.ok ? response.json() : null;
+                        });
                     if (data) return data;
                 } catch { /* Fall back independently so a single lost manifest can recover. */ }
             }
@@ -707,7 +664,7 @@ async function loadLibraryManifest() {
         // reload, keep previously saved titles reachable without precaching them.
         if (!results.some(Boolean)) {
             const recent = new Map(readJsonStorage(READING_HISTORY_KEY, []).map(book => [book.id, book.title]));
-            allBooksManifest = Object.fromEntries(getOfflineBookIds().map(id => [id, { id, title: recent.get(id) || id }]));
+            allBooksManifest = Object.fromEntries(shelfDownloads().map(id => [id, { id, title: recent.get(id) || id }]));
         }
         if (Object.keys(allBooksManifest).length === 0) throw new Error('لم يتم العثور على أي بيانات في ملفات manifest');
 
@@ -746,8 +703,7 @@ function bookControls(config) {
         bookTitleOverrides: config.bookTitleOverrides || {},
         bookCoverOverrides: config.bookCoverOverrides || {},
         featuredBooks: Array.isArray(config.featuredBooks) ? config.featuredBooks : [],
-        hiddenBooks: Array.isArray(config.hiddenBooks) ? config.hiddenBooks : [],
-        offlineSave: config.features?.offlineSave !== false
+        hiddenBooks: Array.isArray(config.hiddenBooks) ? config.hiddenBooks : []
     };
 }
 
@@ -798,7 +754,7 @@ function processAndRenderBooks(data) {
     const slides = document.createDocumentFragment();
     const dots = document.createDocumentFragment();
     const favorites = new Set(getFavoriteBookIds());
-    const offline = new Set(getOfflineBookIds());
+    const offline = new Set(shelfDownloads());
     const hidden = new Set(remoteBookControls.hiddenBooks.map(normalizedBookTitle));
     const featured = new Set(remoteBookControls.featuredBooks.map(normalizedBookTitle));
     const categoriesCount = {};
@@ -897,7 +853,7 @@ function processAndRenderBooks(data) {
         card.dataset.bookIds = JSON.stringify(booksInGroup.map(book => book.id));
         card.innerHTML = `
             <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)">${favoriteIcon}</button>
-            ${isPdfManuscript ? '' : offlineBookButton(mainBook.id, offline.has(mainBook.id))}
+            ${isPdfManuscript ? '' : offlineBookButton(offline.has(mainBook.id))}
             ${coverHtml}
             <div class="book-info">
                 <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
@@ -938,8 +894,6 @@ function applyRemoteBookControls(config) {
     remoteBookControls = next;
     titleOverrides = indexOverrides(next.bookTitleOverrides);
     coverOverrides = indexOverrides(next.bookCoverOverrides);
-    const offlineButton = document.querySelector('.offline-reader-btn');
-    if (offlineButton) offlineButton.hidden = !next.offlineSave;
     if (libraryManifestReady) processAndRenderBooks(allBooksManifest);
 }
 
@@ -989,7 +943,7 @@ function setHomeCategoryFilter(catName) {
 
 function filterHomeBooksGrid(query = '') {
     const normQ = normalizeArabicText(query);
-    const saved = currentHomeCategoryFilter === 'offline' ? new Set(getOfflineBookIds()) : null;
+    const saved = currentHomeCategoryFilter === 'offline' ? new Set(shelfDownloads()) : null;
     const cards = document.querySelectorAll('#dynamicBooksContainer .book-card');
     cards.forEach(card => {
         const matchText = !normQ || (card.dataset.groupTitle || '').includes(normQ);
@@ -1052,7 +1006,7 @@ function renderCatalogAccordion() {
     }
 
     const favorites = new Set(getFavoriteBookIds());
-    const offline = new Set(getOfflineBookIds());
+    const offline = new Set(shelfDownloads());
     const categoriesMap = {};
     Object.keys(allBookGroupsMap).forEach(groupTitle => {
         const booksInGroup = allBookGroupsMap[groupTitle];
@@ -1128,7 +1082,7 @@ function renderCatalogAccordion() {
             card.dataset.bookIds = JSON.stringify(booksInGroup.map(book => book.id));
             card.innerHTML = `
                 <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)">${favoriteIcon}</button>
-                ${isPdfManuscript ? '' : offlineBookButton(mainBook.id, offline.has(mainBook.id))}
+                ${isPdfManuscript ? '' : offlineBookButton(offline.has(mainBook.id))}
                 ${coverHtml}
                 <div class="book-info">
                     <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
@@ -1278,7 +1232,7 @@ function closeVolumesModal() {
 const pendingBookLoads = new Map();
 let lastReadBook = null;
 
-// Only toggleOfflineBook persists a payload. Searches may read a saved copy
+// Searches may read a saved copy
 // but own their requests so they can release each batch after scanning.
 async function fetchBookData(bookId, { forSearch = false, signal } = {}) {
     const id = String(bookId || '').trim();
@@ -1316,17 +1270,12 @@ function getFallbackBookUrls(cleanId) {
 }
 
 async function readBookData(id, signal) {
-    if (window.caches && isBookSavedOffline(id)) {
+    if (window.caches && isBookSavedOffline(id) && !readJsonStorage('jal5is_downloaded_volumes', []).includes(id)) {
         try {
             const saved = await caches.match(getOfflineBookCacheUrl(id), { cacheName: OFFLINE_BOOKS_CACHE });
             if (saved) {
                 const data = await saved.json();
                 if (Array.isArray(data?.pages)) return data;
-            }
-            // Storage eviction can remove the payload without clearing localStorage.
-            if (!pendingOfflineChanges.has(id)) {
-                writeJsonStorage(OFFLINE_BOOKS_STORAGE_KEY, getOfflineBookIds().filter(savedId => savedId !== id));
-                syncOfflineBookButtons(id);
             }
         } catch (error) {
             console.warn('Offline cache lookup failed; trying the network:', error);
@@ -1371,9 +1320,6 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     }, '');
     const selectedBook = allBooksManifest[bookId] || { id: bookId, title: bookTitle || bookId };
     currentBookTitle = getBookDisplayTitle(selectedBook, bookTitle || bookId);
-    const offlineReaderButton = document.querySelector('.offline-reader-btn');
-    if (offlineReaderButton) offlineReaderButton.dataset.bookId = String(bookId);
-    syncOfflineBookButtons(String(bookId));
     currentActiveSearchHighlight = "";
     currentDeepLinkQuote = highlightQuery || "";
     const titleEl = document.getElementById('readerTitle');
@@ -3992,6 +3938,8 @@ async function executeGlobalSearch(requestId, submitted = false) {
     }
 
     // ==================== 3. نمط البحث في نصوص الصفحات (مع دعم حصر الباب الموضوعي!) ====================
+    updateSearchAvailability();
+    if (!document.getElementById('searchOffline').hidden) return;
     const progress = document.createElement('div');
     progress.className = 'search-progress-card';
     progress.innerHTML = `<i class="fas fa-bolt"></i><span>جاري الفحص العلمي في متون الصفحات${chapterQuery ? ` (ضمن أبواب: ${escapeHtml(chapterQuery)})` : ''}...</span><b id="deepSearchProgress">0%</b>`;
@@ -4809,6 +4757,10 @@ scheduleWelcomeTour();
     trigger.addEventListener('click', event => {
         // Pointer release can synthesize a click even after dragging. Keyboard clicks have detail 0.
         if (event.detail && moved) return;
+        if (!navigator.onLine || usingOfflineCatalog) {
+            showToast('المساعد البحثي غير متاح بدون إنترنت.');
+            return;
+        }
         location.assign('assistant.html');
     });
 })();

@@ -218,10 +218,10 @@ async function watchStorage(page) {
 }
 
 async function settings(browser) {
-    const ui = ['settings.html', 'settings.css', 'settings.js', 'tour.js', 'index.html', 'main.js',
+    const ui = ['settings.html', 'settings.css', 'settings.js', 'tour.js', 'offline.js', 'index.html', 'main.js',
         'style.css', 'remote-control.js', 'reader-media.js'].map(name => fs.readFileSync(path.join(root, name), 'utf8'));
     assert.doesNotMatch(ui.join('\n'), /[\p{Extended_Pictographic}\u2605\u2606\u2722-\u274b]|sparkle|fa-star|microphone/iu);
-    assert.doesNotMatch(ui.slice(0, 4).join('\n'), /backdrop-filter|innerHTML/i);
+    assert.doesNotMatch(ui.slice(0, 5).join('\n'), /backdrop-filter|innerHTML/i);
     const page = await makePage(browser);
     const checkStorage = await watchStorage(page);
     const start = base + '?appVersion=1.0.0';
@@ -231,7 +231,7 @@ async function settings(browser) {
     await page.waitForURL(base + 'settings.html');
     assert.deepEqual(await page.evaluate(() => [document.dir, getComputedStyle(document.documentElement).backgroundColor,
         document.querySelectorAll('main > section').length, document.querySelectorAll('audio, #homeView').length]),
-        ['rtl', 'rgb(244, 236, 216)', 3, 0]);
+        ['rtl', 'rgb(244, 236, 216)', 4, 0]);
     assert.ok(await page.isChecked('#resumeAudio'));
     // SHA-256 of the supplied UTF-8 paragraphs, without the outer quotation marks.
     const digests = {
@@ -247,7 +247,7 @@ async function settings(browser) {
     }
     await page.click('#openGuide');
     const topics = page.locator('#guide details');
-    assert.equal(await topics.count(), 10);
+    assert.equal(await topics.count(), 11);
     for (const topic of await topics.all()) {
         await topic.locator('summary').click();
         assert.ok(await topic.locator('p').first().isVisible());
@@ -446,7 +446,15 @@ async function reader(browser) {
     await page.press('#inlineJumpInput', 'Enter');
     await page.selectOption('#inlineOccurrence', '2');
     await page.waitForFunction(() => location.search.includes('occ=2'));
-    await page.evaluate(() => Promise.all([toggleOfflineBook('qmy_01'), toggleOfflineBook('qmy_01')]));
+    const link = page.url();
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.goto(base + 'settings.html');
+    await page.locator('#webVersion').click({ clickCount: 7 });
+    await page.click('#chooseDownload');
+    await page.selectOption('#downloadBook', 'qmy_01');
+    await page.click('#downloadSelection');
+    await page.getByText(/اكتمل التحميل/).waitFor();
+    await page.goto(link);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.context().setOffline(true);
     await page.reload();
@@ -454,8 +462,11 @@ async function reader(browser) {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.reading_history_v2)[0].totalPages), pages.length);
     await page.evaluate(() => showView('audioView'));
     await page.waitForSelector('#audioCatalog audio');
-    await page.evaluate(() => toggleOfflineBook('qmy_01'));
-    assert.equal(await page.evaluate(() => isBookSavedOffline('qmy_01')), false);
+    await page.goto(base + 'settings.html');
+    await page.click('#removeDownloads');
+    await page.click('#deleteDownloads');
+    await page.getByText(/حُذفت الكتب/).waitFor();
+    assert.equal(await page.evaluate(() => caches.has('offline-books-v1')), false);
     await page.close();
     console.log('PASS repeated printed pages, highlight isolation, real worker, offline reload, progress and removal');
 }
@@ -565,9 +576,8 @@ async function lazyAssistant(browser) {
         await page.goto(start);
         await page.waitForFunction(() => libraryManifestReady && navigator.serviceWorker.controller);
         assert.deepEqual(await page.evaluate(async () => (await caches.keys()).sort()),
-            ['another-origin-app', 'jal5is-app-shell-v10', 'jal5is-app-shell-v11', 'jal5is-offline-books-v1']);
-        assert.equal(await page.evaluate(async () => (await (await caches.open('jal5is-app-shell-v10')).keys())
-            .some(r => /manifest.*\.json|\/data\/books\/|settings\.|tour\.js/.test(r.url))), false);
+            ['another-origin-app', 'jal5is-app-shell-v11', 'jal5is-offline-books-v1']);
+        assert.equal(await page.evaluate(() => caches.has('offline-books-v1')), false);
         assert.deepEqual(requests, []);
         assert.equal(await page.locator('#researchAssistant, #researchForm, script[src*="assistant"]').count(), 0);
         const books = JSON.parse(fs.readFileSync(path.join(root, 'assets/assistant-books.json'), 'utf8'));
@@ -614,8 +624,8 @@ async function lazyAssistant(browser) {
         assert.ok(requests.includes('assets/assistant-index/catalog.json'));
         assert.ok(requests.some(name => /assistant-index\/\d+\.json$/.test(name)));
         assert.ok(await page.evaluate(async () => {
-            const shell = await caches.open('jal5is-app-shell-v10');
-            return !(await shell.keys()).some(req => req.url.includes('assistant') || req.url.includes('/data/books/'));
+            const entries = await Promise.all((await caches.keys()).map(async k => (await caches.open(k)).keys()));
+            return !entries.flat().some(req => req.url.includes('assistant') || req.url.includes('/data/books/'));
         }));
         await page.getByRole('link', { name: 'العودة إلى المكتبة' }).click();
         await page.waitForURL(base + 'index.html');
@@ -624,8 +634,8 @@ async function lazyAssistant(browser) {
         await page.click('#replayTour');
         await page.waitForSelector('#welcomeTour');
         assert.deepEqual(await page.evaluate(async () => {
-            const shell = await caches.open('jal5is-app-shell-v10');
-            return (await shell.keys()).map(req => req.url).filter(url => /settings\.|tour\.js|remote-config\.json/.test(url));
+            const entries = await Promise.all((await caches.keys()).map(async k => (await caches.open(k)).keys()));
+            return entries.flat().map(req => req.url).filter(url => /settings\.|tour\.js|remote-config\.json/.test(url));
         }), []);
     } finally {
         server.off('request', record);
@@ -704,7 +714,8 @@ async function assistant(browser) {
     // Stall real requests, abort all in-flight reads and immediately run a scoped question.
     let release;
     const gate = new Promise(resolve => { release = resolve; });
-    await page.route('**/data/books/**', async route => {
+    // The worker forwards cache misses, so stall the context's network request.
+    await page.context().route('**/data/books/**', async route => {
         await gate;
         await route.continue();
     });

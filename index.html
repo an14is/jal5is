@@ -404,7 +404,6 @@
                 <div class="reader-progress-line"><span id="readerProgressFill"></span></div>
             </div>
             <div class="reader-top-actions">
-                <button class="tactile-btn icon-btn-flat offline-reader-btn" data-book-id="" onclick="toggleOfflineBook(currentBookId, event)" title="حفظ بدون إنترنت" aria-label="حفظ الكتاب بدون إنترنت"><i class="fas fa-cloud-arrow-down"></i><span class="offline-reader-label">حفظ بدون إنترنت</span></button>
                 <button class="tactile-btn icon-btn-flat" onclick="openInBookSearch()" title="بحث داخل هذا الكتاب" aria-label="بحث داخل الكتاب"><i class="fas fa-magnifying-glass text-gold"></i></button>
                 <button class="tactile-btn icon-btn-flat" id="openTocBtn" onclick="openTocModal()" title="الفهرس والإشارات" aria-label="الفهرس"><i class="fas fa-list-ul"></i></button>
                 <button class="tactile-btn icon-btn-flat" onclick="openSettings()" title="أدوات وإعدادات القراءة" aria-label="أدوات وإعدادات القراءة"><i class="fas fa-sliders"></i></button>
@@ -490,6 +489,7 @@
     </main>
 
     <main id="searchView" class="stage-view">
+        <p id="searchOffline" role="status" hidden>البحث الشامل في نصوص الصفحات غير متاح بدون إنترنت. يمكنك البحث في العناوين والأبواب وداخل الكتاب المحمّل.</p>
         <header class="royal-header">
             <button class="tactile-btn icon-btn" onclick="closeSearch()">
                 <i class="fas fa-arrow-right text-gold"></i>
@@ -979,8 +979,8 @@
     </noscript>
 
     <script defer src="reader-media.js?v=10"></script>
-    <script src="library-data.js?v=9"></script>
-    <script src="main.js?v=10"></script>
-    <script src="remote-control.js"></script>
+    <script src="library-data.js?v=11"></script>
+    <script src="main.js?v=11"></script>
+    <script src="remote-control.js?v=11"></script>
 </body>
 </html>

@@ -93,7 +93,8 @@ const AdminMerge = (() => {
     if (audio) value = array("audio", base, form, remote);
     else {
       value = structuredClone(remote);
-      const a = normalize(base), b = normalize(form), c = normalize(remote);
+      const strict = { strict: true };
+      const a = normalize(base, strict), b = normalize(form, strict), c = normalize(remote, strict);
       for (const { section, path, fallback } of restore ? schema.restorable : schema.fields) {
         const [root, child, leaf] = path.split(".");
         if (restore ? !Object.hasOwn(form, root) : !sections.includes(section)) continue;
@@ -105,6 +106,8 @@ const AdminMerge = (() => {
           errors.push(root + "." + child + " — يجب أن تكون الصفحة كائنًا.");
           continue;
         }
+        // A partial audio backup owns only the supplied settings.
+        if (restore && section === "audioUiConfig" && !Object.hasOwn(form[root], child)) continue;
         if (!restore && equal(a[path], b[path])) continue;
         if (leaf && remote[root]?.[child] !== undefined && !record(remote[root][child])) {
           errors.push(root + "." + child + " — بنية الصفحة في GitHub غير صالحة.");
@@ -145,7 +148,8 @@ const AdminMerge = (() => {
     const old = normalize(base), draft = normalize(form);
     const nextBase = structuredClone(sent), nextForm = structuredClone(resolved);
     for (const { section, path, fallback } of schema.fields) {
-      const published = sections.includes(section) && (!restore || Object.hasOwn(restore, path.split(".")[0]));
+      const published = sections.includes(section) && (!restore || (section === "audioUiConfig"
+        ? read(restore, path) !== undefined : Object.hasOwn(restore, path.split(".")[0])));
       if (published || equal(old[path], draft[path])) continue;
       if (record(fallback) && record(old[path]) && record(draft[path]) && record(sent[path])) {
         // Each override is independently editable, including explicit removals.

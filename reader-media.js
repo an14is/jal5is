@@ -136,7 +136,30 @@ async function cachedAudioBlob(response, src) {
     return Object.hasOwn(types, extension) ? blob.slice(0, blob.size, types[extension]) : blob;
 }
 
-function renderAudioCatalog(catalog, items, storage) {
+function audioUiSettings(value) {
+    const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const choice = (key, ...options) => options.includes(raw[key]) ? raw[key] : options[0];
+    return {
+        density: choice('density', 'normal', 'compact', 'large'),
+        playerScale: Number.isFinite(raw.playerScale) ? Math.min(1.2, Math.max(.9, raw.playerScale)) : 1,
+        layoutStyle: choice('layoutStyle', 'folders', 'cards', 'list'),
+        defaultExpanded: raw.defaultExpanded === true,
+        nowPlayingPosition: choice('nowPlayingPosition', 'top', 'inline'),
+        savedTabPosition: choice('savedTabPosition', 'top', 'belowSearch'),
+        showOfflineSave: raw.showOfflineSave !== false,
+        showSpeedControl: raw.showSpeedControl !== false,
+        showSeekButtons: raw.showSeekButtons !== false,
+        showSpeaker: raw.showSpeaker !== false,
+        showDuration: raw.showDuration !== false
+    };
+}
+
+function renderAudioCatalog(catalog, items, storage, config) {
+    const ui = audioUiSettings(config?.audioUiConfig);
+    const collapsible = ui.layoutStyle === 'folders';
+    catalog.dataset.layout = ui.layoutStyle;
+    catalog.dataset.density = ui.density;
+    catalog.style.setProperty('--player-scale', ui.playerScale);
     const tracks = new Map();
     const groups = new Map();
     const normalize = text => normalizeArabicText(toWesternDigits(text));
@@ -206,10 +229,9 @@ function renderAudioCatalog(catalog, items, storage) {
     savedSize.dir = 'ltr';
     const savedCount = node('span');
     savedToggle.append(icon(savedIcon), node('strong', '', 'المحفوظة'), savedCount, savedSize);
-    savedToggle.hidden = !storage;
     const notice = node('p', 'lecture-notice');
     notice.setAttribute('role', 'status');
-    if (!storage) notice.textContent = 'الحفظ بدون إنترنت غير متاح في هذا المتصفح.';
+    if (!storage && ui.showOfflineSave) notice.textContent = 'الحفظ بدون إنترنت غير متاح في هذا المتصفح.';
     let savedOnly = !items.length && saved.size > 0;
     const savedList = node('section', 'lecture-saved-list');
     savedToggle.onclick = () => {
@@ -219,6 +241,7 @@ function renderAudioCatalog(catalog, items, storage) {
     };
 
     function updateSummary() {
+        savedToggle.hidden = !storage || (!ui.showOfflineSave && !saved.size);
         let bytes = 0, unknown = false;
         for (const item of saved.values()) {
             bytes += item.sizeBytes;
@@ -242,6 +265,7 @@ function renderAudioCatalog(catalog, items, storage) {
         const { src } = track;
         const busy = downloads.has(src);
         const stored = saved.has(src);
+        el.hidden = !ui.showOfflineSave && !(savedOnly && stored);
         const confirm = confirming.has(src);
         el.dataset.state = busy ? 'downloading' : stored ? 'saved' : 'unsaved';
         el.setAttribute('aria-label', confirm ? 'تأكيد الحذف' : busy ? 'إلغاء الحفظ' :
@@ -297,7 +321,9 @@ function renderAudioCatalog(catalog, items, storage) {
         }
         updateSaveButton(track);
         updateSummary();
-        if (savedOnly) refresh();
+        // The last deletion can remove the only way back to the catalog.
+        if (savedOnly && savedToggle.hidden) savedToggle.onclick();
+        else if (savedOnly) refresh();
     }
 
     const audio = node('audio');
@@ -315,7 +341,9 @@ function renderAudioCatalog(catalog, items, storage) {
     catalog.removeAttribute('aria-live');
     empty.setAttribute('role', 'status');
     const more = node('button', 'lecture-more', 'عرض المزيد');
-    catalog.replaceChildren(audio, search, savedToggle, notice, now, empty, folders, more);
+    const tools = ui.savedTabPosition === 'top' ? [savedToggle, search] : [search, savedToggle];
+    // The audio element never moves when rows or the visible controls change.
+    catalog.replaceChildren(audio, now, ...tools, notice, empty, folders, more);
     updateSummary();
 
     // A new object owns every load, including retries of the same URL.
@@ -518,7 +546,7 @@ function renderAudioCatalog(catalog, items, storage) {
     function updateTime(value) {
         const known = hasMetadata() && Number.isFinite(audio.duration) && audio.duration > 0;
         current.slider.value = value;
-        current.time.textContent = audioTime(value) + ' / ' + (known ? audioTime(audio.duration) : '–:––');
+        current.time.textContent = audioTime(value) + (ui.showDuration ? ' / ' + (known ? audioTime(audio.duration) : '–:––') : '');
     }
     function updateControls() {
         const { slider, status, speed, jumps, toggleButton } = current;
@@ -529,7 +557,7 @@ function renderAudioCatalog(catalog, items, storage) {
         speed.textContent = audio.defaultPlaybackRate + 'x';
         status.textContent = current.loading ? 'جارٍ التحميل...' : '';
         setPlaying(toggleButton, !audio.paused);
-        if (!now.hidden) setPlaying(now.querySelector('button'), !audio.paused);
+        if (current.summaryButton) setPlaying(current.summaryButton, !audio.paused);
         if (!current.dragging) updateTime(known ? audio.currentTime : 0);
     }
     function inlinePlayer(track) {
@@ -561,9 +589,11 @@ function renderAudioCatalog(catalog, items, storage) {
             audio.defaultPlaybackRate = audio.playbackRate = next;
             speed.textContent = next + 'x';
         });
-        controls.append(jumps[0], toggleButton, jumps[1], speed);
+        if (ui.showSeekButtons) controls.append(jumps[0], toggleButton, jumps[1]);
+        else controls.append(toggleButton);
+        if (ui.showSpeedControl) controls.append(speed);
         panel.append(slider, info, controls);
-        Object.assign(current, { slider, time, status, jumps, toggleButton, speed });
+        Object.assign(current, { panel, slider, time, status, jumps, toggleButton, speed });
         const load = current;
         slider.onpointerdown = () => { load.dragging = true; };
         slider.oninput = () => { if (load === current) updateTime(slider.valueAsNumber); };
@@ -591,10 +621,10 @@ function renderAudioCatalog(catalog, items, storage) {
         const info = node('div', 'lecture-info');
         info.append(node('h3', '', item.title));
         const speaker = item.reciter || item.speaker;
-        if (speaker) info.append(node('p', '', speaker));
+        if (ui.showSpeaker && speaker) info.append(node('p', '', speaker));
         row.classList.toggle('is-loaded', active);
         row.replaceChildren(info);
-        if (storage) {
+        if (storage && (ui.showOfflineSave || saved.has(track.src))) {
             row.append(button('lecture-save', '', () => changeSaved(track)));
             updateSaveButton(track);
         }
@@ -614,9 +644,11 @@ function renderAudioCatalog(catalog, items, storage) {
         row.prepend(playButton(track));
         const duration = audioDuration(item.duration ?? item.durationSeconds) || audioDuration(readJsonStorage(track.durationKey, 0));
         if (duration) {
-            const label = node('span', 'lecture-duration', audioTime(duration));
-            label.dir = 'ltr';
-            info.after(label);
+            if (ui.showDuration) {
+                const label = node('span', 'lecture-duration', audioTime(duration));
+                label.dir = 'ltr';
+                info.after(label);
+            }
             const saved = position(track);
             if (saved > 0 && saved < duration) {
                 const progress = node('span', 'lecture-progress');
@@ -627,14 +659,33 @@ function renderAudioCatalog(catalog, items, storage) {
     }
     function updateNow() {
         const track = current?.track;
-        now.hidden = !track || folders.contains(track.row);
+        const visible = track && folders.contains(track.row);
+        if (track && current.rowVisible === visible && current.wasFailed === current.failed) return;
         now.replaceChildren();
-        if (now.hidden) return;
+        now.hidden = !track;
+        if (!track) return;
+        current.rowVisible = visible;
+        current.wasFailed = current.failed;
+        const inline = visible && ui.nowPlayingPosition === 'inline';
+        const label = node('small', '', current.failed ? 'تعذّر التشغيل' : 'يُشغَّل الآن');
+        current.summaryButton = null;
+        // Only reparent the panel when crossing the visibility boundary.
+        if (visible && !current.failed && current.panel.parentNode !== track.row) track.row.append(current.panel);
+        if (inline) {
+            now.append(label);
+            track.row.querySelector('.lecture-info').prepend(now);
+            return;
+        }
+        audio.after(now);
         const info = node('div', 'lecture-info');
-        info.append(node('small', '', current.failed ? 'تعذّر التشغيل' : 'يُشغَّل الآن'), node('h3', '', track.item.title));
-        const toggleButton = playButton(track);
-        setPlaying(toggleButton, !current.failed && !audio.paused);
-        now.append(toggleButton, info);
+        info.append(label, node('h3', '', track.item.title));
+        if (!visible && !current.failed) {
+            now.append(info, current.panel);
+        } else {
+            current.summaryButton = playButton(track);
+            setPlaying(current.summaryButton, !current.failed && !audio.paused);
+            now.append(current.summaryButton, info);
+        }
     }
 
     const plurals = new Intl.PluralRules('ar');
@@ -651,28 +702,31 @@ function renderAudioCatalog(catalog, items, storage) {
     let query = '', limit = batchSize, folderId = 0;
     const searchClosed = new Set();
 
-    function makeFolder(group, nested) {
+    function makeGroup(group, nested) {
         const section = node('section', nested ? 'lecture-series' : 'lecture-category');
-        const header = node('button', 'lecture-folder');
+        const header = node(collapsible ? 'button' : 'span', collapsible ? 'lecture-folder' : 'lecture-heading');
         const list = node('div', 'lecture-list');
         const count = node('small');
-        list.id = 'lecture-list-' + folderId++;
-        header.setAttribute('aria-controls', list.id);
-        header.append(icon(nested ? 'M4 6h16M4 12h9M4 18h9M17 11l5 4-5 4z' : 'M3 5h7l2 2h9v13H3zM3 10h18'),
-            node('span', '', group.name), count, icon('M6 9l6 6 6-6'));
         const heading = node(nested ? 'h3' : 'h2');
+        header.append(node('span', '', group.name), count);
         heading.append(header);
         section.append(heading, list);
-        group.open = !nested && groups.size === 1 && !group.series.size && items.length <= batchSize;
-        header.onclick = () => {
-            if (!query) group.open = list.hidden;
-            else if (list.hidden) searchClosed.delete(group);
-            else searchClosed.add(group);
-            refresh();
-        };
+        group.open = !collapsible || ui.defaultExpanded;
+        if (collapsible) {
+            list.id = 'lecture-list-' + folderId++;
+            header.setAttribute('aria-controls', list.id);
+            header.prepend(icon(nested ? 'M4 6h16M4 12h9M4 18h9M17 11l5 4-5 4z' : 'M3 5h7l2 2h9v13H3zM3 10h18'));
+            header.append(icon('M6 9l6 6 6-6'));
+            header.onclick = () => {
+                if (!query) group.open = list.hidden;
+                else if (list.hidden) searchClosed.delete(group);
+                else searchClosed.add(group);
+                refresh();
+            };
+        }
         Object.assign(group, { header, list, section, count });
         for (const entry of group.entries) {
-            if (entry.entries) list.append(makeFolder(entry, true));
+            if (entry.entries) list.append(makeGroup(entry, true));
         }
         return section;
     }
@@ -682,6 +736,7 @@ function renderAudioCatalog(catalog, items, storage) {
             entry.row = node('article', 'audio-item');
             renderRow(entry);
         }
+        if (!ui.showOfflineSave) updateSaveButton(entry);
         return entry.row;
     }
 
@@ -715,7 +770,7 @@ function renderAudioCatalog(catalog, items, storage) {
             }
             section.hidden = matches === start || (!!query && start >= limit);
             list.hidden = !open || section.hidden;
-            header.setAttribute('aria-expanded', String(!list.hidden));
+            if (collapsible) header.setAttribute('aria-expanded', String(!list.hidden));
             count.textContent = countLabel(matches - start);
         }
         savedToggle.setAttribute('aria-pressed', String(savedOnly));
@@ -738,7 +793,7 @@ function renderAudioCatalog(catalog, items, storage) {
         more.hidden = !(query || savedOnly) || matches <= limit;
         updateNow();
     }
-    for (const group of groups.values()) folders.append(makeFolder(group, false));
+    for (const group of groups.values()) folders.append(makeGroup(group, false));
     more.onclick = () => {
         limit += batchSize;
         refresh();
@@ -765,12 +820,12 @@ async function loadAudioCatalog() {
     catalog.dataset.loaded = 'true';
     catalog.textContent = 'جارٍ تحميل الصوتيات…';
     try {
-        const [items, storage] = await Promise.all([
+        const [items, storage, config] = await Promise.all([
             OfflineStore.metadata('./data/audio.json', 'jal5is_audio_catalog', OfflineStore.validateAudioList),
-            openAudioStorage()
+            openAudioStorage(), window.readerConfigRequest
         ]);
         if (!items && !storage?.saved.size) throw Error('Missing audio catalog');
-        renderAudioCatalog(catalog, items || [], storage);
+        renderAudioCatalog(catalog, items || [], storage, config || OfflineStore.cachedConfig());
     } catch {
         delete catalog.dataset.loaded;
         const retry = document.createElement('button');

@@ -181,3 +181,62 @@ test("reset removes unsaved defaults and malformed sheets cannot replace remote 
   assert.ok(plan({ base, remote: base, form: malformed, restore: true }).errors.length);
   assert.ok(plan({ base: {}, remote: malformed, form: base, sections: ["policiesAndAbout"] }).errors.length);
 });
+
+test("audio presentation defaults, strict validation and scale bounds", () => {
+  const defaults = require("../remote-config.json").audioUiConfig;
+  assert.deepEqual(S.normalize({}), S.normalize({ audioUiConfig: defaults }));
+  assert.deepEqual(S.normalize({ audioUiConfig: [] }), S.normalize({}));
+  assert.ok(S.validate({ audioUiConfig: [] }, {}).errors.length);
+  const enums = {
+    density: ["compact", "normal", "large"], layoutStyle: ["folders", "cards", "list"],
+    nowPlayingPosition: ["top", "inline"], savedTabPosition: ["top", "belowSearch"],
+  };
+  for (const [key, fallback] of Object.entries(defaults)) {
+    const path = "audioUiConfig." + key;
+    const field = S.fields.find(f => f.path === path);
+    assert.equal(field.fallback, fallback);
+    assert.equal(field.input, null);
+    for (const value of enums[key] || (key === "playerScale" ? [0.9, 1, 1.2] : [true, false])) {
+      assert.deepEqual(S.validate({ audioUiConfig: { [key]: value } }, {}).errors, []);
+    }
+    for (const value of [null, "false", "1", Infinity, [], {}]) {
+      const form = { audioUiConfig: { [key]: value } };
+      assert.equal(S.normalize(form)[path], fallback);
+      assert.ok(S.validate(form, {}).errors.length);
+      assert.ok(plan({ base: {}, form, remote: {}, restore: true }).errors.length);
+    }
+    const draft = {};
+    S.editField(draft, {}, field, fallback);
+    assert.deepEqual(draft, {});
+  }
+  for (const [playerScale, expected] of [[0, 0.9], [12, 1.2]]) {
+    const form = { audioUiConfig: { playerScale } };
+    const result = plan({ base: {}, form, remote: {}, sections: ["audioUiConfig"] });
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.value.audioUiConfig.playerScale, expected);
+  }
+});
+
+test("audio backup, partial restore and concurrent edits preserve stage 2 and unpublished fields", () => {
+  const stage = { designTokens: { lightAccent: "#112233" }, uiSizes: { uiFontScale: 1.1 },
+    uiLabels: { audio: "دروس" }, uiVisibility: { assistant: false },
+    policiesAndAbout: { privacy: { title: "خصوصية", body: "النص" } } };
+  const sections = ["audioUiConfig"];
+  const base = { ...stage, audioUiConfig: { layoutStyle: "list", showDuration: false } };
+  const form = structuredClone(base);
+  form.audioUiConfig.layoutStyle = "cards";
+  assert.ok(!S.equal(S.normalize(form), S.normalize(base)));
+  const remote = { ...stage, audioUiConfig: { ...base.audioUiConfig, showSpeaker: false, future: 7 } };
+  const result = plan({ base, form, remote, sections });
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.value, { ...stage, audioUiConfig: { ...remote.audioUiConfig, layoutStyle: "cards" } });
+  const imported = S.parse(S.backup(form));
+  assert.deepEqual(imported, form);
+  assert.deepEqual(plan({ base, form: imported, remote, restore: true }).value, result.value);
+  assert.deepEqual(plan({ base, form: stage, remote, restore: true }).value, remote);
+  const rebased = refresh(base, form, remote, ["uiLabels"]);
+  assert.deepEqual(rebased.form, result.value);
+  assert.deepEqual(rebased.base, remote);
+  remote.audioUiConfig.layoutStyle = "folders";
+  assert.deepEqual(plan({ base, form, remote, sections }).conflicts.map(c => c.path), ["audioUiConfig.layoutStyle"]);
+});

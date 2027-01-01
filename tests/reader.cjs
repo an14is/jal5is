@@ -645,6 +645,117 @@ async function lectures(browser) {
     console.log('PASS grouped inline audio, filtering, speed, seeks, periodic/pause/exit resume, completion, opt-out and storage isolation');
 }
 
+async function offlinePicker(browser) {
+    assert.equal(config.offlineDownloads.allowAll, false);
+    const page = await makePage(browser, 'allow');
+    checkConsole(page);
+    const books = require('../offline-manifest.json').books.map(b => ({ ...b }));
+    const special = books.find(b => b.id === 'add_01');
+    special.category = 'إِضَاءَة على الهُدَى ١٢';
+    special.title = 'آدَاب الزِّيَارَة ٣';
+    books.sort((a, b) => a.title.localeCompare(b.title, 'ar'));
+    const categories = [...new Set(books.map(b => b.category))];
+    const downloads = [];
+    page.on('request', req => {
+        if (req.headers()['x-offline-download']) downloads.push(req.url());
+    });
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: {
+        ...fixture, offlineDownloads: { enabled: false, allowAll: true }
+    } }));
+    await page.route('**/offline-manifest.json', route => route.fulfill({ json: { books } }));
+    await page.goto(base + 'settings.html');
+    await page.evaluate(() => configReady);
+    assert.ok(await page.isHidden('#downloads'));
+    await page.locator('#webVersion').click({ clickCount: 7 });
+    const choose = page.locator('#chooseDownload');
+    const panel = page.locator('#downloadPicker');
+    const rows = page.locator('#downloadOptions button');
+    const search = panel.getByRole('searchbox');
+    const download = page.locator('#downloadSelection');
+    await choose.waitFor();
+    assert.equal(await page.locator('#downloads select, #downloadAll, #downloads dialog').count(), 0);
+    assert.doesNotMatch(await page.locator('#downloads').textContent(), /تحميل كل المكتبة/);
+    assert.equal(await choose.textContent(), 'اختيار قسم أو كتاب');
+    assert.ok(await download.isDisabled());
+    assert.ok(await panel.isHidden());
+    assert.equal(await rows.count(), 0);
+    await page.evaluate(() => {
+        for (const id of ['downloadSelection', 'resumeDownload', 'restoreDownloads']) document.getElementById(id).onclick();
+    });
+    await choose.click();
+    assert.equal(await choose.getAttribute('aria-expanded'), 'true');
+    assert.ok(await search.evaluate(el => el !== document.activeElement));
+    assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(n => n.value)), [...categories, ...books.map(b => b.id)]);
+    assert.ok(await rows.evaluateAll(nodes => nodes.every(n => !n.disabled && n.offsetHeight >= 44)));
+    assert.ok(await panel.evaluate(el => getComputedStyle(el).position === 'static' &&
+        el.querySelector('#downloadOptions').scrollHeight > el.querySelector('#downloadOptions').clientHeight));
+    await search.fill('اضاءه علي الهدي 12');
+    assert.deepEqual(await panel.locator('button:visible').evaluateAll(nodes => nodes.map(n => n.value)),
+        [special.category, special.id]);
+    await search.fill('اداب الزياره 3');
+    assert.equal(await panel.locator('button:visible').count(), 1);
+    await search.fill('لا شيء هنا');
+    await panel.getByText('لا توجد نتائج').waitFor();
+    assert.ok(await download.isDisabled());
+    await search.fill('تفسير القمي');
+    await panel.locator('[value=qmy_01]').click();
+    assert.ok(await panel.isHidden());
+    assert.match(await choose.textContent(), /تفسير القمي/);
+    assert.ok(await download.isEnabled());
+    await choose.click();
+    assert.equal(await rows.locator('svg:visible').evaluateAll(nodes => nodes.filter(el =>
+        getComputedStyle(el).visibility === 'visible').length), 1);
+    await search.fill('تفسير');
+    await panel.locator('[data-field=category]:visible').first().click();
+    assert.equal(await choose.textContent(), 'تفسير أهل البيت');
+    assert.ok(await panel.isHidden());
+    await choose.click();
+    await search.fill('تفسير');
+    await page.evaluate(() => document.getElementById('downloads').scrollIntoView());
+    for (const theme of ['dark', 'light']) {
+        if (theme === 'light') await page.evaluate(() => {
+            localStorage.reading_theme = 'theme-sepia';
+            applyTheme();
+        });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await capture(page, 'picker-' + theme);
+    }
+    await search.press('Escape');
+    assert.ok(await panel.isHidden());
+    assert.deepEqual(downloads, []);
+    assert.deepEqual(await page.evaluate(async () => [await caches.keys(), await indexedDB.databases()]), [[], []]);
+
+    // Seed old queues both before and after some books completed. Neither may restart.
+    const total = books.flatMap(b => b.files).length;
+    for (const job of [
+        { queue: books.map(b => b.id), total },
+        { queue: ['qmy_01'], total },
+        { queue: ['qmy_01', 'add_01'], total: 3 }
+    ]) {
+        await page.evaluate(({ queue, total }) => new Promise((resolve, reject) => {
+            const open = indexedDB.open('jal5is-downloads-v1', 1);
+            open.onupgradeneeded = () => open.result.createObjectStore('state');
+            open.onsuccess = () => {
+                const tx = open.result.transaction('state', 'readwrite');
+                tx.objectStore('state').put({ books: {}, queue, total }, 'downloads');
+                tx.oncomplete = resolve;
+                tx.onabort = reject;
+                open.result.close();
+            };
+        }), job);
+        await page.reload();
+        await choose.waitFor();
+        assert.ok(await download.isDisabled());
+        assert.ok(await page.isHidden('#resumeDownload'));
+        await page.evaluate(() => document.getElementById('resumeDownload').click());
+        assert.equal(await page.locator('#downloadAll').count(), 0);
+        assert.equal(await page.evaluate(() => caches.has('offline-books-v1')), false);
+    }
+    assert.deepEqual(downloads, []);
+    await page.close();
+    console.log('PASS lazy inline picker, category and book order, filtering, selection, themes, empty and legacy full queues');
+}
+
 async function reader(browser) {
     const page = await makePage(browser, 'allow');
     await page.goto(base + '?book=qmy_01&page=١&occ=٢');
@@ -670,7 +781,8 @@ async function reader(browser) {
     await page.goto(base + 'settings.html');
     await page.locator('#webVersion').click({ clickCount: 7 });
     await page.click('#chooseDownload');
-    await page.selectOption('#downloadBook', 'qmy_01');
+    await page.click('#downloadOptions [data-field=id][value=qmy_01]');
+    assert.ok(await page.isHidden('#downloadPicker'));
     await page.click('#downloadSelection');
     await page.getByText(/اكتمل التحميل/).waitFor();
     await page.goto(link);
@@ -1317,7 +1429,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, resumeSafety, reader, navigation, lazyAssistant, assistantRetry,
+        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, resumeSafety, offlinePicker, reader, navigation, lazyAssistant, assistantRetry,
             assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }

@@ -46,41 +46,120 @@
         } catch { /* Cache-first reading works independently. */ }
     }
 
+    const picker = $('downloadPicker');
+    const choose = $('chooseDownload');
+    const search = $('downloadSearch');
+    const options = $('downloadOptions');
+    const placeholder = choose.textContent;
+    let selected = null;
+
+    function normalize(text) {
+        return text.toLowerCase().trim().replace(/[\u064B-\u065F\u0670ـ]/g, '')
+            .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئی]/g, 'ي').replace(/ؤ/g, 'و')
+            .replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15));
+    }
+
     function selection() {
-        const category = $('downloadCategory').value;
-        const id = $('downloadBook').value;
-        return catalog.filter(b => id ? b.id === id : b.category === category);
+        if (!selected?.value) return [];
+        return catalog.filter(book => book[selected.field] === selected.value);
     }
 
-    function showSize() {
-        const files = volumes(selection());
-        $('selectionSize').textContent = 'حجم التحميل قبل الضغط ' + mb(files.reduce((n, f) => n + f.size, 0))
-            + '، وعلى الجهاز نحو ' + mb(size(files));
+    // Check both fresh selections and persisted queues, including older versions
+    // that could queue the whole library. Completed files are always retained.
+    function validBatch(books) {
+        return books.length > 0 && books.length < catalog.length;
+    }
+    function validQueue() {
+        const ids = new Set(state.queue);
+        const books = catalog.filter(b => ids.has(b.id));
+        if (!validBatch(books) || books.length !== state.queue.length
+            || !Number.isInteger(state.total) || state.total < volumes(books).length
+            || state.total >= volumes(catalog).length) return false;
+        // An old whole-library job may already have removed completed titles
+        // from its queue. Only explicit repairs can span multiple categories.
+        const category = books[0].category;
+        return state.repair === true || (books.every(b => b.category === category)
+            && state.total <= volumes(catalog.filter(b => b.category === category)).length);
+    }
+    function showSelection() {
+        const books = selection();
+        const valid = validBatch(books);
+        const files = volumes(books);
+        choose.textContent = valid ? (selected.field === 'id' ? books[0].title : selected.value) : placeholder;
+        $('downloadSelection').disabled = !valid;
+        $('selectionSize').textContent = valid ? 'حجم التحميل قبل الضغط ' + mb(files.reduce((n, f) => n + f.size, 0))
+            + '، وعلى الجهاز نحو ' + mb(size(files)) : '';
     }
 
-    function listBooks() {
-        const category = $('downloadCategory').value;
-        const select = $('downloadBook');
-        const previous = select.value;
-        select.replaceChildren();
-        if (category) select.add(new Option('كل كتب القسم', ''));
-        for (const book of catalog) {
-            if (category && category !== book.category) continue;
-            const label = outdated(book) ? ' — يوجد تحديث' : missing(book) ? ' — ناقص' : done(book) ? ' — تم التحميل' : '';
-            select.add(new Option(book.title + label, book.id));
+    function filterOptions() {
+        const query = normalize(search.value);
+        let count = 0;
+        for (const row of options.children) {
+            row.hidden = !row.dataset.search.includes(query);
+            if (!row.hidden) count++;
         }
-        if (previous && [...select.options].some(o => o.value === previous)) select.value = previous;
-        showSize();
+        $('downloadEmpty').hidden = !!count;
+        options.scrollTop = 0;
     }
-    $('downloadCategory').onchange = () => {
-        $('downloadBook').selectedIndex = -1;
-        listBooks();
-    };
-    $('downloadBook').onchange = showSize;
-    $('chooseDownload').onclick = () => {
-        const picker = $('downloadPicker');
-        picker.hidden = !picker.hidden;
-        $('chooseDownload').setAttribute('aria-expanded', String(!picker.hidden));
+    function setOpen(open) {
+        choose.setAttribute('aria-expanded', String(open));
+        picker.hidden = !open;
+        if (open) {
+            if (!options.childElementCount) listBooks();
+            search.value = '';
+            filterOptions();
+            options.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+        }
+    }
+    function listBooks() {
+        const rows = document.createDocumentFragment();
+        function add(field, value, label, detail) {
+            const row = document.createElement('button');
+            row.value = value;
+            row.dataset.field = field;
+            row.dataset.search = normalize(label + ' ' + detail);
+            const name = document.createElement('span');
+            name.textContent = label;
+            const meta = document.createElement('small');
+            meta.textContent = detail;
+            name.append(meta);
+            row.append(name, $('downloadCheck').content.cloneNode(true));
+            row.setAttribute('aria-pressed', String(selected?.field === field && selected.value === value));
+            row.onclick = () => {
+                selected = { field, value };
+                options.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+                row.setAttribute('aria-pressed', 'true');
+                showSelection();
+                setOpen(false);
+                choose.focus({ preventScroll: true });
+            };
+            rows.append(row);
+        }
+        const categories = new Set(catalog.map(b => b.category));
+        for (const category of categories) {
+            if (category && categories.size > 1) add('category', category, category, 'كل كتب القسم');
+        }
+        for (const book of catalog) {
+            const label = outdated(book) ? ' — يوجد تحديث' : missing(book) ? ' — ناقص' : done(book) ? ' — تم التحميل' : '';
+            add('id', book.id, book.title + label, book.category);
+        }
+        options.replaceChildren(rows);
+    }
+    function refreshPicker() {
+        options.replaceChildren();
+        if (!picker.hidden) {
+            listBooks();
+            filterOptions();
+        }
+        showSelection();
+    }
+    search.oninput = filterOptions;
+    choose.onclick = () => setOpen(picker.hidden);
+    picker.onkeydown = event => {
+        if (event.key === 'Escape') {
+            setOpen(false);
+            choose.focus();
+        }
     };
 
     function render() {
@@ -89,8 +168,7 @@
         $('downloadUsage').textContent = 'اكتمل تحميل ' + catalog.filter(done).length + ' من العناوين. المساحة المستخدمة للكتب نحو '
             + mb(size(files)) + (legacy ? '، عدا المحفوظات القديمة.' : '.');
         $('newDownloads').hidden = !enabled || !catalog.length || !!active || pending;
-        $('downloadAll').hidden = config?.offlineDownloads?.allowAll === false;
-        $('restoreDownloads').hidden = !catalog.some(missing);
+        $('restoreDownloads').hidden = !validBatch(catalog.filter(missing));
         $('pauseDownload').hidden = !active;
         $('resumeDownload').hidden = !!active || !pending || !catalog.length;
         $('removeDownloads').hidden = !!active || !(started || legacy);
@@ -109,6 +187,12 @@
         present = new Set(volumes(catalog).filter(f => keys.has(new URL(f.path, location.href).href)).map(f => f.path));
         const previous = new Set(saved(SHELF) || []);
         let changed = false;
+        if (state.queue.length && !validQueue()) {
+            state.queue = [];
+            state.total = 0;
+            changed = true;
+            status('اختر قسمًا أو كتابًا لمتابعة التحميل.');
+        }
         for (const b of catalog) {
             const record = state.books[b.id];
             if (!record && b.files.some(f => previous.has(f.id))) {
@@ -156,10 +240,7 @@
                 + ' عنوانًا. حجم التحميل قبل الضغط ' + mb(files.reduce((n, f) => n + f.size, 0))
                 + '، وعلى الجهاز نحو ' + mb(size(files)) + '. قد يزيل النظام الملفات عند الحاجة إلى مساحة.';
             if (started && !active) await exclusive(reconcile);
-            const categories = new Set(catalog.map(b => b.category));
-            $('downloadCategory').replaceChildren(new Option('كل الأقسام', ''));
-            for (const category of categories) $('downloadCategory').add(new Option(category, category));
-            listBooks();
+            refreshPicker();
         } catch {
             if (!enabled && !started && !legacy) return;
             $('downloads').hidden = false;
@@ -245,7 +326,7 @@
         }
     }
 
-    async function run(books) {
+    async function run(books, repair) {
         active = new AbortController();
         const { signal } = active;
         screenOn();
@@ -254,7 +335,12 @@
                 try { navigator.storage.persist().catch(() => {}); } catch { /* Best effort. */ }
             }
             // Another settings tab may have finished or deleted books since the picker opened.
-            state = await database() || state;
+            state = await database() || fresh();
+            if (!books && !validQueue()) {
+                state.queue = [];
+                status('اختر قسمًا أو كتابًا لمتابعة التحميل.');
+                return;
+            }
             started = true;
             if (books) {
                 books = books.filter(b => !done(b) || outdated(b));
@@ -262,6 +348,7 @@
                     status('جميع الكتب المختارة محمّلة بالفعل.');
                     return;
                 }
+                state.repair = repair;
                 state.queue = books.map(b => b.id);
                 state.total = volumes(books).length;
             }
@@ -301,7 +388,7 @@
             active = null;
             wake?.release().catch(() => {});
             wake = null;
-            listBooks();
+            refreshPicker();
             render();
         }
     }
@@ -313,14 +400,11 @@
             status('تُدار التحميلات في صفحة أخرى.');
         });
     }
-    function start(books) {
-        if (active || (books && !enabled)) return;
-        exclusive(() => run(books));
+    function start(books, repair = false) {
+        if (active || (books ? !enabled || !validBatch(books) : !validQueue())) return;
+        exclusive(() => run(books, repair));
     }
-    $('downloadAll').onclick = () => {
-        if (config?.offlineDownloads?.allowAll !== false) start(catalog);
-    };
-    $('restoreDownloads').onclick = () => start(catalog.filter(missing));
+    $('restoreDownloads').onclick = () => start(catalog.filter(missing), true);
     $('downloadSelection').onclick = () => start(selection());
     $('pauseDownload').onclick = pause;
     $('resumeDownload').onclick = () => start();
@@ -345,7 +429,7 @@
             started = legacy = false;
             $('confirmRemoval').hidden = true;
             status('حُذفت الكتب المحمّلة وتم تفريغ المساحة.');
-            listBooks();
+            refreshPicker();
             render();
         } catch { status('تعذّر الحذف. أغلق صفحات المكتبة الأخرى ثم أعد المحاولة.'); }
     });

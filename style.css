@@ -2766,7 +2766,7 @@ body.comparison-open .reader-paper-section {
         top: auto;
         bottom: calc(180px + var(--safe-bottom));
     }
-    body.reader-view-active .research-trigger { display: none !important; }
+    body.reader-view-active .research-trigger, #audioView.active ~ .research-trigger { display: none !important; }
 
     /* شريط القارئ العلوي المبسط على الجوال (صف واحد واضح ومريح) */
     .reader-top-bar {
@@ -3038,7 +3038,24 @@ body.comparison-open .reader-paper-section {
 .lecture-now small, .lecture-info .lecture-status, .lecture-status { color: var(--gold-bright); }
 .lecture-now h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .audio-item.is-loaded { flex-wrap: wrap; gap: 0; padding: 12px 16px; }
-.audio-item.is-loaded .lecture-info { flex-basis: 100%; }
+#audioCatalog .lecture-save {
+    flex: none; display: grid; place-items: center; font-size: 13px;
+    border-radius: 50%; color: var(--text-muted);
+}
+#audioCatalog .lecture-save svg { width: 19px; height: 19px; }
+#audioCatalog .lecture-save[data-state=saved] { color: var(--gold-main); }
+#audioCatalog .lecture-save[data-state=downloading] { color: var(--gold-main); background: var(--gold-dim); }
+#audioCatalog .lecture-save[data-state=downloading] svg { fill: currentColor; }
+#audioCatalog .lecture-saved {
+    display: flex; align-items: center; gap: 9px; padding: 0 14px;
+    font-size: 14px; border-radius: 14px; border: 1px solid var(--surface-border);
+}
+#audioCatalog .lecture-saved[aria-pressed=true] { border-color: var(--gold-main); background: var(--gold-dim); }
+.lecture-saved bdi { margin-inline-end: auto; font: 13px Arial, sans-serif; }
+.lecture-saved span { font: bold 13px Arial, sans-serif; }
+.lecture-saved-list .audio-item:first-child { border-top: 0; }
+.lecture-notice, .lecture-info .lecture-notice { color: var(--gold-bright); font-size: 13px; }
+.lecture-notice:empty { display: none; }
 .lecture-panel { flex-basis: 100%; min-width: 0; }
 @media (prefers-reduced-motion: no-preference) {
     .lecture-panel { animation: openLecture .2s ease-out; }

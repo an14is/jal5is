@@ -210,22 +210,24 @@ async function audio(browser) {
 }
 
 // Observe all documents, including the navigation from the library to settings.
-async function watchStorage(page) {
-    await page.addInitScript(() => {
+async function watchStorage(page, allowed = []) {
+    await page.addInitScript(allowed => {
         for (const [type, methods] of [[CacheStorage, ['open', 'delete']], [Cache, ['add', 'addAll', 'put', 'delete']],
             [IDBFactory, ['open', 'deleteDatabase']], [IDBObjectStore, ['add', 'put', 'delete', 'clear']],
             [IDBCursor, ['delete', 'update']]]) {
             for (const name of methods) {
                 const original = type.prototype[name];
                 type.prototype[name] = function (...args) {
-                    sessionStorage.unexpectedStorage = type.name + '.' + name;
+                    if (!(type === CacheStorage && name === 'open' && allowed.includes(args[0]))) {
+                        sessionStorage.unexpectedStorage = type.name + '.' + name;
+                    }
                     return original.apply(this, args);
                 };
             }
         }
-    });
+    }, allowed);
     return async () => assert.deepEqual(await page.evaluate(async () =>
-        [sessionStorage.unexpectedStorage, await caches.keys(), await indexedDB.databases()]), [undefined, [], []]);
+        [sessionStorage.unexpectedStorage, await caches.keys(), await indexedDB.databases()]), [undefined, allowed, []]);
 }
 
 async function settings(browser) {
@@ -389,6 +391,207 @@ async function catalogPage(browser) {
     return page;
 }
 
+async function offlineAudio(browser) {
+    const page = await catalogPage(browser);
+    await page.route('**/assets/covers/**', route => route.fulfill({
+        contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    }));
+    await page.route('**/assets/reader/favicon.png', route => route.fulfill({ path: path.join(root, 'assets/reader/favicon.png') }));
+    const archive = 'https://archive.org/download/lessons.1/folder%20one/%D8%A3%23.mp3?part=1';
+    const second = 'https://audio.test/second.mp3';
+    const tracks = [
+        { id: 'a', title: 'مدخل إلى علوم القرآن', reciter: 'الشيخ أحمد', url: archive },
+        { title: 'التدبّر في آيات الكتاب', speaker: 'السيد علي', url: second },
+        { title: 'الوقف والابتداء', url: 'https://audio.test/third.wav' },
+        { title: 'المحكم والمتشابه', url: 'https://audio.test/fourth.wav' }
+    ].map(item => ({ ...item, category: 'دروس التفسير' }));
+    const bytes = silence();
+    const downloads = [];
+    await page.route('**/audio.json', route => route.fulfill({ json: tracks }));
+    await page.route(/^https:\/\/(archive\.org|audio\.test)\//, route => {
+        downloads.push(route.request().url());
+        return route.fulfill({ body: bytes, contentType: 'application/octet-stream',
+            headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    await page.addInitScript(() => {
+        window.reports = [];
+        window.ReaderPlayback = { postMessage: body => reports.push(body) };
+        window.created = [];
+        window.revoked = [];
+        const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+        URL.createObjectURL = blob => {
+            const url = create(blob);
+            created.push([url, blob.type]);
+            return url;
+        };
+        URL.revokeObjectURL = url => {
+            revoked.push([url, document.querySelector('audio').src]);
+            revoke(url);
+        };
+        const fetch = window.fetch;
+        window.fetch = (url, opts) => {
+            if (sessionStorage.noCatalog && String(url).endsWith('/audio.json')) return Promise.reject(TypeError());
+            if (!String(url).startsWith('https://audio.test/')) return fetch(url, opts);
+            window.mode = opts.mode;
+            switch (window.failure) {
+                case 'cancel':
+                    window.started = (window.started || 0) + 1;
+                    return new Promise((resolve, reject) => opts.signal.onabort = () => {
+                        window.aborted = true;
+                        reject(opts.signal.reason);
+                    });
+                case 'cors': return Promise.reject(TypeError('CORS'));
+                case 'opaque': return Promise.resolve({ ok: true, status: 200, type: 'opaque' });
+                case 'partial': return Promise.resolve(new Response('partial', { status: 206 }));
+                case 'bad': return Promise.resolve(new Response('error', { status: 403 }));
+            }
+            return fetch(url, opts);
+        };
+        const put = Cache.prototype.put;
+        Cache.prototype.put = async function (...args) {
+            await put.apply(this, args);
+            if (window.failure === 'quota') throw new DOMException('full', 'QuotaExceededError');
+        };
+        const read = Response.prototype.blob;
+        window.blobs = 0;
+        Response.prototype.blob = function () {
+            blobs++;
+            return read.call(this);
+        };
+    });
+    await page.goto(base);
+    await page.click('#openAudio');
+    const rows = page.locator('.audio-item');
+    const save = i => rows.nth(i).locator('.lecture-save');
+    const play = i => rows.nth(i).locator('.lecture-play').click();
+    const state = (i, value) => rows.nth(i).locator('.lecture-save[data-state=' + value + ']').waitFor();
+    const setFailure = name => page.evaluate(name => { window.failure = name; }, name);
+    const keys = () => page.evaluate(async () => (await (await caches.open('offline-audio-v1')).keys()).map(k => k.url));
+    const index = () => page.evaluate(() => JSON.parse(localStorage['offline-audio-v1']));
+    await setFailure('cancel');
+    await save(1).click();
+    await state(1, 'downloading');
+    await save(1).click();
+    await state(1, 'unsaved');
+    assert.deepEqual(await page.evaluate(() => [started, aborted, mode]), [1, true, 'cors']);
+    for (const error of ['cors', 'opaque', 'partial', 'bad', 'quota']) {
+        await setFailure(error);
+        await save(1).click();
+        await page.getByText(error === 'quota' ? /مساحة التخزين ممتلئة/ : 'هذا الرابط لا يدعم الحفظ بدون إنترنت').waitFor();
+        await state(1, 'unsaved');
+        assert.deepEqual(await keys(), []);
+    }
+    await setFailure(null);
+    for (let i = 0; i < tracks.length; i++) {
+        await save(i).click();
+        await state(i, 'saved');
+    }
+    assert.deepEqual(downloads, [second, archive.replace('/download/', '/cors/'), second, tracks[2].url, tracks[3].url]);
+    assert.deepEqual(await keys(), tracks.map(t => t.url));
+    const toggle = page.locator('.lecture-saved');
+    await toggle.click();
+    await page.locator('.lecture-saved-list').waitFor();
+    assert.equal(await rows.count(), 4);
+    await toggle.click();
+    await page.locator('.lecture-folder').waitFor();
+    assert.equal(await rows.count(), 4);
+    const metadata = await index();
+    assert.deepEqual(metadata[0], { url: archive, title: tracks[0].title, category: tracks[0].category,
+        speaker: tracks[0].reciter, series: '', sizeBytes: bytes.length, savedAt: metadata[0].savedAt });
+    assert.ok(metadata[0].savedAt > 0);
+    assert.equal(await page.evaluate(() => blobs), 0);
+    await page.evaluate(() => {
+        const key = 'offline-audio-v1';
+        const saved = JSON.parse(localStorage[key]);
+        saved.push({ url: 'https://evicted.test/lost.mp3', sizeBytes: 99999999 });
+        localStorage[key] = JSON.stringify(saved);
+        localStorage.removeItem('jal5is_audio_catalog');
+        sessionStorage.noCatalog = '1';
+    });
+    await page.reload();
+    await page.waitForFunction(() => libraryManifestReady);
+    await page.context().setOffline(true);
+    await page.click('#openAudio');
+    await rows.first().waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(await toggle.locator('span').textContent(), '4');
+    assert.equal(await toggle.locator('bdi').textContent(), '2.9 MB');
+    assert.deepEqual(await index(), metadata);
+    assert.equal(await page.evaluate(() => blobs), 0);
+    await play(0);
+    await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.paused);
+    assert.equal(await page.evaluate(() => created[0][1]), 'audio/mpeg');
+    await page.evaluate(() => { activeAudio.pause(); activeAudio.currentTime = 24; });
+    await page.waitForFunction(url => Number(localStorage['jal5is_audio_position:' + url]) >= 24, archive);
+    for (const [theme, preset] of [['light', 'paper'], ['dark', 'royal']]) {
+        await page.evaluate(preset => applyPalettePreset(preset), preset);
+        assert.ok(await page.locator('#audioView').evaluate(el => el.scrollWidth <= 360));
+        await capture(page, 'saved-audio-' + theme);
+    }
+    // Delay the first cache read until after a newer source has started.
+    await page.evaluate(() => {
+        const match = Cache.prototype.match;
+        Cache.prototype.match = async function (...args) {
+            Cache.prototype.match = match;
+            const response = await match.apply(this, args);
+            await new Promise(resolve => { window.resumeRead = resolve; });
+            return response;
+        };
+    });
+    await play(1);
+    await page.waitForFunction(() => !!window.resumeRead);
+    await play(2);
+    await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.paused);
+    await page.evaluate(() => resumeRead());
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    assert.equal(await page.evaluate(() => blobs), 2);
+    assert.deepEqual(await page.evaluate(() => [activeAudio.title, created.length, revoked.length,
+        revoked[0][0] === created[0][0], revoked[0][1] === created[1][0], reports.some(r => r.includes('blob:'))]),
+        [tracks[2].title, 2, 1, true, true, false]);
+    await play(0);
+    await page.waitForFunction(() => activeAudio?.currentTime >= 24 && !activeAudio.seeking);
+    await save(0).click();
+    assert.equal(await save(0).textContent(), 'حذف؟');
+    assert.equal((await keys()).length, 4);
+    await page.waitForFunction(() => !document.querySelector('.lecture-save').textContent);
+    await save(0).click();
+    assert.equal(await save(0).textContent(), 'حذف؟');
+    await save(0).click();
+    await page.waitForFunction(() => activeAudio === null);
+    assert.equal(await page.evaluate(() => revoked.length), 3);
+    assert.deepEqual(await keys(), tracks.slice(1).map(t => t.url));
+    await page.context().setOffline(false);
+    await page.evaluate(() => {
+        const key = 'offline-audio-v1';
+        const entries = JSON.parse(localStorage[key]).slice(1);
+        entries[0].title = '<img src=x onerror=alert(1)>';
+        entries[0].sizeBytes = 10485760;
+        localStorage[key] = JSON.stringify(entries);
+    });
+    await page.reload();
+    await page.click('#openAudio');
+    await rows.first().waitFor();
+    assert.equal(await page.evaluate(() => blobs), 0);
+    assert.equal(await rows.first().locator('h3').textContent(), 'second.mp3');
+    assert.equal(await rows.locator('img').count(), 0);
+    assert.match(await toggle.textContent(), /10\.7 MB/);
+    await play(0);
+    await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.paused);
+    await save(0).click();
+    await save(0).click();
+    await page.waitForFunction(() => activeAudio === null);
+    assert.equal((await keys()).length, 2);
+    await page.evaluate(() => sessionStorage.removeItem('noCatalog'));
+    await page.addInitScript(() => { delete window.caches; });
+    await page.reload();
+    await page.click('#openAudio');
+    await page.getByText('الحفظ بدون إنترنت غير متاح في هذا المتصفح.').waitFor();
+    assert.equal(await rows.count(), 4);
+    assert.equal(await rows.locator('.lecture-save').count(), 0);
+    await page.close();
+    console.log('PASS offline audio, CORS, cancel, quota, reconciliation, MIME, stale reads, resume and removal');
+}
+
 async function audioFolders(browser) {
     const page = await catalogPage(browser);
     const requests = [];
@@ -445,10 +648,10 @@ async function audioFolders(browser) {
     await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.paused);
     assert.ok(requests.some(r => r.range));
     assert.equal(await active.locator('.lecture-play').count(), 1);
-    assert.ok(await active.locator('h3').evaluate(el => el.offsetWidth > 250));
+    assert.ok(await active.locator('h3').evaluate(el => el.offsetWidth > 200));
     assert.equal(await view.locator('select, audio[controls], [aria-label*="كتم"], [aria-label*="mute" i], input[type=file]').count(), 0);
     assert.equal(await view.locator('input[type=range][dir=ltr], .lecture-time[dir=ltr], .lecture-controls[dir=ltr]').count(), 3);
-    assert.ok(await active.locator('button').evaluateAll(buttons => buttons.length === 4 && buttons.every(b =>
+    assert.ok(await active.locator('button').evaluateAll(buttons => buttons.length === 5 && buttons.every(b =>
         b.offsetHeight >= 44 && b.offsetWidth >= 44 && /[أ-ي]/.test(b.ariaLabel))));
     await active.locator('.lecture-speed').click();
     await folder.nth(1).click();
@@ -580,7 +783,7 @@ async function resumeSafety(browser) {
         window.writes = [];
         const put = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
-            if (key.startsWith('jal5is_audio_position:')) writes.push([key.split(':')[1], Number(value)]);
+            if (key.startsWith('jal5is_audio_position:')) writes.push([key.split('?').at(-1), Number(value)]);
             put.call(this, key, value);
         };
     });
@@ -601,16 +804,16 @@ async function resumeSafety(browser) {
             delete audio.currentTime;
         }, { once: true });
     });
-    await rows.first().locator('button').click();
+    await rows.first().locator('.lecture-play').click();
     await page.waitForFunction(() => activeAudio.title === 'fresh' && activeAudio.readyState >= 2);
     assert.deepEqual(await page.evaluate(() => writes.filter(([id]) => id === 'saved')), []);
     await page.evaluate(() => { activeAudio.currentTime = 23; });
-    await page.waitForFunction(() => Number(localStorage['jal5is_audio_position:fresh']) >= 23);
+    await page.waitForFunction(() => Number(localStorage['jal5is_audio_position:https://audio.test/silence.wav?fresh']) >= 23);
     await page.evaluate(() => {
         const audio = activeAudio;
         audio.play = () => new Promise((resolve, reject) => { window.failPlay = reject; });
     });
-    await rows.first().locator('button').click();
+    await rows.first().locator('.lecture-play').click();
     await page.getByText('جارٍ التحميل...').waitFor();
     await page.evaluate(() => failPlay(new Error('Playback failed')));
     await page.getByText('يتطلب اتصالاً بالإنترنت لتشغيل الصوت').waitFor();
@@ -641,9 +844,9 @@ async function resumeSafety(browser) {
     await page.evaluate(() => {
         activeAudio.play = () => new Promise((resolve, reject) => { window.rejectStale = reject; });
     });
-    await rows.last().locator('button').click();
+    await rows.last().locator('.lecture-play').click();
     await page.evaluate(() => { delete activeAudio.play; });
-    await rows.first().locator('button').click();
+    await rows.first().locator('.lecture-play').click();
     await page.evaluate(() => rejectStale(new Error('Previous source')));
     await page.waitForFunction(() => activeAudio?.currentTime >= 42 && !activeAudio.paused);
     await page.evaluate(() => {
@@ -658,7 +861,7 @@ async function resumeSafety(browser) {
 
 async function lectures(browser) {
     const page = await makePage(browser);
-    const checkStorage = await watchStorage(page);
+    const checkStorage = await watchStorage(page, ['offline-audio-v1']);
     await serveAudio(page);
     await page.route('**/audio.json', route => route.fulfill({ json: [
         { id: 'one', title: 'مقدمة', reciter: 'أحمد', series: 'دروس', category: 'فقه', url: trackUrl },
@@ -666,7 +869,8 @@ async function lectures(browser) {
         { title: 'تفسير', category: 'القرآن', url: trackUrl + '?c' }
     ] }));
     const first = page.locator('audio').first();
-    const position = id => page.evaluate(id => localStorage.getItem('jal5is_audio_position:' + id), id);
+    const position = id => page.evaluate(url => localStorage.getItem('jal5is_audio_position:' + url),
+        id === 'one' ? trackUrl : trackUrl + '?b');
     await page.goto(base);
     await page.click('#openAudio');
     await first.waitFor({ state: 'attached' });
@@ -686,9 +890,9 @@ async function lectures(browser) {
         await speed.click();
     }
     await page.waitForFunction(() => activeAudio.playbackRate === 1.5);
-    await page.waitForFunction(() => Number(localStorage['jal5is_audio_position:one']) > 0);
+    await page.waitForFunction(url => Number(localStorage['jal5is_audio_position:' + url]) > 0, trackUrl);
     await first.evaluate(a => a.pause());
-    await page.waitForFunction(() => Math.abs(activeAudio.currentTime - Number(localStorage['jal5is_audio_position:one'])) < .01);
+    await page.waitForFunction(url => Math.abs(activeAudio.currentTime - Number(localStorage['jal5is_audio_position:' + url])) < .01, trackUrl);
     const before = await first.evaluate(a => a.currentTime);
     await controls.getByLabel('تقديم 15 ثانية').click();
     assert.ok(Math.abs((await first.evaluate(a => a.currentTime)) - before - 15) < .01);
@@ -735,7 +939,7 @@ async function lectures(browser) {
     await page.uncheck('#resumeAudio');
     await page.reload();
     assert.equal(await page.isChecked('#resumeAudio'), false);
-    await page.evaluate(() => localStorage.setItem('jal5is_audio_position:one', '12'));
+    await page.evaluate(url => localStorage.setItem('jal5is_audio_position:' + url, '12'), trackUrl);
     await page.click('#back');
     await page.click('#openAudio');
     await startFirst();
@@ -1606,7 +1810,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, audioSeries, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
+        for (const test of [splash, launchGuards, settings, tour, audio, lectures, offlineAudio, audioFolders, audioSeries, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
             assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }

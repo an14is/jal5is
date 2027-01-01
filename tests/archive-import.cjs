@@ -45,6 +45,11 @@ async function run(browser, theme) {
       { title: "سابق", url: source + "existing2.mp3" },
     ],
   };
+  // Include Arabic UTF-8, two-space indentation and the final newline in the boundary.
+  const bytes = draft => Buffer.byteLength(JSON.stringify(draft, null, 2) + "\n");
+  files[config].extra = "";
+  files[config].extra = "x".repeat(800 * 1024 - bytes(files[config]));
+  const size = page.locator("#config-size");
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text() + " " + msg.location().url); });
   await page.addInitScript(() => {
@@ -101,6 +106,9 @@ async function run(browser, theme) {
   await page.goto("https://site.test/admin-panel/");
   await page.fill("#token", "mock-token");
   await click("#login-form button");
+  await size.waitFor();
+  assert.equal(await size.textContent(), "حجم الإعدادات: 800.00 KB / 900 KB · اقتربت من الحد");
+  assert.match(await size.getAttribute("class"), /is-warning/);
   await click("[data-tab=library]");
   await click(panel + " .card-toggle");
   await click("#archive-import summary");
@@ -133,8 +141,13 @@ async function run(browser, theme) {
   if (process.env.ADMIN_SCREENSHOTS) {
     await page.screenshot({ path: path.join(__dirname, "screenshots/admin-archive-" + theme + ".png") });
   }
+  if (process.env.SIZE_SCREENSHOTS) {
+    await page.screenshot({ path: path.join(__dirname, "screenshots/admin-size-" + theme + ".png") });
+  }
   await click("#archive-add");
   assert.equal(await page.locator(".catalog-row").count(), 5);
+  // Archive imports update data/audio.json independently of remote-config.json.
+  assert.equal(await size.locator("bdi").textContent(), "800.00 KB / 900 KB");
   await page.fill("#archive-series", "اختيار يدوي");
   await page.fill("#archive-reciter", "قارئ آخر");
   await load("lessons.1", "الجديدة: 1");
@@ -174,6 +187,13 @@ async function run(browser, theme) {
   await click("[data-tab=home]");
   const maintenance = '[data-section="maintenance"]';
   await click(maintenance + " .card-toggle");
+  await page.fill("#maintenance-title", "تغيير!");
+  assert.doesNotMatch(await size.getAttribute("class"), /is-warning/); // 800 KB minus one byte
+  const title = "عنوان تجريبي طويل";
+  await page.fill("#maintenance-title", title);
+  const draft = { ...files[config], maintenance: { title } };
+  assert.equal(await size.locator("bdi").textContent(), (bytes(draft) / 1024).toFixed(2) + " KB / 900 KB");
+  assert.match(await size.getAttribute("class"), /is-warning/);
   await page.fill("#maintenance-title", "تغيير");
   for (invalid of unreadable) {
     await save(maintenance);
@@ -188,6 +208,7 @@ async function run(browser, theme) {
   await page.waitForSelector("#review[open]");
   assert.ok(await page.isDisabled("#confirm-publish"));
   assert.match(await page.textContent("#review-status"), /900/);
+  assert.match(await page.textContent("#diff .config-size"), /تجاوز الحد/);
   assert.equal(puts.length, 2);
   assert.deepEqual(errors, []);
   await page.close();

@@ -139,12 +139,12 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .upload-status.is-success { color: #9cd7b6; }
 .dashboard-footer { display: flex; align-items: center; gap: 8px; padding: 17px 3px; font-size: 10px; }
 .dashboard-footer .connection-dot { width: 6px; height: 6px; background: var(--gold); box-shadow: none; }
-.bottom-nav { position: fixed; z-index: 6; right: 0; bottom: 0; left: 0; min-height: calc(64px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4, 1fr); padding: 5px max(10px, calc((100vw - 700px) / 2)) calc(5px + env(safe-area-inset-bottom)); border-top: 1px solid #ffffff18; background: #090b0ef5; backdrop-filter: blur(16px); }
+.bottom-nav { position: fixed; z-index: 6; right: 0; bottom: 0; left: 0; min-height: calc(64px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4, 1fr); padding: 5px max(10px, calc((100vw - 700px) / 2)) calc(5px + env(safe-area-inset-bottom)); border-top: 1px solid #ffffff18; background: var(--bg); }
 .tab-button { display: grid; place-content: center; justify-items: center; gap: 1px; border: 0; border-radius: 11px; color: #838487; background: transparent; cursor: pointer; }
 .tab-button > span { font-size: 20px; line-height: 1.15; }
 .tab-button small { font-size: 9px; }
 .tab-button.active { color: var(--gold-light); background: linear-gradient(180deg, #c7a86d13, transparent); }
-.bottom-publish { position: fixed; z-index: 5; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); left: 0; padding: 9px max(18px, calc((100vw - 700px) / 2)); border-top: 1px solid #ffffff12; background: #090b0eeb; backdrop-filter: blur(14px); }
+.bottom-publish { position: fixed; z-index: 5; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); left: 0; padding: 9px max(18px, calc((100vw - 700px) / 2)); border-top: 1px solid #ffffff12; background: var(--bg); }
 .bottom-publish .button { min-height: 43px; }
 .toast { position: fixed; z-index: 10; right: 50%; bottom: calc(145px + env(safe-area-inset-bottom)); width: min(calc(100vw - 36px), 520px); padding: 13px 16px; border: 1px solid #425e4b; border-radius: 11px; color: #d5f3df; background: #15251b; box-shadow: 0 12px 35px #0009; transform: translateX(50%); font-size: 12px; line-height: 1.7; }
 .toast.is-error { border-color: #704440; color: #ffd3cd; background: #2a1715; }
@@ -203,8 +203,8 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   text-align: start;
   font: inherit;
 }
-.card-toggle::after { content: "⌄"; color: var(--gold-light); margin-inline-start: auto; }
-.card-toggle[aria-expanded="true"]::after { transform: rotate(180deg); }
+.card-toggle::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); flex: none; color: var(--gold-light); margin-inline-start: auto; }
+.card-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
 .card-toggle::before { content: ""; position: absolute; inset: 0; }
 .card-heading > .switch, .card-heading > button { position: relative; z-index: 1; }
 .control-card:has(.card-toggle[aria-expanded="false"]) .card-heading { padding-bottom: 13px; }
@@ -216,4 +216,47 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 @media (max-width: 640px) {
   .managed-row.catalog-row { grid-template-columns: minmax(0, 1fr); }
   .card-heading h2 { font-size: 14px; }
+}
+
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.admin-search { display: flex; align-items: center; position: relative; margin-bottom: 16px; color: var(--gold); }
+.admin-search svg { position: absolute; inset-inline-start: 13px; pointer-events: none; }
+.admin-search input[type="search"] { padding-inline: 43px 54px; font-size: 14px; }
+#search-count { position: absolute; inset-inline-end: 14px; font-size: 12px; pointer-events: none; }
+.search-hit { border-color: var(--gold); }
+.search-hit h2 { color: var(--gold-light); }
+.tab-panel + .tab-panel:not([hidden]) { margin-top: 13px; }
+.card-actions, .review-actions, .bottom-publish { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.card-actions, .dirty-label { grid-column: 1/-1; }
+.card-actions { border-top: 1px solid var(--line); padding-top: 13px; }
+.bottom-publish .button, .card-actions .button, .review-actions .button { padding-inline: 5px; }
+.input-action .button { flex-basis: 58px; font-size: 12px; }
+.control-card, .managed-row, .card-content { min-width: 0; }
+#validation, #review-status, .validation-note { overflow-wrap: anywhere; white-space: pre-wrap; color: var(--gold-light); font-size: 12px; margin-bottom: 10px; }
+.validation-note { grid-column: 1/-1; margin: 0; }
+#review-status, .validation-note.is-error { color: #ffada4; }
+#review { background: var(--panel); color: var(--text); border: 1px solid #62553d; border-radius: 16px; padding: 18px; width: min(540px, 94vw); max-height: 86vh; }
+#review[open] { display: flex; flex-direction: column; }
+#review::backdrop { background: #000b; }
+#review h2 { font-size: 18px; margin-bottom: 10px; }
+#diff { overflow: auto; min-height: 0; padding: 0 1px; font-size: 13px; overflow-wrap: anywhere; }
+#diff article { display: grid; gap: 7px; padding: 13px 0; border-block-start: 1px solid var(--line); }
+#diff strong, #diff summary { color: var(--gold-light); }
+#diff pre { direction: ltr; text-align: left; white-space: pre-wrap; font-size: 11px; }
+#diff p { margin: 0; white-space: pre-wrap; unicode-bidi: plaintext; }
+#diff details { margin: 10px 0; }
+#diff button[aria-pressed="true"] { border-color: var(--gold-light); background: #372f1f; }
+#review-status { margin: 8px 0; max-height: 15vh; overflow: auto; }
+@media (max-width: 640px) {
+  .topbar { padding: 0 0 12px; gap: 10px; }
+  .dashboard-heading { padding: 13px 0; }
+  .dashboard-heading > div { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+  .dashboard-heading .eyebrow { display: none; }
+  .dashboard-heading .small { margin: 0; }
+  .top-actions { width: auto; margin-inline-start: auto; }
+  .brand { gap: 7px; }
+  .brand-mark-small { width: 34px; height: 34px; flex-basis: 34px; }
+  .brand .eyebrow { font-size: 9px; }
+  .tab-button small { font-size: 11px; }
+  .stat-box span { font-size: 10px; }
 }

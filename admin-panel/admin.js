@@ -1,6 +1,7 @@
 "use strict";
 
 (() => {
+  const { fields, write, normalize, equal, record, httpsUrl } = AdminSchema;
   const API_ROOT = "https://api.github.com";
   const CONFIG_PATH = "remote-config.json";
   const MANIFEST_PATH = "manifest.json";
@@ -18,7 +19,7 @@
   const MAX_BOOK_BYTES = 20 * 1024 * 1024;
   const element = (id) => document.getElementById(id);
   const state = {
-    settings: null, config: null, sha: null, toastTimer: null, newAnnouncementId: null,
+    settings: null, config: null, draft: null, toastTimer: null,
     editors: { dailyHadiths: [], covers: {}, titles: {}, featuredBooks: [], hiddenBooks: [] },
   };
   const tabs = {
@@ -46,6 +47,8 @@
 
   function showTab(name) {
     if (!Object.hasOwn(tabs, name)) return;
+    element("admin-search").value = "";
+    filterCards();
     document.querySelectorAll(".tab-panel").forEach(panel => {
       const active = panel.dataset.panel === name;
       panel.hidden = !active;
@@ -66,14 +69,33 @@
   const catalogPath = "data/audio.json";
   const splashLimit = 20 * 1024 * 1024;
   let catalog = null;
-  let configBaseline = "";
+  const originalKeys = new WeakMap();
+  const originalKey = item => originalKeys.has(item) ? originalKeys.get(item) : AdminSchema.identity(item);
+  const review = element("review");
+  const search = element("admin-search");
+  let pending = null;
   let dirty = false;
+  let removedDaily = false;
 
   function initAccordions() {
     form.querySelectorAll(".control-card").forEach((card, index) => {
       const heading = card.querySelector(".card-heading h2");
       const content = card.querySelector(".card-content");
       if (!heading || !content) return;
+      const section = card.dataset.section;
+      if (section) {
+        const actions = document.createElement("div");
+        actions.className = "card-actions";
+        for (const preview of [false, true]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button " + (preview ? "button-outline" : "button-gold");
+          button.textContent = preview ? "معاينة التغييرات" : "حفظ القسم";
+          button.addEventListener("click", () => prepare([section], preview));
+          actions.append(button);
+        }
+        content.append(actions);
+      }
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "card-toggle";
@@ -91,21 +113,50 @@
     });
   }
 
-  // Only settings and catalog edits participate in Publish. Push and book upload
-  // are independent actions. No credentials or drafts are persisted here.
-  function configSnapshot() {
-    const fields = [...form.querySelectorAll("input, select, textarea")]
-      .filter(field => !field.closest("#catalog-audio-card, #push-card, .upload-book-card"))
-      .map(field => field.type === "checkbox" ? field.checked : field.value);
-    return JSON.stringify([fields, state.editors, state.newAnnouncementId]);
+  function filterCards() {
+    const query = normalizeBookTitle(search.value);
+    const active = document.querySelector(".tab-panel.active");
+    let count = 0;
+    for (const panel of form.querySelectorAll(".tab-panel")) {
+      let matches = 0;
+      for (const card of panel.querySelectorAll(".control-card")) {
+        const labels = [...card.querySelectorAll(".card-heading, label, .field-note, .status-chip")];
+        const haystack = [tabs[panel.dataset.panel], ...labels.map(label => label.textContent)].join(" ");
+        const hit = !!query && normalizeBookTitle(haystack).includes(query);
+        card.hidden = !!query && !hit;
+        card.classList.toggle("search-hit", hit);
+        if (hit) matches++;
+      }
+      count += matches;
+      panel.hidden = query ? !matches : panel !== active;
+    }
+    element("search-count").textContent = query ? count.toLocaleString("ar") : "";
+    element("active-tab-title").textContent = query ? "نتائج البحث" : tabs[active.dataset.panel];
+    screens.bottom.hidden = !!query;
+    element("publish-top").hidden = !!query;
+    document.querySelector(".dashboard-footer").hidden = !!query;
   }
 
   function catalogChanged() {
-    return catalog && JSON.stringify(catalog.items) !== catalog.baseline;
+    return catalog?.sha && !equal(catalog.items, catalog.base);
+  }
+
+  function collectConfig() {
+    const draft = { ...state.draft };
+    const editors = state.editors;
+    for (const [path, value] of Object.entries({
+      dailyHadiths: editors.dailyHadiths, bookCoverOverrides: editors.covers,
+      bookTitleOverrides: editors.titles, featuredBooks: editors.featuredBooks, hiddenBooks: editors.hiddenBooks,
+    })) {
+      // Empty fallback editors must not erase malformed legacy data.
+      if (Object.keys(value).length || value === state.draft[path]) draft[path] = value;
+    }
+    return draft;
   }
 
   function updateDirty() {
-    dirty = Boolean(state.config && (configSnapshot() !== configBaseline || catalogChanged()));
+    dirty = Boolean(state.config && (!equal(normalize(collectConfig()), normalize(state.config)) ||
+      element("splash-file").files.length || catalogChanged()));
     element("unsaved").hidden = !dirty;
     publishButtons.forEach(button => button.classList.toggle("has-changes", dirty));
   }
@@ -126,16 +177,14 @@
 
   async function loadCatalog() {
     if (catalog || !state.settings) return;
-    const loading = { items: [], baseline: "[]" };
+    const loading = { items: [] };
     catalog = loading;
     setStatus("catalog-status", "جارٍ تحميل الفهرس…");
     try {
       const url = contentsUrl(state.settings, catalogPath);
       const { value: items, sha } = await readVersionedJson(url);
       if (catalog !== loading) return;
-      if (!Array.isArray(items) || items.some(item => !item || typeof item !== "object" || Array.isArray(item))) throw Error("فهرس الصوتيات غير صالح.");
-      Object.assign(catalog, { items, sha, baseline: JSON.stringify(items) });
-      items.forEach(appendAudioRow);
+      renderCatalog(items, sha);
       element("catalog-add").disabled = false;
       setStatus("catalog-status", items.length ? "" : "أضف أول مقطع للمكتبة.");
     } catch (error) {
@@ -145,29 +194,33 @@
     }
   }
 
+  function renderCatalog(items, sha) {
+    if (!Array.isArray(items) || !items.every(record)) throw Error("فهرس الصوتيات غير صالح.");
+    catalog = { items: structuredClone(items), sha, base: items };
+    element("catalog-audio-list").replaceChildren();
+    catalog.items.forEach(item => {
+      originalKeys.set(item, AdminSchema.identity(item));
+      appendAudioRow(item);
+    });
+    showValidation(AdminSchema.validate(items, items, true), ["audio"]);
+  }
+
   function appendAudioRow(item) {
     const row = makeManagedRow("catalog-row", [
       { key: "title", label: "العنوان", value: item.title || "" },
       { key: "reciter", label: "المتحدث أو القارئ", value: item.reciter || "" },
       { key: "category", label: "التصنيف أو اسم الكتاب", value: item.category || "" },
-      { key: "series", label: "السلسلة (اختياري)", value: item.series || "" },
+      { key: "series", label: "السلسلة / المجلد (اختياري)", value: item.series || "" },
       { key: "cover", label: "رابط الغلاف (اختياري)", value: item.cover || "", dir: "ltr" },
-      { key: "url", label: "رابط الصوت الخارجي المباشر", value: item.url || "", dir: "ltr", type: "url", placeholder: "https://…" },
+      { key: "url", label: "رابط الصوت الخارجي المباشر", value: item.url || "", dir: "ltr", inputMode: "url", placeholder: "https://…" },
     ], (key, value) => { item[key] = value; }, () => {
+      if (originalKeys.has(item)) catalog.removed = true;
       catalog.items.splice(catalog.items.indexOf(item), 1);
       row.remove();
       updateDirty();
     });
     element("catalog-audio-list").append(row);
     return row;
-  }
-
-  function httpsUrl(value, { external = false } = {}) {
-    try {
-      const url = new URL(value);
-      if (!/^https:\/\//i.test(value) || url.protocol !== "https:" || url.username || url.password) return false;
-      return !external || url.origin !== location.origin;
-    } catch { return false; }
   }
 
   async function checkSplashFile(file) {
@@ -179,7 +232,11 @@
     // An MP4 can contain a playable audio track and an unsupported video codec.
     const preview = document.createElement("video");
     preview.preload = "metadata";
+    // Only an object URL minted here for the locally checked MP4 may be
+    // used by this detached metadata probe. Never accept a supplied blob URL.
     const src = URL.createObjectURL(file);
+    const local = new URL(src);
+    if (local.protocol !== "blob:" || local.origin !== location.origin) throw Error("ملف فيديو غير صالح.");
     try {
       const valid = await new Promise(resolve => {
         const timeout = setTimeout(() => resolve(false), 8000);
@@ -197,56 +254,12 @@
     }
   }
 
-  async function validateMedia() {
-    const file = element("splash-file").files[0];
-    const url = element("splash-url").value.trim();
-    if (file) await checkSplashFile(file);
-    else if (url && !httpsUrl(url) && !/^assets\/splash\/[\w.-]+\.mp4$/i.test(url)) {
-      throw Error("أدخل رابط فيديو HTTPS مباشرًا.");
-    }
-    const seconds = Number(element("splash-seconds").value);
-    if (!(seconds >= 1 && seconds <= 15)) throw Error("حدّد مدة شاشة الإطلاق بين ثانية و١٥ ثانية.");
-    if (!catalogChanged()) return;
-    for (const item of catalog.items) {
-      if (!item.title?.trim()) throw Error("أدخل عنوانًا لكل مقطع صوتي.");
-      if (item.cover && !httpsUrl(item.cover)) throw Error("رابط غلاف المقطع يجب أن يبدأ بـ https://");
-      if (!httpsUrl(item.url, { external: true })) {
-        throw Error("أدخل رابط صوت خارجيًا مباشرًا يبدأ بـ https://");
-      }
-    }
-  }
-
-  async function uploadSplashVideo(file) {
-    const path = "assets/splash/" + crypto.randomUUID() + ".mp4";
-    await uploadContentsFile(path, file, "splash-status", splashLimit, true);
-    return path;
-  }
-
-  async function publishCatalog() {
-    if (!catalogChanged()) return;
-    const result = await request(contentsUrl(state.settings, catalogPath), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        branch: state.settings.branch,
-        sha: catalog.sha,
-        message: "تحديث فهرس الصوتيات",
-        content: encodeUtf8Base64(JSON.stringify(catalog.items, null, 2) + "\n"),
-      }),
-    });
-    catalog.sha = publishedSha(result);
-    catalog.baseline = JSON.stringify(catalog.items);
-    element("catalog-audio-list").replaceChildren();
-    catalog.items.forEach(appendAudioRow);
-    setStatus("catalog-status", "تم نشر الصوتيات.", "success");
-  }
-
   async function dispatchPush() {
     const button = element("send-push");
-    const title = element("push-title").value.trim();
-    const body = element("push-body").value.trim();
-    const url = element("push-url").value.trim();
-    if (!title || !body) return setStatus("push-status", "أدخل عنوان الإشعار ونصه.", "error");
+    const title = element("push-title").value;
+    const body = element("push-body").value;
+    const url = element("push-url").value;
+    if (!title.trim() || !body.trim()) return setStatus("push-status", "أدخل عنوان الإشعار ونصه.", "error");
     if (url && !httpsUrl(url)) return setStatus("push-status", "أدخل رابط HTTPS صالحًا.", "error");
     const data = { title, body };
     if (url) data.url = new URL(url).href;
@@ -272,7 +285,22 @@
   }
 
   initAccordions();
+  search.addEventListener("input", filterCards);
+  for (const { path, input } of fields) {
+    if (!input) continue;
+    const control = element(input);
+    const edit = () => {
+      let value = control.type === "checkbox" ? control.checked : control.value;
+      if (input === "splash-seconds" && value !== "") value = Number(value) * 1000;
+      write(state.draft, path, value);
+      if (path === "branding.channelName") write(state.draft, "channel.label", value);
+      if (path === "branding.channelUrl") write(state.draft, "channel.url", value);
+    };
+    control.addEventListener("input", edit);
+    control.addEventListener("change", edit);
+  }
   form.addEventListener("submit", event => event.preventDefault());
+  form.addEventListener("input", () => { element("toast").hidden = true; });
   for (const name of ["input", "change", "click"]) form.addEventListener(name, updateDirty);
   window.addEventListener("beforeunload", event => {
     if (!dirty) return;
@@ -306,7 +334,7 @@
     localStorage.removeItem(STORAGE_KEY);
     state.settings = null;
     state.config = null;
-    state.sha = null;
+    state.draft = null;
   }
 
   function repositoryParts(repository) {
@@ -368,7 +396,12 @@
     } catch {
       payload = null;
     }
-    if (!response.ok) throw Object.assign(new Error(apiError(response, payload)), { status: response.status });
+    if (!response.ok || (!options.method && response.status !== 200)) {
+      throw Object.assign(new Error(apiError(response, payload)), {
+        status: response.status, stale: response.status === 409 ||
+          (response.status === 422 && /sha|does not match/i.test(JSON.stringify(payload))),
+      });
+    }
     return payload;
   }
 
@@ -385,34 +418,40 @@
     const meta = await request(url, { cache: "no-store" });
     const sha = meta?.sha;
     if (typeof sha !== "string" || !sha.trim()) throw Error("تعذّرت قراءة معرّف نسخة الملف.");
+    if (meta.encoding !== "base64" && url !== contentsUrl(state.settings, MANIFEST_PATH)) {
+      throw Error("ترميز فهرس الصوتيات غير صالح.");
+    }
     const value = meta.encoding === "base64"
       ? JSON.parse(decodeBase64Utf8(meta.content))
       : await request(`${API_ROOT}/repos/${owner}/${repo}/git/blobs/${encodeURIComponent(sha)}`, {
           cache: "no-store", headers: { Accept: "application/vnd.github.raw+json" },
         });
-    return { sha, value };
+    return { sha, value: AdminSchema.checkKeys(value) };
   }
 
-  async function fetchConfig(shouldRender = true) {
-    const payload = await request(contentsUrl(state.settings), { cache: "no-store" });
-    if (!payload || typeof payload.content !== "string" || typeof payload.sha !== "string" || !payload.sha.trim()) {
-      throw new Error("استجابة GitHub لا تحتوي على محتوى الملف أو SHA صالح.");
-    }
-    let config;
+  async function getConfig() {
+    const data = await request(contentsUrl(state.settings), { cache: "no-store" });
+    if (data?.encoding !== "base64" || typeof data.content !== "string" ||
+        typeof data.sha !== "string" || !data.sha.trim()) throw Error("استجابة GitHub غير صالحة.");
+    let value;
     try {
-      config = JSON.parse(decodeBase64Utf8(payload.content));
-    } catch (error) {
-      if (error instanceof SyntaxError) throw new Error("محتوى remote-config.json ليس JSON صالحاً.");
-      throw new Error("تعذّر فك ترميز remote-config.json بصيغة UTF-8.");
+      value = JSON.parse(decodeBase64Utf8(data.content));
+    } catch {
+      throw Error("تعذّرت قراءة remote-config.json بصيغة UTF-8 JSON.");
     }
-    if (!config || typeof config !== "object" || Array.isArray(config)) {
-      throw new Error("يجب أن يكون remote-config.json كائناً بصيغة JSON.");
-    }
-    state.config = config;
-    state.sha = payload.sha;
-    state.newAnnouncementId = null;
+    if (!record(value)) throw Error("يجب أن يكون remote-config.json كائن JSON.");
+    return { value: AdminSchema.checkKeys(value), sha: data.sha };
+  }
+
+  async function fetchConfig() {
+    const { value } = await getConfig();
+    state.config = value;
+    state.draft = structuredClone(value);
+    removedDaily = false;
+    setValue("splash-file", "");
     resetCatalog();
-    if (shouldRender) renderConfig(config);
+    renderConfig();
+    loadBookTitleSuggestions();
   }
 
   function setValue(id, value) {
@@ -420,31 +459,12 @@
     if (field) field.value = value == null ? "" : String(value);
   }
 
-  function firstObject(parent, names, fallbackName) {
-    for (const name of names) {
-      if (parent[name] && typeof parent[name] === "object" && !Array.isArray(parent[name])) return [name, parent[name]];
-    }
-    return [fallbackName, {}];
-  }
-
-  function firstKey(object, names, fallbackName) {
-    return names.find(name => Object.hasOwn(object, name)) || fallbackName;
-  }
-
-  function stripMarkdownUrl(value) {
-    const url = String(value || "").trim();
-    const wrapped = url.match(/^\[(https?:\/\/[^\]]+)\]\((https?:\/\/[^)]+)\)$/i);
-    return wrapped ? wrapped[2].trim() : url;
-  }
-
-  function normalizeArray(value) {
-    return Array.isArray(value) ? value : [];
-  }
-
   function normalizeBookTitle(value) {
     return String(value || "")
       .replace(/[\u064B-\u065F\u0670ـ]/g, "")
       .replace(/[أإآٱ]/g, "ا")
+      .replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/ء/g, "")
+      .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
       .replace(/ة/g, "ه")
       .replace(/ى/g, "ي")
       .replace(/\s+/g, " ")
@@ -520,74 +540,33 @@
     }
   }
 
-  function renderConfig(config) {
-    const announcement = config.announcement || {};
-    const [hadithKey, hadith] = firstObject(config, ["pinnedHadith", "dailyHadith", "hadithOfTheDay", "hadith"], "pinnedHadith");
-    const maintenance = config.maintenance || {};
-    const channel = config.channel && typeof config.channel === "object" ? config.channel : {};
-    const branding = config.branding && typeof config.branding === "object" ? config.branding : {};
-    const features = config.features && typeof config.features === "object" ? config.features : {};
-
-    state.keys = {
-      hadith: hadithKey,
-      hadithText: firstKey(hadith, ["text", "hadith", "content"], "text"),
-      hadithSource: firstKey(hadith, ["source", "reference"], "source"),
-      announcementButtonText: firstKey(announcement, ["buttonText", "buttonLabel"], "buttonText"),
-      announcementButtonUrl: firstKey(announcement, ["buttonUrl", "buttonURL"], "buttonUrl"),
+  function renderConfig() {
+    const config = state.draft;
+    const values = normalize(config);
+    for (const { input, path } of fields) {
+      if (!input) continue;
+      let value = values[path];
+      if (input === "branding-channel-name") value ||= values["channel.label"];
+      if (input === "branding-channel-url") value ||= values["channel.url"];
+      if (input === "splash-seconds" && typeof value === "number") value /= 1000;
+      const control = element(input);
+      if (control.type === "checkbox") control.checked = value === true;
+      else setValue(input, value);
+    }
+    element("announcement-id").textContent = config.announcement?.id || "غير محدد";
+    const list = key => Array.isArray(config[key]) ? config[key] : [];
+    state.editors = {
+      dailyHadiths: list("dailyHadiths"), featuredBooks: list("featuredBooks"), hiddenBooks: list("hiddenBooks"),
+      covers: record(config.bookCoverOverrides) ? config.bookCoverOverrides : {},
+      titles: record(config.bookTitleOverrides) ? config.bookTitleOverrides : {},
     };
-
-    element("splash-enabled").checked = config.splash?.enabled === true;
-    setValue("splash-url", config.splash?.videoUrl);
-    setValue("splash-seconds", (config.splash?.maxDurationMs || 6000) / 1000);
-    setValue("splash-file", "");
-    element("announcement-enabled").checked = Boolean(announcement.enabled);
-    setValue("announcement-style", announcement.style || "gold");
-    setValue("announcement-title", announcement.title);
-    setValue("announcement-text", announcement.text);
-    setValue("announcement-button-text", announcement[state.keys.announcementButtonText]);
-    setValue("announcement-button-url", stripMarkdownUrl(announcement[state.keys.announcementButtonUrl]));
-    element("announcement-dismissible").checked = announcement.dismissible !== false;
-    element("announcement-id").textContent = announcement.id || "غير محدد";
-    element("hadith-enabled").checked = Boolean(hadith.enabled);
-    setValue("hadith-text", hadith[state.keys.hadithText]);
-    setValue("hadith-source", hadith[state.keys.hadithSource]);
-    element("maintenance-enabled").checked = Boolean(maintenance.enabled);
-    setValue("maintenance-title", maintenance.title);
-    setValue("maintenance-message", maintenance.message);
-    element("studio-enabled").checked = features.studioEnabled !== false;
-    element("offline-save-enabled").checked = features.offlineSave !== false;
-    setValue("branding-header-title", branding.headerTitle);
-    setValue("branding-header-subtitle", branding.headerSubtitle);
-    setValue("branding-channel-name", branding.channelName || channel.label);
-    setValue("branding-channel-url", branding.channelUrl || channel.url);
-    setValue("min-app-version", config.minAppVersion);
-    setValue("update-url", config.updateUrl);
-
-
-    const analytics = config.analytics && typeof config.analytics === "object" ? config.analytics : {};
-    setValue("analytics-ga-measurement-id", analytics.gaMeasurementId);
-    setValue("analytics-firebase-db-url", analytics.firebaseDbUrl);
-    state.editors.dailyHadiths = normalizeArray(config.dailyHadiths).map(item => ({
-      text: String(item?.text || ""), source: String(item?.source || ""),
-    }));
-    state.editors.covers = config.bookCoverOverrides && typeof config.bookCoverOverrides === "object" && !Array.isArray(config.bookCoverOverrides)
-      ? { ...config.bookCoverOverrides } : {};
-    state.editors.titles = config.bookTitleOverrides && typeof config.bookTitleOverrides === "object" && !Array.isArray(config.bookTitleOverrides)
-      ? { ...config.bookTitleOverrides } : {};
-    state.editors.featuredBooks = normalizeArray(config.featuredBooks).filter(item => typeof item === "string");
-    state.editors.hiddenBooks = normalizeArray(config.hiddenBooks).filter(item => typeof item === "string");
     renderManagedLists();
-    loadBookTitleSuggestions();
-    renderStatusOverview(config);
+    renderStatusOverview(state.config);
 
     element("connection-badge").classList.remove("is-offline");
     element("last-updated").textContent = `آخر مزامنة: ${new Date().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}`;
-    const preview = new URL("../", window.location.href);
-    preview.searchParams.set("adminBypass", "1");
-    element("preview-link").href = preview.href;
-    showTab("home");
-    loadLiveStats(analytics.firebaseDbUrl);
-    configBaseline = configSnapshot();
+    loadLiveStats(state.config.analytics?.firebaseDbUrl);
+    showValidation(AdminSchema.validate(state.config, state.config));
     updateDirty();
   }
 
@@ -606,8 +585,8 @@
   }
 
   function makeManagedInput(value, placeholder, dir = "auto", type = "text") {
-      const input = type === "textarea" ? document.createElement("textarea") : document.createElement("input");
-      if (type !== "textarea") input.type = type;
+    const input = document.createElement(type === "textarea" ? "textarea" : "input");
+    if (type !== "textarea") input.type = type;
     input.value = value;
     input.placeholder = placeholder;
     input.dir = dir;
@@ -621,6 +600,7 @@
       const label = document.createElement("label");
       label.textContent = field.label;
       const input = makeManagedInput(field.value, field.placeholder || "", field.dir || "auto", field.type || "text");
+      if (field.inputMode) input.inputMode = field.inputMode;
       input.addEventListener("input", () => onChange(field.key, input.value));
       label.appendChild(input);
       row.appendChild(label);
@@ -638,13 +618,25 @@
     const host = element("daily-hadith-list");
     host.replaceChildren();
     state.editors.dailyHadiths.forEach((item, index) => {
-      host.appendChild(makeManagedRow("", [
-        { key: "text", label: "نص الرواية", value: item.text, placeholder: "نص الحديث", type: "textarea" },
-        { key: "source", label: "المصدر", value: item.source, placeholder: "المصدر" },
-      ], (key, value) => { item[key] = value; }, () => {
+      const remove = () => {
+        removedDaily = true;
         state.editors.dailyHadiths.splice(index, 1);
         renderDailyHadiths();
-      }));
+      };
+      if (!record(item)) {
+        const invalid = document.createElement("p");
+        invalid.textContent = "رواية غير صالحة: " + JSON.stringify(item);
+        const button = node("button", "حذف");
+        button.type = "button";
+        button.className = "remove-item";
+        button.addEventListener("click", remove);
+        host.append(invalid, button);
+        return;
+      }
+      host.appendChild(makeManagedRow("", [
+        { key: "text", label: "نص الرواية", value: item.text ?? "", placeholder: "نص الحديث", type: "textarea" },
+        { key: "source", label: "المصدر", value: item.source ?? "", placeholder: "المصدر" },
+      ], (key, value) => { item[key] = value; }, remove));
     });
   }
 
@@ -653,16 +645,17 @@
     host.replaceChildren();
     const titles = new Set([...Object.keys(state.editors.covers), ...Object.keys(state.editors.titles)]);
     titles.forEach(title => {
-      const url = typeof state.editors.covers[title] === "string" ? state.editors.covers[title].trim() : "";
+      const url = typeof state.editors.covers[title] === "string" ? state.editors.covers[title] : "";
       const displayTitle = typeof state.editors.titles[title] === "string" ? state.editors.titles[title].trim() : "";
       const row = document.createElement("div");
       row.className = "managed-row cover-row";
       const copy = document.createElement("div");
       copy.className = "cover-row-copy";
       const name = document.createElement("strong");
-      name.textContent = displayTitle ? `${title} ← ${displayTitle}` : title;
+      name.textContent = displayTitle ? `${title} — ${displayTitle}` : title;
       copy.appendChild(name);
-      if (url) {
+      if (url && !httpsUrl(url)) copy.append(document.createTextNode(url));
+      if (httpsUrl(url)) {
         const link = document.createElement("a");
         link.href = url;
         link.target = "_blank";
@@ -684,16 +677,11 @@
     });
   }
 
-  function removeMatchingBookOverride(overrides, title) {
+  function setBookOverride(overrides, title, value) {
     const normalized = normalizeBookTitle(title);
-    Object.keys(overrides).forEach(key => {
-      if (normalizeBookTitle(key) === normalized) delete overrides[key];
-    });
-  }
-
-  function matchingBookOverride(overrides, title) {
-    const normalized = normalizeBookTitle(title);
-    return Object.entries(overrides).find(([key]) => normalizeBookTitle(key) === normalized)?.[1];
+    const key = Object.hasOwn(overrides, title) ? title :
+      Object.keys(overrides).find(key => normalizeBookTitle(key) === normalized);
+    overrides[key ?? title] = value;
   }
 
   function renderStringList(key, hostId) {
@@ -707,7 +695,7 @@
       const remove = document.createElement("button");
       remove.type = "button";
       remove.setAttribute("aria-label", `حذف ${value}`);
-      remove.textContent = "×";
+      remove.textContent = "حذف";
       remove.addEventListener("click", () => {
         state.editors[key].splice(index, 1);
         renderStringList(key, hostId);
@@ -724,75 +712,8 @@
     renderStringList("hiddenBooks", "hidden-book-list");
   }
 
-  function collectConfig(base) {
-    const config = structuredClone(base);
-    const announcement = config.announcement || {};
-    config.announcement = {
-      ...announcement,
-      enabled: element("announcement-enabled").checked,
-      style: element("announcement-style").value,
-      title: element("announcement-title").value.trim(),
-      text: element("announcement-text").value.trim(),
-      [state.keys.announcementButtonText]: element("announcement-button-text").value.trim(),
-      [state.keys.announcementButtonUrl]: stripMarkdownUrl(element("announcement-button-url").value),
-      dismissible: element("announcement-dismissible").checked,
-      id: state.newAnnouncementId || announcement.id || `ann-${Date.now()}`,
-    };
-
-    const hadith = { ...(config[state.keys.hadith] || {}) };
-    hadith.enabled = element("hadith-enabled").checked;
-    hadith[state.keys.hadithText] = element("hadith-text").value.trim();
-    hadith[state.keys.hadithSource] = element("hadith-source").value.trim();
-    config[state.keys.hadith] = hadith;
-    config.maintenance = {
-      ...(config.maintenance || {}),
-      enabled: element("maintenance-enabled").checked,
-      title: element("maintenance-title").value.trim(),
-      message: element("maintenance-message").value.trim(),
-    };
-
-    config.branding = {
-      ...(config.branding || {}),
-      headerTitle: element("branding-header-title").value.trim(),
-      headerSubtitle: element("branding-header-subtitle").value.trim(),
-      channelName: element("branding-channel-name").value.trim(),
-      channelUrl: element("branding-channel-url").value.trim(),
-    };
-    config.channel = {
-      ...(config.channel || {}),
-      label: config.branding.channelName,
-      url: config.branding.channelUrl,
-    };
-    config.features = {
-      ...(config.features || {}),
-      studioEnabled: element("studio-enabled").checked,
-      offlineSave: element("offline-save-enabled").checked,
-    };
-    config.splash = {
-      ...config.splash,
-      enabled: element("splash-enabled").checked,
-      videoUrl: element("splash-url").value.trim(),
-      maxDurationMs: Math.round(Number(element("splash-seconds").value) * 1000),
-    };
-    config.dailyHadiths = state.editors.dailyHadiths.map(item => ({
-      text: item.text.trim(), source: item.source.trim(),
-    })).filter(item => item.text);
-    config.bookCoverOverrides = { ...state.editors.covers };
-    config.bookTitleOverrides = { ...state.editors.titles };
-    config.featuredBooks = [...new Set(state.editors.featuredBooks.map(item => item.trim()).filter(Boolean))];
-    config.hiddenBooks = [...new Set(state.editors.hiddenBooks.map(item => item.trim()).filter(Boolean))];
-    config.minAppVersion = element("min-app-version").value.trim();
-    config.updateUrl = element("update-url").value.trim();
-    config.analytics = {
-      ...(config.analytics || {}),
-      gaMeasurementId: element("analytics-ga-measurement-id").value.trim(),
-      firebaseDbUrl: element("analytics-firebase-db-url").value.trim(),
-    };
-    return config;
-  }
-
   function firebaseDatabaseUrl(value) {
-    if (typeof value !== "string" || !value.trim()) return "";
+    if (!httpsUrl(value)) return "";
     try {
       const url = new URL(value.trim());
       if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return "";
@@ -860,7 +781,7 @@
   function showToast(message, isError = false, link) {
     const toast = element("toast");
     toast.replaceChildren(document.createTextNode(message));
-    if (link) {
+    if (httpsUrl(link)) {
       toast.append(" ");
       const anchor = document.createElement("a");
       anchor.href = link;
@@ -872,15 +793,15 @@
     toast.classList.toggle("is-error", isError);
     toast.hidden = false;
     clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
+    state.toastTimer = setTimeout(() => { toast.hidden = true; }, isError ? 6500 : 3000);
   }
 
   async function connect(settings) {
     state.settings = settings;
     try {
-      await fetchConfig(false);
+      await fetchConfig();
       setScreen("dashboard");
-      renderConfig(state.config);
+      showTab("home");
       return true;
     } catch (error) {
       element("connection-badge").classList.add("is-offline");
@@ -893,6 +814,7 @@
     statsRequest++;
     clearSettings();
     form.reset();
+    search.value = "";
     resetCatalog();
     updateDirty();
     element("login-form").reset();
@@ -938,46 +860,311 @@
   function setEditorBusy(busy) {
     setLoading([...publishButtons, element("refresh-button"), element("logout-button")], busy);
     form.inert = busy;
+    element("preview-changes").disabled = busy;
+    search.disabled = busy;
   }
 
-  async function publish() {
-    if (form.inert || !state.settings || !state.sha || !state.config) return;
+  function showValidation({ errors, warnings }, sections) {
+    const messages = [...errors, ...warnings.map(message => "تحذير لقيمة سابقة: " + message)];
+    for (const card of form.querySelectorAll("[data-section]")) {
+      const section = card.dataset.section;
+      if (sections ? !sections.includes(section) : section === "audio") continue;
+      const roots = fields.filter(f => f.section === section).map(f => f.path.split(".")[0]);
+      if (section === "audio") roots.push("audio");
+      if (section === "features") roots.push("القراءة بدون إنترنت");
+      const related = messages.filter(message => roots.some(root => message.includes(root)));
+      let note = card.querySelector(".validation-note");
+      if (!note) {
+        note = document.createElement("p");
+        note.className = "validation-note";
+        note.setAttribute("role", "status");
+        card.querySelector(".card-content").prepend(note);
+      }
+      note.hidden = !related.length;
+      note.textContent = related.join("\n");
+      note.classList.toggle("is-error", related.some(message => errors.includes(message)));
+    }
+    const summary = element("validation");
+    const notes = [...form.querySelectorAll(".validation-note:not([hidden])")];
+    summary.hidden = !notes.length;
+    summary.textContent = notes.map(note => note.textContent).join("\n");
+  }
+
+  function buildPlan(job) {
+    const result = AdminMerge.plan(job, job.decisions);
+    const json = JSON.stringify(result.value, null, 2) + "\n";
+    const body = JSON.stringify({
+      message: job.audio ? "تحديث فهرس الصوتيات" : "تحديث إعدادات التطبيق عن بُعد",
+      content: encodeUtf8Base64(json), sha: job.sha, branch: state.settings.branch,
+    });
+    return { ...result, json, body, job };
+  }
+
+  function node(tag, text) {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    return item;
+  }
+
+  function showReview() {
+    const host = element("diff");
+    const scroll = review.open ? host.scrollTop : 0;
+    host.replaceChildren();
+    const plans = pending.plans;
+    element("toast").hidden = true;
+    const conflict = pending.stale || plans.some(plan => plan.conflicts.length);
+    element("review-title").textContent = conflict ? "تعارض التغييرات" :
+      pending.restore ? "معاينة الاستعادة" : "معاينة التغييرات";
+    if (pending.stale) host.append(node("p", "تغيّرت نسخة GitHub. راجع النسخة الجديدة قبل التأكيد."));
+    let unresolved = false;
+    const display = value => value === undefined ? "حذف" : JSON.stringify(value);
+    for (const [i, plan] of plans.entries()) {
+      const { job, changes, conflicts } = plan;
+      host.append(node("h3", job.path));
+      const byPath = new Set(conflicts.map(entry => entry.path));
+      for (const entry of [...conflicts, ...changes.filter(entry => !byPath.has(entry.path))]) {
+        const article = node("article", "");
+        article.append(node("strong", entry.path), node("p", "GitHub  " + display(entry.theirs)),
+          node("p", "قيمتي  " + display(entry.mine)));
+        if (byPath.has(entry.path)) {
+          const selected = job.decisions.get(entry.path);
+          if (!selected) unresolved = true;
+          const buttons = node("div", "");
+          buttons.className = "review-actions";
+          for (const choice of ["mine", "remote"]) {
+            const button = node("button", choice === "mine" ? "اعتمد قيمتي" : "اعتمد قيمة GitHub");
+            button.type = "button";
+            button.className = "button button-quiet";
+            button.setAttribute("aria-pressed", String(selected === choice));
+            button.addEventListener("click", () => {
+              job.decisions.set(entry.path, choice);
+              plans[i] = buildPlan(job);
+              showReview();
+            });
+            buttons.append(button);
+          }
+          article.append(buttons);
+        }
+        host.append(article);
+      }
+      if (plan.deletes) host.append(node("p", "يشمل النشر حذف عناصر."));
+      if (!changes.length && !conflicts.length) host.append(node("p", "لا توجد تغييرات للنشر."));
+      if (plan.warnings.length) host.append(node("p", "تحذير: " + plan.warnings.join("\n")));
+      const details = node("details", "");
+      details.append(node("summary", "المحتوى الكامل · SHA " + job.sha), node("pre", plan.json));
+      host.append(details);
+    }
+    const errors = plans.flatMap(plan => plan.errors);
+    element("review-status").textContent = unresolved ? "اختر قيمة لكل تعارض." : errors.join("\n");
+    const confirm = element("confirm-publish");
+    confirm.disabled = unresolved || !!errors.length;
+    confirm.textContent = unresolved || plans.some(plan => plan.changes.length) ? "تأكيد النشر" : "اعتماد نسخة GitHub";
+    if (!review.open) review.showModal();
+    host.scrollTop = scroll;
+  }
+
+  function finish() {
+    pending = null;
+    if (review.open) review.close();
+    setEditorBusy(false);
+    updateDirty();
+  }
+
+  function fail(error) {
+    if (error.status === 403) element("connection-badge").classList.add("is-offline");
+    showToast(error.message, true);
+    finish();
+  }
+
+  async function prepare(sections, preview = false, restore = null, stale = false) {
+    if (!stale && (form.inert || !state.config)) return;
+    element("toast").hidden = true;
     setEditorBusy(true);
     try {
-      await validateMedia();
-      const file = element("splash-file").files[0];
-      if (file) {
-        setValue("splash-url", await uploadSplashVideo(file));
-        setValue("splash-file", "");
+      const jobs = [];
+      const file = !restore && sections.includes("splash") && element("splash-file").files[0];
+      const draft = restore || collectConfig();
+      const configSections = sections.filter(section => section !== "audio");
+      if (configSections.length) {
+        const { value: remote, sha } = await getConfig();
+        const job = { path: CONFIG_PATH, remote, sha, base: state.config, form: draft,
+          restore: !!restore, sections: configSections, removed: removedDaily, decisions: new Map() };
+        if (file) {
+          await checkSplashFile(file);
+          job.file = file;
+          job.videoPath = "assets/splash/" + crypto.randomUUID() + ".mp4";
+          job.form = structuredClone(draft);
+          write(job.form, "splash.videoUrl", job.videoPath);
+        }
+        jobs.push(job);
       }
-      const nextConfig = collectConfig(state.config);
-      const onlyCatalog = catalogChanged() && configSnapshot() === configBaseline;
-      await publishCatalog();
-      if (onlyCatalog) return showToast("تم نشر الصوتيات بنجاح.");
+      if (sections.includes("audio") && catalogChanged()) {
+        const { value: remote, sha } = await readVersionedJson(contentsUrl(state.settings, catalogPath));
+        if (!Array.isArray(remote) || !remote.every(record)) throw Error("فهرس الصوتيات غير صالح.");
+        jobs.push({ path: catalogPath, audio: true, remote, sha, base: catalog.base,
+          form: catalog.items, originalKey, removed: catalog.removed, decisions: new Map(), sections: ["audio"] });
+      }
+      const plans = jobs.map(buildPlan);
+      pending = { plans, sections, restore, stale };
+      for (const plan of plans) showValidation(plan, plan.job.sections);
+      if (plans.length && (preview || restore || stale || plans.some(plan => plan.conflicts.length))) {
+        showReview();
+        return;
+      }
+      const error = plans.flatMap(plan => plan.errors)[0];
+      if (error) throw Error(error);
+      if (plans.some(plan => plan.deletes) && !window.confirm("حذف العناصر المحدّدة ونشر التغييرات؟")) {
+        finish();
+        return;
+      }
+      await publish();
+    } catch (error) { fail(error); }
+  }
 
-      const result = await request(contentsUrl(state.settings), {
-        method: "PUT",
-        headers: { "Content-Type": "application/vnd.github+json" },
-        body: JSON.stringify({
-          message: "تحديث إعدادات التطبيق عن بُعد",
-          content: encodeUtf8Base64(JSON.stringify(nextConfig, null, 2) + "\n"),
-          sha: state.sha,
-          branch: state.settings.branch,
-        }),
-      });
-      state.sha = publishedSha(result);
-      state.config = nextConfig;
-      state.newAnnouncementId = null;
-      renderConfig(nextConfig);
-      showToast(`تم نشر الإعدادات بنجاح — ${new Date().toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" })}`, false, result.commit?.html_url);
+  // The sole configuration writer. Modal confirmation consumes the already
+  // serialized request, including its SHA, without rereading form or network.
+  async function publish() {
+    if (!pending || pending.sending || pending.plans.some(plan => plan.errors.length ||
+        plan.conflicts.some(entry => !plan.job.decisions.has(entry.path)))) return;
+    pending.sending = true;
+    if (review.open) review.close();
+    const { plans, sections, restore } = pending;
+    let written = false;
+    try {
+      for (const { job, value, body, changes, conflicts, originalKey: rowKey } of plans) {
+        // Commit the user's resolutions locally at confirmation. A second
+        // writer may still invalidate the SHA before GitHub accepts the PUT.
+        if (conflicts.length && !restore) {
+          if (job.audio) {
+            catalog.base = job.remote;
+            catalog.items = structuredClone(value);
+            element("catalog-audio-list").replaceChildren();
+            catalog.items.forEach((item, i) => {
+              originalKeys.set(item, rowKey(value[i]));
+              appendAudioRow(item);
+            });
+          } else {
+            const refreshed = AdminMerge.refresh(state.config, collectConfig(), job.remote, job.sections, value);
+            state.config = refreshed.base;
+            state.draft = refreshed.form;
+            if (job.file && value.splash?.videoUrl !== job.videoPath) setValue("splash-file", "");
+            renderConfig();
+          }
+        }
+        let sha = job.sha;
+        if (changes.length) {
+          if (job.file && value.splash?.videoUrl === job.videoPath) {
+            await uploadContentsFile(job.videoPath, job.file, "splash-status", splashLimit, true);
+            setValue("splash-file", "");
+            setValue("splash-url", job.videoPath);
+            write(state.draft, "splash.videoUrl", job.videoPath);
+          }
+          const result = await request(contentsUrl(state.settings, job.path), {
+            method: "PUT", headers: { "Content-Type": "application/json" }, body,
+          });
+          sha = publishedSha(result);
+          written = true;
+        }
+        if (job.audio) renderCatalog(value, sha);
+        else {
+          const refreshed = AdminMerge.refresh(state.config, collectConfig(), value, job.sections, value, restore);
+          state.config = refreshed.base;
+          state.draft = refreshed.form;
+          if (job.sections.includes("daily")) removedDaily = false;
+          if (job.sections.includes("splash")) setValue("splash-file", "");
+          renderConfig();
+        }
+      }
+      showToast(written ? "تم النشر بنجاح." : "لا توجد تغييرات للنشر.");
+      finish();
     } catch (error) {
-      if (error.status === 403) element("connection-badge").classList.add("is-offline");
-      showToast(error.message, true);
-    } finally {
-      setEditorBusy(false);
-      updateDirty();
+      if (error.stale) {
+        // A stale conditional write can only lead to a new review, never a retry.
+        await prepare(sections, true, restore, true);
+      } else fail(written ? Error("نُشر جزء من التغييرات. " + error.message) : error);
     }
   }
+
+  element("confirm-publish").addEventListener("click", publish);
+  element("cancel-publish").addEventListener("click", finish);
+  review.addEventListener("cancel", event => { event.preventDefault(); finish(); });
+
+  const backup = element("backup-text");
+  const backupError = error => setStatus("backup-status", error.message, "error");
+  backup.addEventListener("paste", event => {
+    if (!event.clipboardData) return;
+    const text = backup.value.slice(0, backup.selectionStart) +
+      event.clipboardData.getData("text/plain") + backup.value.slice(backup.selectionEnd);
+    if (new TextEncoder().encode(text).length > AdminSchema.limit) {
+      event.preventDefault();
+      backupError(Error("الحد الأقصى للنسخة 1 MB."));
+    }
+  });
+  function checkedBackup(text) {
+    const value = AdminSchema.parse(text);
+    if (text.includes(state.settings.token)) throw Error("تعذّر تصدير نسخة تحتوي على المفتاح.");
+    return value;
+  }
+  if (window.showSaveFilePicker) {
+    element("backup-save").hidden = false;
+    element("backup-save").addEventListener("click", async () => {
+      try {
+        const text = backup.value;
+        checkedBackup(text);
+        const handle = await window.showSaveFilePicker({ suggestedName: "admin-backup.json" });
+        const file = await handle.createWritable();
+        await file.write(text);
+        await file.close();
+        setStatus("backup-status", "اكتملت كتابة ملف النسخة.");
+      } catch (error) {
+        if (error.name !== "AbortError") backupError(error);
+      }
+    });
+  }
+  element("backup-export").addEventListener("click", async () => {
+    setEditorBusy(true);
+    element("toast").hidden = true;
+    try {
+      const { value } = await getConfig();
+      const text = AdminSchema.backup(value);
+      checkedBackup(text);
+      backup.value = text;
+      setStatus("backup-status", "النص جاهز للنسخ اليدوي.");
+    } catch (error) { backupError(error); }
+    finally { setEditorBusy(false); }
+  });
+  element("backup-copy").addEventListener("click", async () => {
+    try {
+      if (backup.value.includes(state.settings.token)) return backupError(Error("لا يمكن نسخ المفتاح."));
+      await navigator.clipboard.writeText(backup.value);
+      setStatus("backup-status", "نُسخ النص إلى الحافظة.");
+    } catch {
+      backup.select();
+      setStatus("backup-status", "انسخ النص المحدّد يدويًا.");
+    }
+  });
+  element("backup-file").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    setEditorBusy(true);
+    try {
+      if (file.size > AdminSchema.limit) throw Error("الحد الأقصى للنسخة 1 MB.");
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      checkedBackup(text);
+      backup.value = text;
+      setStatus("backup-status", "راجع النص ثم اختر معاينة الاستعادة.");
+    } catch (error) { backupError(error); }
+    finally { setEditorBusy(false); }
+  });
+  element("restore").addEventListener("click", () => {
+    try {
+      const data = checkedBackup(backup.value);
+      const sections = AdminSchema.restorable.filter(f => Object.hasOwn(data, f.path.split(".")[0])).map(f => f.section);
+      if (!sections.length) throw Error("لا توجد أقسام قابلة للاستعادة.");
+      setStatus("backup-status", "");
+      prepare(sections, true, data);
+    } catch (error) { backupError(error); }
+  });
 
   function setStatus(target, message, kind = "") {
     const status = element(target);
@@ -1003,6 +1190,7 @@
   }
 
   async function uploadContentsFile(path, file, statusId, maximumBytes, usePath = false) {
+    if (path === CONFIG_PATH) throw Error("استخدم حفظ الإعدادات.");
     if (!file) throw new Error("اختر ملفاً أولاً.");
     if (maximumBytes && file.size > maximumBytes) throw new Error("حجم الملف يتجاوز الحد المسموح.");
     const dataUrl = await readFileAsDataUrl(file);
@@ -1019,7 +1207,7 @@
       }),
     });
     const url = usePath && result?.content?.path === path ? path : result?.content?.download_url;
-    if (!url) throw new Error("تم الرفع لكن GitHub لم يُرجع رابط تنزيل صالحاً.");
+    if (!(usePath && url === path) && !httpsUrl(url)) throw new Error("تم الرفع لكن GitHub لم يُرجع رابط تنزيل صالحاً.");
     if (statusId) setStatus(statusId, "اكتمل الرفع.", "success");
     return url;
   }
@@ -1070,12 +1258,14 @@
   async function uploadNewBook() {
     const button = element("upload-book-button");
     const file = element("book-json-file").files[0];
-    const title = element("book-title").value.trim();
+    const title = element("book-title").value;
     const status = element("book-upload-status");
-    if (!file || !title) {
+    if (!file || !title.trim()) {
       setStatus("book-upload-status", "اختر ملف JSON وأدخل عنوان الكتاب.", "error");
       return;
     }
+    const cover = element("book-cover-url").value;
+    if (cover && !httpsUrl(cover)) return setStatus("book-upload-status", "أدخل رابط غلاف https:// صالحًا.", "error");
     if (!/\.json$/i.test(file.name)) {
       setStatus("book-upload-status", "الملف يجب أن يكون بصيغة .json فقط.", "error");
       return;
@@ -1091,7 +1281,7 @@
       const bookText = await file.text();
       let bookData;
       try {
-        bookData = JSON.parse(bookText);
+        bookData = AdminSchema.checkKeys(JSON.parse(bookText));
       } catch {
         throw new Error("ملف الكتاب لا يحتوي على JSON صالح.");
       }
@@ -1106,9 +1296,9 @@
       setStatus("book-upload-status", "جارٍ إضافة الكتاب إلى الفهرس…");
       const entry = {
         title,
-        author: element("book-author").value.trim(),
-        category: element("book-category").value.trim(),
-        cover: element("book-cover-url").value.trim(),
+        author: element("book-author").value,
+        category: element("book-category").value,
+        cover,
         file: `./${path}`,
         json_url: `./${path}`,
         total_pages: bookData.pages.length,
@@ -1132,8 +1322,8 @@
 
   function addTitleToList(inputId, key, hostId) {
     const input = element(inputId);
-    const title = input.value.trim();
-    if (!title) return;
+    const title = input.value;
+    if (!title.trim()) return;
     if (!state.editors[key].includes(title)) state.editors[key].push(title);
     input.value = "";
     renderStringList(key, hostId);
@@ -1204,14 +1394,16 @@
     }
   });
   element("stats-refresh").addEventListener("click", () => loadLiveStats(element("analytics-firebase-db-url").value.trim()));
-  element("publish-top").addEventListener("click", publish);
-  element("publish-bottom").addEventListener("click", publish);
+  const tabSections = () => [...form.querySelectorAll(".tab-panel.active [data-section]")].map(card => card.dataset.section);
+  publishButtons.forEach(button => button.addEventListener("click", () => prepare(tabSections())));
+  element("preview-changes").addEventListener("click", () => prepare(tabSections(), true));
   element("logout-button").addEventListener("click", logout);
   element("locked-logout").addEventListener("click", logout);
   element("new-announcement").addEventListener("click", () => {
     if (!state.config) return;
-    state.newAnnouncementId = `ann-${Date.now()}`;
-    element("announcement-id").textContent = state.newAnnouncementId;
+    const id = `ann-${Date.now()}`;
+    write(state.draft, "announcement.id", id);
+    element("announcement-id").textContent = id;
     showToast("تم إنشاء معرّف جديد؛ سيظهر الإعلان للجميع بعد النشر.");
   });
   element("add-daily-hadith").addEventListener("click", () => {
@@ -1219,19 +1411,17 @@
     renderDailyHadiths();
   });
   element("save-cover-override").addEventListener("click", () => {
-    const title = element("cover-title").value.trim();
-    const url = element("cover-url").value.trim();
-    const displayTitle = element("book-title-override").value.trim();
+    const title = element("cover-title").value;
+    const url = element("cover-url").value;
+    const displayTitle = element("book-title-override").value;
+    if (AdminSchema.unsafe(title) || !title.trim()) return showToast("عنوان الكتاب غير صالح.", true);
+    if (url && !httpsUrl(url)) return showToast("رابط الغلاف غير صالح. استخدم https://", true);
     if (!title || (!url && !displayTitle)) {
       showToast("أدخل عنوان الكتاب ورابط الغلاف أو اسماً جديداً.", true);
       return;
     }
-    const previousCover = matchingBookOverride(state.editors.covers, title);
-    const previousTitle = matchingBookOverride(state.editors.titles, title);
-    removeMatchingBookOverride(state.editors.covers, title);
-    removeMatchingBookOverride(state.editors.titles, title);
-    if (url || previousCover) state.editors.covers[title] = url || previousCover;
-    if (displayTitle || previousTitle) state.editors.titles[title] = displayTitle || previousTitle;
+    if (url) setBookOverride(state.editors.covers, title, url);
+    if (displayTitle) setBookOverride(state.editors.titles, title, displayTitle);
     element("cover-title").value = "";
     element("cover-url").value = "";
     element("book-title-override").value = "";
@@ -1261,9 +1451,5 @@
     }
   });
   element("upload-book-button").addEventListener("click", uploadNewBook);
-  element("announcement-button-url").addEventListener("blur", event => {
-    event.target.value = stripMarkdownUrl(event.target.value);
-  });
-
   initialize();
 })();

@@ -35,7 +35,7 @@
           <span class="button-label">اتصال آمن</span><span class="spinner" aria-hidden="true"></span>
         </button>
       </form>
-      <p class="privacy-note">◈ لا يُضمّن المفتاح في ملفات التطبيق أو المستودع.</p>
+      <p class="privacy-note">لا يُضمّن المفتاح في ملفات التطبيق أو المستودع.</p>
     </section>
 
     <section id="lock-screen" class="login-screen" aria-labelledby="lock-title" hidden>
@@ -61,22 +61,28 @@
         </div>
         <div class="top-actions">
           <span id="connection-badge" class="connection-badge"><span class="connection-dot"></span><span>متصل</span></span>
-          <button id="refresh-button" class="button button-outline button-small" type="button">↻ تحديث</button>
+          <button id="refresh-button" class="button button-outline button-small" type="button">تحديث</button>
           <button id="logout-button" class="button button-quiet button-small" type="button">خروج</button>
         </div>
       </header>
 
       <div class="dashboard-heading">
         <div><p class="eyebrow">تحكم مباشر وآمن</p><h2 id="active-tab-title">الرئيسية</h2><p id="last-updated" class="muted small">جارٍ تحميل الإعدادات…</p></div>
-        <button id="publish-top" class="button button-gold publish-top" type="button"><span class="button-label">نشر التغييرات فوراً</span><span class="spinner" aria-hidden="true"></span></button>
+        <button id="publish-top" class="button button-gold publish-top" type="button"><span class="button-label">حفظ التبويب</span><span class="spinner" aria-hidden="true"></span></button>
       </div>
 
+      <div class="admin-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+        <input type="search" id="admin-search" aria-label="بحث في الإعدادات" placeholder="ابحث في جميع الإعدادات…" autocomplete="off">
+        <span id="search-count" role="status"></span>
+      </div>
+      <p id="validation" class="field-note" role="status" hidden></p>
       <form id="config-form" novalidate>
         <section class="tab-panel active" data-panel="home" aria-label="الرئيسية">
           <section class="control-card stats-card">
             <div class="card-heading compact-heading">
               <div><p class="eyebrow">متابعة مباشرة</p><h2>إحصائيات التطبيق والزوار</h2></div>
-              <button id="stats-refresh" class="button button-outline button-small" type="button">↻ تحديث</button>
+              <button id="stats-refresh" class="button button-outline button-small" type="button">تحديث</button>
             </div>
             <div class="card-content">
               <p id="stats-status" class="field-note" role="status" aria-live="polite">جارٍ تحميل الإحصائيات…</p>
@@ -90,7 +96,7 @@
 
           <section class="control-card">
             <div class="card-heading">
-              <div class="section-icon">◉</div><div><p class="eyebrow">حالة التطبيق</p><h2>نظرة سريعة</h2></div>
+              <div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg></div><div><p class="eyebrow">حالة التطبيق</p><h2>نظرة سريعة</h2></div>
             </div>
             <div class="card-content status-overview">
               <span class="status-chip"><i class="connection-dot"></i> متصل بالمستودع</span>
@@ -99,37 +105,37 @@
             </div>
           </section>
 
-          <section class="control-card maintenance-card">
+          <section class="control-card maintenance-card" data-section="maintenance">
             <div class="card-heading">
-              <div class="section-icon">!</div><div><p class="eyebrow">إيقاف مؤقت</p><h2>وضع الصيانة</h2></div>
+              <div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3Zm0 7v4m0 3v.1"/></svg></div><div><p class="eyebrow">إيقاف مؤقت</p><h2>وضع الصيانة</h2></div>
               <label class="switch" aria-label="تفعيل وضع الصيانة"><input id="maintenance-enabled" type="checkbox"><span class="switch-track"></span></label>
             </div>
             <div class="card-content">
               <p class="field-note">قفل التطبيق مؤقتاً أثناء الصيانة. استخدم المعاينة لتجاوز القفل.</p>
               <div class="field-grid">
-                <label>عنوان الصيانة<input id="maintenance-title" type="text" maxlength="180"></label>
-                <label>رسالة الصيانة<input id="maintenance-message" type="text" maxlength="500"></label>
+                <label>عنوان الصيانة<input id="maintenance-title" type="text"></label>
+                <label>رسالة الصيانة<input id="maintenance-message" type="text"></label>
               </div>
-              <a id="preview-link" class="text-link" href="../?adminBypass=1" target="_blank" rel="noopener noreferrer">↗ معاينة الموقع مع تجاوز الصيانة</a>
+              <a id="preview-link" class="text-link" href="../?adminBypass=1" target="_blank" rel="noopener noreferrer">معاينة الموقع مع تجاوز الصيانة</a>
             </div>
           </section>
         </section>
 
         <section class="tab-panel" data-panel="content" aria-label="المحتوى" hidden>
           <section class="control-card" id="push-card">
-            <div class="card-heading"><div class="section-icon">◉</div><div><p class="eyebrow">تنبيهات أندرويد</p><h2>إرسال إشعار للتطبيق</h2></div></div>
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4l-2 4zm6 3h4"/></svg></div><div><p class="eyebrow">تنبيهات أندرويد</p><h2>إرسال إشعار للتطبيق</h2></div></div>
             <div class="card-content">
               <label>العنوان<input id="push-title" maxlength="100"></label>
               <label>نص الإشعار<textarea id="push-body" rows="3" maxlength="440"></textarea></label>
-              <label>رابط الوجهة (اختياري)<input id="push-url" type="url" dir="ltr" placeholder="https://"></label>
+              <label>رابط الوجهة (اختياري)<input id="push-url" type="text" inputmode="url" dir="ltr" placeholder="https://"></label>
               <p class="field-note">يُرسل للمشتركين عبر GitHub Actions. يتطلّب صلاحية الكتابة في Actions وتهيئة Firebase.</p>
               <button id="send-push" class="button button-outline" type="button">إرسال إشعار للتطبيق</button>
               <p id="push-status" role="status" class="field-note upload-status"></p>
             </div>
           </section>
-          <section class="control-card" id="splash-card">
+          <section class="control-card" data-section="splash" id="splash-card">
             <div class="card-heading">
-              <div class="section-icon">▶</div><div><p class="eyebrow">واجهة القارئ</p><h2>شاشة الإطلاق (الفيديو الترحيبي)</h2></div>
+              <div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v18l15-9Z"/></svg></div><div><p class="eyebrow">واجهة القارئ</p><h2>شاشة الإطلاق (الفيديو الترحيبي)</h2></div>
               <label class="switch" aria-label="تفعيل شاشة الإطلاق"><input id="splash-enabled" type="checkbox"><span class="switch-track"></span></label>
             </div>
             <div class="card-content">
@@ -139,63 +145,63 @@
               <p id="splash-status" class="field-note upload-status" role="status">تُتخطّى شاشة الإطلاق إذا تُرك الرابط فارغًا. يُرفع الملف عند النشر.</p>
             </div>
           </section>
-          <section class="control-card announcement-card">
+          <section class="control-card announcement-card" data-section="announcement">
             <div class="card-heading">
-              <div class="section-icon">✦</div><div><p class="eyebrow">رسائل التطبيق</p><h2>بانر الإعلان والتنبيه</h2></div>
+              <div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v5h4l12 4V5L7 10Zm4 5 2 6h3l-2-5"/></svg></div><div><p class="eyebrow">رسائل التطبيق</p><h2>بانر الإعلان والتنبيه</h2></div>
               <label class="switch" aria-label="تفعيل بانر الإعلان"><input id="announcement-enabled" type="checkbox"><span class="switch-track"></span></label>
             </div>
             <div class="card-content">
               <div class="field-grid">
                 <label>نمط الإعلان<select id="announcement-style"><option value="gold">ذهبي فخم</option><option value="emerald">زمردي</option><option value="alert">تنبيه مهم</option></select></label>
-                <label>عنوان الإعلان<input id="announcement-title" type="text" maxlength="180"></label>
+                <label>عنوان الإعلان<input id="announcement-title" type="text"></label>
               </div>
-              <label>نص الإعلان<textarea id="announcement-text" rows="3" maxlength="1200"></textarea></label>
+              <label>نص الإعلان<textarea id="announcement-text" rows="3"></textarea></label>
               <div class="field-grid">
-                <label>نص الزر<input id="announcement-button-text" type="text" maxlength="100"></label>
-                <label>رابط الزر<input id="announcement-button-url" type="url" dir="ltr" placeholder="https://"></label>
+                <label>نص الزر<input id="announcement-button-text" type="text"></label>
+                <label>رابط الزر<input id="announcement-button-url" type="text" inputmode="url" dir="ltr" placeholder="https://"></label>
               </div>
               <label class="switch-row"><span>السماح بإخفاء الإعلان</span><span class="switch"><input id="announcement-dismissible" type="checkbox"><span class="switch-track"></span></span></label>
               <div class="inline-controls"><button id="new-announcement" class="button button-outline" type="button">توليد معرّف إعلان جديد</button><p class="field-note">المعرّف: <code id="announcement-id">—</code></p></div>
             </div>
           </section>
 
-          <section class="control-card">
+          <section class="control-card" data-section="pinned">
             <div class="card-heading">
-              <div class="section-icon">۞</div><div><p class="eyebrow">نور الرواية</p><h2>حديث اليوم المثبّت</h2></div>
+              <div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h14v15H6a2 2 0 0 0 0 4h14"/></svg></div><div><p class="eyebrow">نور الرواية</p><h2>حديث اليوم المثبّت</h2></div>
               <label class="switch" aria-label="تفعيل حديث اليوم"><input id="hadith-enabled" type="checkbox"><span class="switch-track"></span></label>
             </div>
             <div class="card-content">
-              <label>نص الحديث<textarea id="hadith-text" rows="4" maxlength="3000"></textarea></label>
-              <label>المصدر<input id="hadith-source" type="text" maxlength="240"></label>
+              <label>نص الحديث<textarea id="hadith-text" rows="4"></textarea></label>
+              <label>المصدر<input id="hadith-source" type="text"></label>
             </div>
           </section>
 
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">✧</div><div><p class="eyebrow">كلامكم نور</p><h2>إدارة الأحاديث المخصّصة</h2></div></div>
+          <section class="control-card" data-section="daily">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h12M4 19h9"/></svg></div><div><p class="eyebrow">كلامكم نور</p><h2>إدارة الأحاديث المخصّصة</h2></div></div>
             <div class="card-content">
               <p class="field-note">تُضاف هذه الروايات إلى مجموعة الإشراقات اليومية، ويمكن تعديلها أو حذفها قبل النشر.</p>
               <div id="daily-hadith-list" class="managed-list"></div>
-              <button id="add-daily-hadith" class="button button-outline" type="button">＋ إضافة رواية</button>
+              <button id="add-daily-hadith" class="button button-outline" type="button">إضافة رواية</button>
             </div>
           </section>
         </section>
 
         <section class="tab-panel" data-panel="library" aria-label="المكتبة" hidden>
-          <section class="control-card" id="catalog-audio-card">
-            <div class="card-heading"><div class="section-icon">♫</div><div><p class="eyebrow">مكتبة الاستماع</p><h2>الصوتيات</h2></div></div>
+          <section class="control-card" data-section="audio" id="catalog-audio-card">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 13h4v7H5a2 2 0 0 1-2-2Zm18 0h-4v7h2a2 2 0 0 0 2-2Z"/></svg></div><div><p class="eyebrow">مكتبة الاستماع</p><h2>الصوتيات</h2></div></div>
             <div class="card-content">
-              <p class="field-note">أضف رابط HTTPS خارجيًا مباشرًا لكل مقطع صوتي. تُحفظ تغييرات الفهرس عند النشر.</p>
+              <p class="field-note">أضف رابط HTTPS خارجيًا مباشرًا لكل مقطع صوتي. السلسلة / المجلد نص اختياري لتجميع المقاطع.</p>
               <div id="catalog-audio-list" class="managed-list"></div>
-              <button id="catalog-add" type="button" class="button button-outline" disabled>＋ إضافة مقطع</button>
+              <button id="catalog-add" type="button" class="button button-outline" disabled>إضافة مقطع</button>
               <p id="catalog-status" class="field-note upload-status" role="status"></p>
             </div>
           </section>
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">▣</div><div><p class="eyebrow">مظهر الرفوف</p><h2>تخصيص أغلفة الكتب</h2></div></div>
+          <section class="control-card" data-section="covers">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3ZM3 17l6-6 4 4 3-3 5 5M15 8h.1"/></svg></div><div><p class="eyebrow">مظهر الرفوف</p><h2>تخصيص أغلفة الكتب</h2></div></div>
             <div class="card-content">
               <div class="field-grid">
                 <label>عنوان الكتاب<input id="cover-title" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"></label>
-                <label>رابط الغلاف<input id="cover-url" type="url" dir="ltr" placeholder="https://"></label>
+                <label>رابط الغلاف<input id="cover-url" type="text" inputmode="url" dir="ltr" placeholder="https://"></label>
               </div>
               <label>الاسم الجديد للكتاب (اختياري)<input id="book-title-override" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"></label>
               <label>أو ارفع غلافاً من الهاتف<input id="cover-file" type="file" accept="image/*"><span id="cover-upload-status" class="field-note" role="status"></span></label>
@@ -206,19 +212,19 @@
             </div>
           </section>
 
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">★</div><div><p class="eyebrow">ترتيب الظهور</p><h2>الكتب المميّزة والمخفية</h2></div></div>
+          <section class="control-card" data-section="books">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4Z"/></svg></div><div><p class="eyebrow">ترتيب الظهور</p><h2>الكتب المميّزة والمخفية</h2></div></div>
             <div class="card-content">
               <div class="field-grid">
-                <div class="list-manager"><label for="featured-book-input">كتب مميّزة</label><div class="input-action"><input id="featured-book-input" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"><button id="add-featured-book" class="button button-outline" type="button">＋</button></div><div id="featured-book-list" class="chip-list"></div></div>
-                <div class="list-manager"><label for="hidden-book-input">كتب مخفية</label><div class="input-action"><input id="hidden-book-input" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"><button id="add-hidden-book" class="button button-outline" type="button">＋</button></div><div id="hidden-book-list" class="chip-list"></div></div>
+                <div class="list-manager"><label for="featured-book-input">كتب مميّزة</label><div class="input-action"><input id="featured-book-input" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"><button id="add-featured-book" class="button button-outline" type="button">إضافة</button></div><div id="featured-book-list" class="chip-list"></div></div>
+                <div class="list-manager"><label for="hidden-book-input">كتب مخفية</label><div class="input-action"><input id="hidden-book-input" type="text" maxlength="240" list="book-title-suggestions" autocomplete="off"><button id="add-hidden-book" class="button button-outline" type="button">إضافة</button></div><div id="hidden-book-list" class="chip-list"></div></div>
               </div>
               <p class="field-note">استخدم عنوان الكتاب كما يظهر في الفهرس للمطابقة الدقيقة.</p>
             </div>
           </section>
 
           <section class="control-card upload-book-card">
-            <div class="card-heading"><div class="section-icon">⬆</div><div><p class="eyebrow">إضافة إلى المكتبة</p><h2>إضافة كتاب جديد</h2></div></div>
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m-5-7 5-5 5 5M4 16v5h16v-5"/></svg></div><div><p class="eyebrow">إضافة إلى المكتبة</p><h2>إضافة كتاب جديد</h2></div></div>
             <div class="card-content">
               <p class="field-note">ملف JSON واحد فقط، بحد أقصى 20 MB. سيُرفع إلى data/books ويُضاف إلى الفهرس الأساسي.</p>
               <label>ملف الكتاب (.json)<input id="book-json-file" type="file" accept=".json,application/json"></label>
@@ -228,7 +234,7 @@
               </div>
               <div class="field-grid">
                 <label>التصنيف<input id="book-category" type="text" maxlength="120"></label>
-                <label>رابط الغلاف — اختياري<input id="book-cover-url" type="url" dir="ltr"></label>
+                <label>رابط الغلاف — اختياري<input id="book-cover-url" type="text" inputmode="url" dir="ltr"></label>
               </div>
               <p id="book-upload-status" class="field-note upload-status" role="status" aria-live="polite"></p>
               <button id="upload-book-button" class="button button-gold" type="button"><span class="button-label">رفع الكتاب وإضافته للفهرس</span><span class="spinner"></span></button>
@@ -237,58 +243,85 @@
         </section>
 
         <section class="tab-panel" data-panel="system" aria-label="النظام" hidden>
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">◈</div><div><p class="eyebrow">الهوية</p><h2>هوية الموقع والقناة</h2></div></div>
+          <section class="control-card" data-section="branding">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4ZM8 9h8m-8 5h4"/></svg></div><div><p class="eyebrow">الهوية</p><h2>هوية الموقع والقناة</h2></div></div>
             <div class="card-content">
               <div class="field-grid">
-                <label>عنوان الموقع<input id="branding-header-title" type="text" maxlength="180"></label>
-                <label>العنوان الفرعي<input id="branding-header-subtitle" type="text" maxlength="180"></label>
-                <label>اسم القناة<input id="branding-channel-name" type="text" maxlength="120"></label>
-                <label>رابط القناة<input id="branding-channel-url" type="url" dir="ltr" placeholder="https://"></label>
+                <label>عنوان الموقع<input id="branding-header-title" type="text"></label>
+                <label>العنوان الفرعي<input id="branding-header-subtitle" type="text"></label>
+                <label>اسم القناة<input id="branding-channel-name" type="text"></label>
+                <label>رابط القناة<input id="branding-channel-url" type="text" inputmode="url" dir="ltr" placeholder="https://"></label>
               </div>
             </div>
           </section>
 
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">◉</div><div><p class="eyebrow">إتاحة المزايا</p><h2>مفاتيح الميزات</h2></div></div>
+          <section class="control-card" data-section="features">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M13 5h4v4h-4ZM7 15h4v4H7Z"/></svg></div><div><p class="eyebrow">إتاحة المزايا</p><h2>مفاتيح الميزات</h2></div></div>
             <div class="card-content">
               <label class="switch-row feature-toggle"><span><strong>استوديو بطاقات الحديث</strong><small>إنشاء بطاقات الأحاديث</small></span><span class="switch"><input id="studio-enabled" type="checkbox"><span class="switch-track"></span></span></label>
-              <label class="switch-row feature-toggle"><span><strong>حفظ الكتب دون إنترنت</strong><small>التخزين المحلي للقراءة لاحقاً</small></span><span class="switch"><input id="offline-save-enabled" type="checkbox"><span class="switch-track"></span></span></label>
+              <label class="switch-row feature-toggle"><span><strong>القراءة بدون إنترنت</strong><small>تنزيل كتب محدّدة فقط. يبقى تنزيل الكل معطّلًا دائمًا (allowAll = false).</small></span><span class="switch"><input id="downloads-enabled" type="checkbox"><span class="switch-track"></span></span></label>
+              <label class="switch-row feature-toggle"><span><strong>حفظ الكتب دون إنترنت</strong><small>خيار قديم لا يتحكّم في تنزيل الكتب</small></span><span class="switch"><input id="offline-save-enabled" type="checkbox"><span class="switch-track"></span></span></label>
             </div>
           </section>
 
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">⬆</div><div><p class="eyebrow">توزيع الإصدارات</p><h2>تحديثات APK</h2></div></div>
+          <section class="control-card" data-section="updates">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></div><div><p class="eyebrow">توزيع الإصدارات</p><h2>تحديثات APK</h2></div></div>
             <div class="card-content field-grid">
               <label>أدنى إصدار مطلوب<input id="min-app-version" type="text" inputmode="decimal" placeholder="1.0.0" dir="ltr"></label>
-              <label>رابط أحدث APK<input id="update-url" type="url" dir="ltr" placeholder="https://"></label>
+              <label>رابط أحدث APK<input id="update-url" type="text" inputmode="url" dir="ltr" placeholder="https://"></label>
             </div>
           </section>
 
-          <section class="control-card">
-            <div class="card-heading"><div class="section-icon">◎</div><div><p class="eyebrow">قياس الاستخدام</p><h2>Analytics</h2></div></div>
+          <section class="control-card" data-section="analytics">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9m8 11V4m8 16v-6"/></svg></div><div><p class="eyebrow">قياس الاستخدام</p><h2>Analytics</h2></div></div>
             <div class="card-content field-grid">
-              <label>GA4 Measurement ID<input id="analytics-ga-measurement-id" type="text" maxlength="32" dir="ltr" placeholder="G-XXXXXXXX"></label>
-              <label>Firebase Realtime Database URL<input id="analytics-firebase-db-url" type="url" dir="ltr" placeholder="https://example-default-rtdb.firebaseio.com"></label>
+              <label>GA4 Measurement ID<input id="analytics-ga-measurement-id" type="text" dir="ltr" placeholder="G-XXXXXXXX"></label>
+              <label>Firebase Realtime Database URL<input id="analytics-firebase-db-url" type="text" inputmode="url" dir="ltr" placeholder="https://example-default-rtdb.firebaseio.com"></label>
+            </div>
+          </section>
+          <section class="control-card" id="backup-card">
+            <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3Zm2 5v12h14V9m-9 4h4"/></svg></div><div><p class="eyebrow">إعدادات GitHub</p><h2>النسخ الاحتياطي والاستعادة</h2></div></div>
+            <div class="card-content">
+              <p class="field-note">أنشئ نسخة من الإعدادات المنشورة وانسخ النص يدويًا، أو الصق نسخة لمراجعتها. لا تشمل النسخة المفتاح أو الإعلانات أو الإشعارات أو Analytics أو فهرس الصوتيات المنفصل.</p>
+              <button type="button" class="button button-outline" id="backup-export">إنشاء نسخة نصية</button>
+              <label>نص النسخة (JSON حتى 1 MB)<textarea id="backup-text" rows="6" dir="ltr" spellcheck="false" autocomplete="off"></textarea></label>
+              <button type="button" class="button button-quiet" id="backup-copy">نسخ إلى الحافظة</button>
+              <button type="button" class="button button-quiet" id="backup-save" hidden>حفظ النص في ملف</button>
+              <label>أو اختر ملف نسخة<input type="file" id="backup-file" accept=".json,application/json"></label>
+              <p class="field-note">تحلّ الأقسام الواردة محلّ إعداداتها المنشورة. راجع التغييرات قبل التأكيد.</p>
+              <button type="button" class="button button-gold" id="restore">معاينة الاستعادة</button>
+              <p id="backup-status" class="field-note upload-status" role="status"></p>
             </div>
           </section>
         </section>
       </form>
-      <footer class="dashboard-footer"><span class="connection-dot"></span> تغييراتك لا تصبح مباشرة حتى تضغط على النشر.</footer>
+      <footer class="dashboard-footer"><span class="connection-dot"></span> يحفظ زر التبويب تغييرات هذا التبويب فقط.</footer>
     </section>
   </main>
 
+  <dialog id="review" aria-labelledby="review-title">
+    <h2 id="review-title"></h2>
+    <div id="diff"></div>
+    <p id="review-status" role="alert"></p>
+    <div class="review-actions">
+      <button type="button" class="button button-gold" id="confirm-publish">تأكيد النشر</button>
+      <button type="button" class="button button-quiet" id="cancel-publish">إلغاء</button>
+    </div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="bottom-publish" class="bottom-publish" hidden>
     <span id="unsaved" class="dirty-label" role="status" hidden>تغييرات لم تُنشر</span>
-    <button id="publish-bottom" class="button button-gold button-wide" type="button"><span class="button-label">نشر التغييرات فوراً</span><span class="spinner"></span></button>
+    <button id="preview-changes" type="button" class="button button-outline">معاينة التغييرات</button>
+    <button id="publish-bottom" class="button button-gold button-wide" type="button"><span class="button-label">حفظ التبويب</span><span class="spinner"></span></button>
   </div>
   <nav id="bottom-nav" class="bottom-nav" aria-label="أقسام لوحة الإدارة" hidden>
-    <button type="button" class="tab-button active" data-tab="home" aria-current="page"><span>⌂</span><small>الرئيسية</small></button>
-    <button type="button" class="tab-button" data-tab="content"><span>✦</span><small>المحتوى</small></button>
-    <button type="button" class="tab-button" data-tab="library"><span>▤</span><small>المكتبة</small></button>
-    <button type="button" class="tab-button" data-tab="system"><span>⚙</span><small>النظام</small></button>
+    <button type="button" class="tab-button active" data-tab="home" aria-current="page"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v10h-6v-7H9v7H3Z"/></svg></span><small>الرئيسية</small></button>
+    <button type="button" class="tab-button" data-tab="content"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5Zm4 5h6m-6 4h6m-6 4h4"/></svg></span><small>المحتوى</small></button>
+    <button type="button" class="tab-button" data-tab="library"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16m5-15 6 14"/></svg></span><small>المكتبة</small></button>
+    <button type="button" class="tab-button" data-tab="system"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M13 5h4v4h-4ZM7 15h4v4H7Z"/></svg></span><small>النظام</small></button>
   </nav>
+  <script src="./config-schema.js" defer></script>
+  <script src="./config-merge.js" defer></script>
   <script src="./admin.js" defer></script>
 </body>
 </html>

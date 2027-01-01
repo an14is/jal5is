@@ -1361,13 +1361,14 @@ async function admin(browser) {
     const written = [];
     const requests = [];
     let conflict = true;
+    let current = config, sha = "config-1";
     const meta = (value, sha) => ({ sha, encoding: 'base64', content: Buffer.from(JSON.stringify(value)).toString('base64') });
     await page.route('https://api.github.com/**', async route => {
         const req = route.request();
         const url = new URL(req.url());
         const file = url.pathname.split('/contents/')[1];
         if (req.method() === 'GET') {
-            if (file === 'remote-config.json') return route.fulfill({ json: meta(config, 'config-1') });
+            if (file === 'remote-config.json') return route.fulfill({ json: meta(current, sha) });
             if (file === 'data/audio.json') return route.fulfill({ json: meta([], 'catalog-1') });
             if (file === 'manifest.json') return route.fulfill({ json: { encoding: 'none', sha: 'manifest-1' } });
             if (url.pathname.endsWith('/git/blobs/manifest-1')) return route.fulfill({ json: { books: {} } });
@@ -1381,6 +1382,10 @@ async function admin(browser) {
         if (file === 'remote-config.json' && conflict) {
             conflict = false;
             return route.fulfill({ status: 409, json: {} });
+        }
+        if (file === 'remote-config.json') {
+            current = JSON.parse(Buffer.from(data.content, 'base64'));
+            sha = file + '-2';
         }
         return route.fulfill({ json: { content: { path: file, sha: file + '-2' } } });
     });
@@ -1396,8 +1401,8 @@ async function admin(browser) {
     await page.click('#catalog-audio-card .card-toggle');
     await page.click('#catalog-add');
     await page.locator('.catalog-row input').first().fill('عنوان');
-    await page.getByLabel('السلسلة (اختياري)').fill('دروس');
-    await page.fill('.catalog-row input[type=url]', 'https://example.org/speech.mp3');
+    await page.getByLabel('السلسلة / المجلد (اختياري)').fill('دروس');
+    await page.fill('.catalog-row input[inputmode=url]', 'https://example.org/speech.mp3');
     await page.click('#publish-bottom');
     await page.waitForFunction(() => !document.getElementById('publish-bottom').disabled);
     assert.deepEqual(written.map(row => [row.file, row.sha]), [['data/audio.json', 'catalog-1']]);
@@ -1414,9 +1419,9 @@ async function admin(browser) {
     assert.equal(written.length, 1);
     await page.setInputFiles('#splash-file', path.resolve(root, video.videoUrl));
     await page.click('#publish-bottom');
-    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('تعارض'));
+    await page.waitForSelector('#review[open]');
     assert.equal(await page.isVisible('#unsaved'), true);
-    await page.click('#publish-bottom');
+    await page.click('#confirm-publish');
     await page.waitForSelector('#unsaved', { state: 'hidden' });
     assert.equal(written.length, 4);
     assert.match(written[1].file, /^assets\/splash\/[\da-f-]+\.mp4$/);

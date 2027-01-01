@@ -67,7 +67,9 @@
   },
   "designTokens": {},
   "uiSizes": {},
-  "uiLabels": {},
+  "uiLabels": {
+    "selectionCard": "صمم"
+  },
   "uiVisibility": {},
   "policiesAndAbout": {},
   "audioUiConfig": {

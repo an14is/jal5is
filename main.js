@@ -1336,11 +1336,20 @@ async function readBookData(id, signal) {
 // a volume change must not paint the previous book's state on the new one.
 const refreshOfflineButton = (() => {
     const button = document.getElementById('saveOffline');
-    const label = button.querySelector('span');
-    const icon = button.querySelector('path');
     const status = document.getElementById('offlineStatus');
-    const downloadIcon = icon.getAttribute('d');
-    let sequence = 0, reset, pending;
+    let sequence = 0, reset, statusReset, pending;
+    const labels = {
+        unsaved: 'حفظ بدون إنترنت',
+        saving: 'جارٍ الحفظ...',
+        saved: 'محفوظ بدون إنترنت',
+        confirming: 'اضغط مجدداً للحذف',
+        deleting: 'جارٍ الحذف...'
+    };
+    const showStatus = (message, duration = 3500) => {
+        clearTimeout(statusReset);
+        status.textContent = message;
+        if (duration > 0) statusReset = setTimeout(() => { status.textContent = ''; }, duration);
+    };
     const failed = error => ['QuotaExceededError', 'UnknownError'].includes(error.name)
         ? 'مساحة التخزين ممتلئة — احذف بعض الكتب المحفوظة'
         : 'تعذّر الحفظ — تحقق من الاتصال';
@@ -1350,19 +1359,21 @@ const refreshOfflineButton = (() => {
         const token = ++sequence;
         const current = () => token === sequence && currentBookId === id;
         clearTimeout(reset);
+        clearTimeout(statusReset);
         button.hidden = true;
         button.disabled = true;
         status.textContent = '';
         if (!id || !OfflineStore.enabled(await window.readerConfigRequest) || !current()) return;
         button.hidden = false;
         button.dataset.book = id;
-        const paint = (saved, message = '') => {
-            icon.setAttribute('d', saved ? 'M4 12l5 5L20 6' : downloadIcon);
-            label.textContent = message || (saved ? 'محفوظ بدون إنترنت' : 'حفظ بدون إنترنت');
+        const paint = (saved, state = saved ? 'saved' : 'unsaved') => {
+            button.dataset.state = state;
             button.dataset.saved = String(saved);
+            button.setAttribute('aria-label', labels[state]);
+            button.title = labels[state];
         };
         paint(false);
-        if (pending?.id === id) return paint(false, 'جارٍ الحفظ...');
+        if (pending?.id === id) return paint(false, 'saving');
         let books, book, saved = false;
         try {
             books = await readerCatalog();
@@ -1377,7 +1388,7 @@ const refreshOfflineButton = (() => {
                 saved = OfflineStore.complete(book, state, present);
             }
         } catch (error) {
-            if (current()) status.textContent = failed(error);
+            if (current()) showStatus(failed(error));
         }
         if (!current()) return;
         paint(saved);
@@ -1388,7 +1399,8 @@ const refreshOfflineButton = (() => {
             if (!book) return refresh();
             if (saved && !confirming) {
                 confirming = true;
-                paint(true, 'اضغط مجدداً للحذف');
+                paint(true, 'confirming');
+                showStatus(labels.confirming);
                 reset = setTimeout(() => {
                     confirming = false;
                     if (current()) paint(true);
@@ -1398,8 +1410,11 @@ const refreshOfflineButton = (() => {
             clearTimeout(reset);
             confirming = false;
             button.disabled = true;
-            status.textContent = '';
-            paint(saved, saved ? 'جارٍ الحذف...' : 'جارٍ الحفظ...');
+            clearTimeout(statusReset);
+            const wasSaved = saved;
+            paint(saved, saved ? 'deleting' : 'saving');
+            showStatus(labels[saved ? 'deleting' : 'saving'], 0);
+            let operationError = false, operationCompleted = false;
             const operation = { id, controller: new AbortController() };
             pending = operation;
             try {
@@ -1415,16 +1430,21 @@ const refreshOfflineButton = (() => {
                     saved = OfflineStore.complete(book, state, present);
                     savedVolumes = OfflineStore.savedIds(books, state, present);
                     processAndRenderBooks(allBooksManifest);
+                    operationCompleted = true;
                 }, () => {
-                    if (current()) status.textContent = 'تُدار التحميلات في صفحة أخرى.';
+                    if (current()) showStatus('تُدار التحميلات في صفحة أخرى.');
                 });
             } catch (error) {
-                if (current()) status.textContent = saved ? 'تعذّر الحذف — أعد المحاولة' : failed(error);
+                operationError = true;
+                if (current()) showStatus(saved ? 'تعذّر الحذف — أعد المحاولة' : failed(error));
             } finally {
                 if (pending === operation) pending = null;
                 if (current()) {
                     paint(saved);
                     button.disabled = false;
+                    if (!operationError && operationCompleted) {
+                        showStatus(wasSaved ? 'حُذف الكتاب المحفوظ' : 'تم الحفظ بدون إنترنت');
+                    }
                 } else if (currentBookId === id) refresh();
             }
         };

@@ -51,7 +51,7 @@ const sheet = document.getElementById('sheet');
 const guide = document.getElementById('guide');
 const about = document.getElementById('aboutText');
 const replay = document.getElementById('replayTour');
-let config = saved('jal5is_remote_config_cache');
+let config = OfflineStore.cachedConfig();
 let currentPage;
 
 function renderConfig() {
@@ -76,15 +76,10 @@ document.getElementById('closeSheet').onclick = () => sheet.close();
 
 renderConfig();
 // Read settings without starting reader services. Leave reader startup and analytics on index.
-const controller = new AbortController();
-const timeout = setTimeout(() => controller.abort(), 5000);
-const configReady = fetch('./remote-config.json', { cache: 'no-store', signal: controller.signal })
-    .then(response => response.ok ? response.json() : null)
-    .then(data => {
-        if (data) config = data;
-        renderConfig();
-    }).catch(() => { /* Keep the reader's last config or the built-in defaults. */ })
-    .finally(() => clearTimeout(timeout));
+const configReady = OfflineStore.loadConfig().then(data => {
+    config = data;
+    renderConfig();
+});
 
 replay.onclick = async () => {
     const error = document.getElementById('tourError');

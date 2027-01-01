@@ -227,7 +227,7 @@ async function watchStorage(page) {
 
 async function settings(browser) {
     const ui = ['settings.html', 'settings.css', 'settings.js', 'tour.js', 'offline.js', 'index.html', 'main.js',
-        'style.css', 'remote-control.js', 'reader-media.js'].map(name => fs.readFileSync(path.join(root, name), 'utf8'));
+        'style.css', 'remote-control.js', 'reader-media.js', 'offline-store.js'].map(name => fs.readFileSync(path.join(root, name), 'utf8'));
     assert.doesNotMatch(ui.join('\n'), /[\p{Extended_Pictographic}\u2605\u2606\u2722-\u274b]|sparkle|fa-star|microphone/iu);
     assert.doesNotMatch(ui.slice(0, 5).join('\n'), /backdrop-filter|innerHTML/i);
     const page = await makePage(browser);
@@ -305,9 +305,10 @@ async function tour(browser) {
         ['VIDEO', 'BUTTON', 'SPAN', 'BUTTON']);
     assert.equal(await page.locator('#welcomeTour, #sheet, #dynamicBooksContainer .book-card').count(), 0);
     assert.deepEqual(requests, []);
+    await page.evaluate(() => { window.tourStart = readerSplashDone.then(() => performance.now()); });
     await page.click('#launchSkip');
     await page.waitForSelector('#launchScreen', { state: 'detached' });
-    const ended = await page.evaluate(() => performance.now());
+    const ended = await page.evaluate(() => tourStart);
     const title = page.locator('#welcomeTour[open] h2');
     await title.waitFor();
     assert.ok(await page.evaluate(() => performance.getEntriesByType('resource')
@@ -519,7 +520,7 @@ async function resumeSafety(browser) {
     await rows.first().locator('button').click();
     await page.getByText('جارٍ التحميل...').waitFor();
     await page.evaluate(() => failPlay(new Error('Playback failed')));
-    await page.getByText('تعذّر التشغيل').waitFor();
+    await page.getByText('يتطلب اتصالاً بالإنترنت لتشغيل الصوت').waitFor();
     await page.evaluate(() => {
         const audio = document.querySelector('audio');
         delete audio.play;
@@ -756,6 +757,35 @@ async function offlinePicker(browser) {
     console.log('PASS lazy inline picker, category and book order, filtering, selection, themes, empty and legacy full queues');
 }
 
+async function metadataFallback(browser) {
+    const page = await makePage(browser);
+    const track = { title: 'عنوان جديد', url: trackUrl, series: 'دروس' };
+    const fresh = { ...fixture, offlineDownloads: { enabled: true, allowAll: false } };
+    let valid = true;
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: valid ? fresh : { offlineDownloads: 'bad' } }));
+    await page.route('**/audio.json', route => route.fulfill({ json: valid ?
+        [track, null, { title: 'bad', url: 'javascript:void(0)' }] : [{ url: trackUrl }] }));
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'onLine', { get: () => false });
+        if (!localStorage.jal5is_audio_catalog) localStorage.jal5is_audio_catalog = '[]';
+    });
+    for (valid of [true, false]) {
+        await page.goto(base + '?book=qmy_01');
+        await page.waitForSelector('#saveOffline:enabled');
+        await page.evaluate(() => showView('audioView'));
+        await page.getByText(track.title).waitFor();
+        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.jal5is_audio_catalog)), [track]);
+        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.jal5is_remote_config_cache)), fresh);
+        await page.evaluate(() => {
+            document.querySelector('audio').play = () => Promise.reject(new DOMException('Interrupted', 'AbortError'));
+        });
+        await page.click('.lecture-play');
+        assert.equal(await page.locator('.lecture-retry').count(), 0);
+    }
+    await page.close();
+    console.log('PASS validated config and audio snapshots, network wins despite offline hint, AbortError ignored');
+}
+
 async function reader(browser) {
     const page = await makePage(browser, 'allow');
     await page.goto(base + '?book=qmy_01&page=١&occ=٢');
@@ -787,6 +817,39 @@ async function reader(browser) {
     await page.getByText(/اكتمل التحميل/).waitFor();
     await page.goto(link);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const save = page.locator('#readerTopBar #saveOffline');
+    const stored = 'محفوظ بدون إنترنت';
+    const absent = 'حفظ بدون إنترنت';
+    await save.getByText(stored).waitFor();
+    await save.click();
+    await save.getByText('اضغط مجدداً للحذف').waitFor();
+    await save.getByText(stored).waitFor();
+    await page.evaluate(async () => {
+        await loadAndOpenBook('add_01');
+        await loadAndOpenBook('qmy_02');
+    });
+    await page.waitForSelector('#saveOffline[data-book=qmy_02][data-saved=true]:enabled');
+    await page.evaluate(async () => {
+        const state = await OfflineStore.database();
+        window.savedState = state;
+        await OfflineStore.database({ ...state, books: {} });
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await save.getByText(absent, { exact: true }).waitFor();
+    await page.evaluate(async () => {
+        await OfflineStore.database(savedState);
+        const cache = await caches.open(OfflineStore.BOOKS);
+        window.volume = await cache.match('./data/books/root/qmy_01.json');
+        await cache.delete('./data/books/root/qmy_01.json');
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await page.waitForSelector('#saveOffline[data-saved=false]:enabled');
+    await page.evaluate(async () => {
+        await (await caches.open(OfflineStore.BOOKS)).put('./data/books/root/qmy_01.json', volume);
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await save.getByText(stored).waitFor();
+    await page.goto(link);
     await page.context().setOffline(true);
     await page.reload();
     await page.waitForFunction(() => currentPageIndex === 2 && currentBookPages.length > 0);
@@ -908,9 +971,10 @@ async function lazyAssistant(browser) {
         await page.goto(start);
         await page.waitForFunction(() => libraryManifestReady && navigator.serviceWorker.controller);
         assert.deepEqual(await page.evaluate(async () => (await caches.keys()).sort()),
-            ['another-origin-app', 'jal5is-app-shell-v11', 'jal5is-offline-books-v1']);
+            ['another-origin-app', 'jal5is-offline-books-v1', 'jal5is-offline-shell-v12']);
         assert.equal(await page.evaluate(() => caches.has('offline-books-v1')), false);
-        assert.deepEqual(requests, []);
+        assert.deepEqual(requests.sort(), ['assistant.css', 'assistant.html', 'research-assistant.js']);
+        requests.length = 0;
         assert.equal(await page.locator('#researchAssistant, #researchForm, script[src*="assistant"]').count(), 0);
         const books = JSON.parse(fs.readFileSync(path.join(root, 'assets/assistant-books.json'), 'utf8'));
         const reader = await page.evaluate(() => searchIndex.filter(b => !b.pdf).map(({ id, title }) => {
@@ -957,7 +1021,7 @@ async function lazyAssistant(browser) {
         assert.ok(requests.some(name => /assistant-index\/\d+\.json$/.test(name)));
         assert.ok(await page.evaluate(async () => {
             const entries = await Promise.all((await caches.keys()).map(async k => (await caches.open(k)).keys()));
-            return !entries.flat().some(req => req.url.includes('assistant') || req.url.includes('/data/books/'));
+            return !entries.flat().some(req => req.url.includes('/assets/assistant-') || req.url.includes('/data/books/'));
         }));
         await page.getByRole('link', { name: 'العودة إلى المكتبة' }).click();
         await page.waitForURL(base + 'index.html');
@@ -967,8 +1031,9 @@ async function lazyAssistant(browser) {
         await page.waitForSelector('#welcomeTour');
         assert.deepEqual(await page.evaluate(async () => {
             const entries = await Promise.all((await caches.keys()).map(async k => (await caches.open(k)).keys()));
-            return entries.flat().map(req => req.url).filter(url => /settings\.|tour\.js|remote-config\.json/.test(url));
-        }), []);
+            return entries.flat().map(req => req.url.split('/').pop())
+                .filter(url => /settings\.|tour\.js|remote-config\.json/.test(url)).sort();
+        }), ['remote-config.json', 'settings.css', 'settings.html', 'settings.js', 'tour.js']);
     } finally {
         server.off('request', record);
         await page.close();
@@ -1429,7 +1494,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, resumeSafety, offlinePicker, reader, navigation, lazyAssistant, assistantRetry,
+        for (const test of [splash, launchGuards, settings, tour, audio, lectures, audioFolders, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
             assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }

@@ -95,7 +95,7 @@
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&amp;family=Amiri:ital,wght@0,400;0,700;1,400&amp;family=Noto+Naskh+Arabic:wght@400;600;700&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="preload" as="style" href="style.css?v=10">
+    <link rel="preload" as="style" href="style.css?v=12">
 </head>
 <body id="appBody" class="theme-royal">
 
@@ -106,6 +106,7 @@
             <button id="launchUnmute" type="button" title="تشغيل الصوت" aria-label="تشغيل الصوت" hidden></button>
         </div>
     </template>
+    <script src="offline-store.js?v=12"></script>
     <script>
         // Published uploads are relative to the reader, not the admin directory.
         function readerMediaUrl(value) {
@@ -118,12 +119,7 @@
         }
 
         // A single request refreshes all remote controls. Only a first visit waits for it.
-        const configController = new AbortController();
-        const configTimeout = setTimeout(() => configController.abort(), 8000);
-        window.readerConfigRequest = fetch('./remote-config.json?ts=' + Date.now(), {
-            cache: 'no-store', signal: configController.signal
-        }).then(response => response.ok ? response.json() : null)
-            .catch(() => null).finally(() => clearTimeout(configTimeout));
+        window.readerConfigRequest = OfflineStore.loadConfig();
 
         (async () => {
             const template = document.getElementById('launchTemplate');
@@ -199,7 +195,7 @@
             }
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=10">
+    <link rel="stylesheet" href="style.css?v=12">
     <!-- الخلفيات الضوئية الملكية -->
     <div class="bg-orb orb-1"></div>
     <div class="bg-orb orb-2"></div>
@@ -396,17 +392,24 @@
     <main id="readerView" class="stage-view">
         <header class="reader-top-bar" id="readerTopBar">
             <button class="tactile-btn icon-btn-flat" onclick="closeReader()" title="عودة">
-                <i class="fas fa-arrow-right"></i>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
             </button>
             <div class="reader-title-container" onclick="openTocModal()" style="cursor: pointer;" title="انقر لفتح الفهرس">
                 <h1 id="readerTitle" class="reader-header-title">جاري التحميل...</h1>
                 <div id="readerCurrentChapterSubtitle" class="reader-chapter-subtitle"></div>
                 <div class="reader-progress-line"><span id="readerProgressFill"></span></div>
             </div>
+            <button id="saveOffline" class="offline-reader-btn" type="button" hidden>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+                </svg>
+                <span>حفظ بدون إنترنت</span>
+            </button>
+            <div id="offlineStatus" role="status"></div>
             <div class="reader-top-actions">
-                <button class="tactile-btn icon-btn-flat" onclick="openInBookSearch()" title="بحث داخل هذا الكتاب" aria-label="بحث داخل الكتاب"><i class="fas fa-magnifying-glass text-gold"></i></button>
-                <button class="tactile-btn icon-btn-flat" id="openTocBtn" onclick="openTocModal()" title="الفهرس والإشارات" aria-label="الفهرس"><i class="fas fa-list-ul"></i></button>
-                <button class="tactile-btn icon-btn-flat" onclick="openSettings()" title="أدوات وإعدادات القراءة" aria-label="أدوات وإعدادات القراءة"><i class="fas fa-sliders"></i></button>
+                <button class="tactile-btn icon-btn-flat" onclick="openInBookSearch()" title="بحث داخل هذا الكتاب" aria-label="بحث داخل الكتاب"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 21l-5-5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"/></svg></button>
+                <button class="tactile-btn icon-btn-flat" id="openTocBtn" onclick="openTocModal()" title="الفهرس والإشارات" aria-label="الفهرس"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h.1M3 12h.1M3 18h.1M8 6h13M8 12h13M8 18h13"/></svg></button>
+                <button class="tactile-btn icon-btn-flat" onclick="openSettings()" title="أدوات وإعدادات القراءة" aria-label="أدوات وإعدادات القراءة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg></button>
             </div>
         </header>
 
@@ -458,7 +461,7 @@
                 </div>
 
                 <div class="reader-quick-tools">
-                    <button id="bookmarkBtn" class="tactile-btn mini-action-btn" onclick="toggleBookmark()" title="حفظ إشارة مرجعية" aria-label="حفظ إشارة مرجعية"><i class="far fa-bookmark"></i></button>
+                    <button id="bookmarkBtn" class="tactile-btn mini-action-btn" onclick="toggleBookmark()" title="حفظ إشارة مرجعية" aria-label="حفظ إشارة مرجعية"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v18l-7-5-7 5Z"/></svg></button>
                 </div>
 
                 <div class="direct-jump-wrap">
@@ -978,9 +981,9 @@
         </section>
     </noscript>
 
-    <script defer src="reader-media.js?v=10"></script>
+    <script defer src="reader-media.js?v=12"></script>
     <script src="library-data.js?v=11"></script>
-    <script src="main.js?v=11"></script>
-    <script src="remote-control.js?v=11"></script>
+    <script src="main.js?v=12"></script>
+    <script src="remote-control.js?v=12"></script>
 </body>
 </html>

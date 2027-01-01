@@ -1,50 +1,17 @@
-// Settings only. The reader and search never open this database or populate the cache.
+// Settings picker, queue controls and storage management.
 (() => {
     "use strict";
-    const BOOKS = 'offline-books-v1';
-    const LEGACY = 'jal5is-offline-books-v1';
-    const DB = 'jal5is-downloads-v1';
-    const SHELF = 'jal5is_downloaded_volumes';
+    const { BOOKS, LEGACY, DB, SHELF, bytes, fresh, volumes, database } = OfflineStore;
     const $ = id => document.getElementById(id);
-    const compress = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
-    const zipped = f => compress && f.gzip <= f.size * .4;
-    const bytes = f => zipped(f) ? f.gzip : f.size;
     const mb = n => (n / 1e6).toLocaleString('ar', { maximumFractionDigits: 2 }) + ' م.ب';
     const size = files => files.reduce((sum, f) => sum + bytes(f), 0);
-    const fresh = () => ({ books: {}, queue: [] });
     let state = fresh();
     let catalog = [], present = new Set(), legacy = false, started = false;
     let enabled = false, active = null, wake = null, taps = 0;
-    const done = b => state.books[b.id]?.status === 'complete';
+    const done = b => OfflineStore.complete(b, state, present);
     const missing = b => state.books[b.id]?.status === 'missing';
     const outdated = b => (done(b) || missing(b)) && state.books[b.id].version !== b.version;
-    const volumes = books => books.flatMap(b => b.files);
     const status = message => { $('downloadStatus').textContent = message; };
-
-    // Short transactions, with no open connections left across navigation/deletion.
-    function database(value) {
-        return new Promise((resolve, reject) => {
-            const open = indexedDB.open(DB, 1);
-            open.onupgradeneeded = () => open.result.createObjectStore('state');
-            open.onerror = () => reject(open.error);
-            open.onsuccess = () => {
-                const db = open.result;
-                const tx = db.transaction('state', value ? 'readwrite' : 'readonly');
-                const store = tx.objectStore('state');
-                const request = value ? store.put(value, 'downloads') : store.get('downloads');
-                tx.oncomplete = () => resolve(request.result);
-                tx.onabort = () => reject(tx.error);
-                db.close();
-            };
-        });
-    }
-
-    // A small mirror for the existing synchronous shelf filter, never a source of completion.
-    function syncShelf() {
-        try {
-            localStorage.setItem(SHELF, JSON.stringify(volumes(catalog.filter(done)).map(f => f.id)));
-        } catch { /* Cache-first reading works independently. */ }
-    }
 
     const picker = $('downloadPicker');
     const choose = $('chooseDownload');
@@ -181,10 +148,7 @@
     }
 
     async function reconcile() {
-        state = await database() || fresh();
-        const cache = await caches.has(BOOKS) ? await caches.open(BOOKS) : null;
-        const keys = new Set(cache ? (await cache.keys()).map(r => r.url) : []);
-        present = new Set(volumes(catalog).filter(f => keys.has(new URL(f.path, location.href).href)).map(f => f.path));
+        ({ state, present } = await OfflineStore.snapshot(catalog));
         const previous = new Set(saved(SHELF) || []);
         let changed = false;
         if (state.queue.length && !validQueue()) {
@@ -199,13 +163,13 @@
                 // A surviving shelf hint alone cannot prove that all files are intact.
                 state.books[b.id] = { status: 'missing', version: b.version };
                 changed = true;
-            } else if (done(b) && !b.files.every(f => present.has(f.path))) {
+            } else if (record?.status === 'complete' && !done(b)) {
                 record.status = 'missing';
                 changed = true;
             }
         }
         if (changed) await database(state);
-        syncShelf();
+        OfflineStore.syncShelf(catalog, state, present);
         if (catalog.some(missing)) status('أزال النظام بعض ملفات الكتب أو بياناتها.' +
             (enabled ? ' يمكنك إعادة تحميل الكتب الناقصة.' : ''));
         else if (state.queue.length) status('التحميل متوقّف. اضغط استئناف التحميل للمتابعة وأبقِ هذه الصفحة مفتوحة أثناء التحميل.');
@@ -224,7 +188,7 @@
 
     async function init() {
         await configReady;
-        enabled = config?.offlineDownloads?.enabled === true || saved('jal5is_test_downloads') === true;
+        enabled = OfflineStore.enabled(config);
         legacy = !!saved('jal5is_offline_book_ids_v1')?.length;
         started = saved(SHELF) !== null;
         try {
@@ -232,9 +196,7 @@
             if (!enabled && !started && !legacy) return;
             $('downloads').hidden = false;
             if (!navigator.serviceWorker || !window.indexedDB) throw Error();
-            const response = await fetch('./offline-manifest.json', { cache: 'no-store' });
-            if (!response.ok) throw Error();
-            catalog = (await response.json()).books.sort((a, b) => a.title.localeCompare(b.title, 'ar'));
+            catalog = (await OfflineStore.catalog()).sort((a, b) => a.title.localeCompare(b.title, 'ar'));
             const files = volumes(catalog);
             $('downloadSummary').textContent = files.length + ' كتابًا وجزءًا ضمن ' + catalog.length
                 + ' عنوانًا. حجم التحميل قبل الضغط ' + mb(files.reduce((n, f) => n + f.size, 0))
@@ -264,68 +226,6 @@
     window.addEventListener('pagehide', pause);
     window.addEventListener('pageshow', e => { if (e.persisted) init(); });
 
-    async function prepare(signal) {
-        const registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-        const worker = registration.installing || registration.waiting || registration.active;
-        const channel = new MessageChannel();
-        let timer;
-        try {
-            await new Promise((resolve, reject) => {
-                timer = setTimeout(() => reject(Error('Shell timeout')), 60000);
-                const check = () => {
-                    if (worker.state === 'redundant') reject(Error('Worker failed'));
-                    if (worker.state !== 'activated') return;
-                    channel.port1.onmessage = ({ data }) => {
-                        if (data === 'ready') resolve();
-                        else reject(new DOMException('Shell', data));
-                    };
-                    worker.postMessage('prepare-offline', [channel.port2]);
-                };
-                worker.addEventListener('statechange', check);
-                signal.onabort = () => reject(signal.reason);
-                if (signal.aborted) reject(signal.reason);
-                else check();
-            });
-        } finally {
-            signal.onabort = null;
-            clearTimeout(timer);
-            channel.port1.close();
-        }
-    }
-
-    async function downloadFile(cache, file, signal) {
-        const old = await cache.match(file.path);
-        if (old?.headers.get('X-Offline-Version') === file.version) return;
-        for (let attempt = 0; ; attempt++) {
-            const response = await fetch(file.path, {
-                cache: 'no-store', signal, headers: { 'X-Offline-Download': '1' }
-            });
-            if (response.status === 429 || response.status >= 500) {
-                await response.body?.cancel();
-                if (attempt >= 3) throw Error('Server busy');
-                await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
-                continue;
-            }
-            if (response.status !== 200 || !response.body) throw Error('Missing volume');
-            let received = 0;
-            const checked = response.body.pipeThrough(new TransformStream({
-                transform(chunk, stream) {
-                    received += chunk.byteLength;
-                    stream.enqueue(chunk);
-                },
-                flush() {
-                    if (received !== file.size) throw Error('Incomplete volume');
-                }
-            }), { signal });
-            const body = zipped(file) ? checked.pipeThrough(new CompressionStream('gzip')) : checked;
-            await cache.put(file.path, new Response(body, { headers: {
-                'Content-Type': 'application/json', 'X-Offline-Version': file.version,
-                'X-Offline-Encoding': zipped(file) ? 'gzip' : 'identity'
-            } }));
-            return;
-        }
-    }
-
     async function run(books, repair) {
         active = new AbortController();
         const { signal } = active;
@@ -335,7 +235,7 @@
                 try { navigator.storage.persist().catch(() => {}); } catch { /* Best effort. */ }
             }
             // Another settings tab may have finished or deleted books since the picker opened.
-            state = await database() || fresh();
+            ({ state, present } = await OfflineStore.snapshot(catalog));
             if (!books && !validQueue()) {
                 state.queue = [];
                 status('اختر قسمًا أو كتابًا لمتابعة التحميل.');
@@ -355,8 +255,7 @@
             render();
             status('جارٍ تجهيز المكتبة. أبقِ هذه الصفحة مفتوحة أثناء التحميل.');
             await database(state);
-            await prepare(signal);
-            const cache = await caches.open(BOOKS);
+            const cache = await OfflineStore.prepare(signal);
             // One streamed volume at a time limits memory pressure in Android WebView.
             while (state.queue.length) {
                 if (signal.aborted) throw signal.reason;
@@ -366,19 +265,8 @@
                     await database(state);
                     continue;
                 }
-                state.books[book.id] = { version: book.version, status: 'partial' };
-                await database(state);
-                for (const file of book.files) {
-                    if (signal.aborted) throw signal.reason;
-                    status('جارٍ تحميل «' + book.title + '». أبقِ هذه الصفحة مفتوحة أثناء التحميل.');
-                    await downloadFile(cache, file, signal);
-                    present.add(file.path);
-                    render();
-                }
-                state.books[book.id].status = 'complete';
-                state.queue.shift();
-                await database(state);
-                syncShelf();
+                status('جارٍ تحميل «' + book.title + '». أبقِ هذه الصفحة مفتوحة أثناء التحميل.');
+                await OfflineStore.save(book, catalog, state, present, cache, signal, render);
                 render();
             }
             status('اكتمل التحميل. افتح «المحفوظة بدون نت» في الرواق للقراءة.');
@@ -394,11 +282,7 @@
     }
 
     function exclusive(task) {
-        if (!navigator.locks) return task();
-        return navigator.locks.request(DB, { ifAvailable: true }, lock => {
-            if (lock) return task();
-            status('تُدار التحميلات في صفحة أخرى.');
-        });
+        return OfflineStore.exclusive(task, () => status('تُدار التحميلات في صفحة أخرى.'));
     }
     function start(books, repair = false) {
         if (active || (books ? !enabled || !validBatch(books) : !validQueue())) return;
@@ -416,7 +300,7 @@
     $('deleteDownloads').onclick = () => exclusive(async () => {
         try {
             for (const name of await caches.keys()) {
-                if (name === BOOKS || name === LEGACY || /^jal5is-offline-shell-v\d+$/.test(name)) await caches.delete(name);
+                if (name === BOOKS || name === LEGACY) await caches.delete(name);
             }
             await new Promise((resolve, reject) => {
                 const request = indexedDB.deleteDatabase(DB);
@@ -435,7 +319,7 @@
     });
     $('webVersion').onclick = () => {
         if (++taps !== 7) return;
-        try { localStorage.setItem('jal5is_test_downloads', 'true'); } catch { return; }
+        try { localStorage.setItem(OfflineStore.UNLOCK, 'true'); } catch { return; }
         init().then(() => $('downloads').scrollIntoView());
     };
     init();

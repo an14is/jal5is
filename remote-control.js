@@ -1,7 +1,6 @@
 (function () {
     "use strict";
 
-    var CONFIG_CACHE_KEY = "jal5is_remote_config_cache";
     var ANNOUNCEMENT_DISMISSED_KEY = "jal5is_remote_announcement_dismissed";
     var ANONYMOUS_UID_KEY = "jal5is_anon_uid";
     var APK_DEVICE_KEY = "jal5is_is_apk";
@@ -12,19 +11,6 @@
         source: "default",
         ready: null
     };
-
-    function parseConfig(value) {
-        if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-        return value;
-    }
-
-    function readCachedConfig() {
-        try {
-            return parseConfig(JSON.parse(window.localStorage.getItem(CONFIG_CACHE_KEY)));
-        } catch (error) {
-            return null;
-        }
-    }
 
     function safeStorageGet(key) {
         try {
@@ -347,19 +333,13 @@
     }
 
     async function loadConfig() {
-        var config = parseConfig(await window.readerConfigRequest);
-        if (config) {
-            remoteState.source = "remote";
-            safeStorageSet(CONFIG_CACHE_KEY, JSON.stringify(config));
-        } else {
-            config = readCachedConfig();
-            remoteState.source = config ? "cache" : "default";
-        }
+        var config = await window.readerConfigRequest;
+        remoteState.source = OfflineStore.configSource;
         if (config) applyConfig(config);
     }
 
     // Reuse only the book settings while the live configuration loads independently.
-    var cached = readCachedConfig();
+    var cached = OfflineStore.cachedConfig();
     if (cached) window.applyRemoteBookControls?.(cached);
     remoteState.ready = loadConfig();
 }());

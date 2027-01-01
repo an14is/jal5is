@@ -3005,6 +3005,17 @@ body.comparison-open .reader-paper-section {
 .lecture-empty { text-align: center; padding: 24px; }
 .lecture-folders section { overflow: hidden; }
 .lecture-folder { width: 100%; padding: 14px; text-align: start; }
+.lecture-folders .lecture-series {
+    border: 0; border-radius: 0; background: transparent;
+    border-top: 1px solid var(--surface-border); margin-inline-start: 12px;
+}
+.lecture-series .lecture-folder { padding: 10px 14px; }
+.lecture-series .lecture-folder span { color: var(--gold-bright); font-size: 14px; }
+.lecture-series .lecture-list { border-inline-start: 2px solid var(--gold-border); }
+#audioCatalog .lecture-more {
+    border: 1px solid var(--gold-border); border-radius: 12px;
+    background: var(--gold-dim); font-size: 14px;
+}
 .lecture-folder span, .lecture-info { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .lecture-folder span { color: var(--text-white); font-size: 16px; font-weight: 700; }
 .lecture-folder small, .lecture-info small, .lecture-info p, .lecture-duration, .lecture-status {

@@ -109,7 +109,7 @@ const AdminSchema = (() => {
   const restorable = fields.filter(f => !["analytics", "announcement"].includes(f.section));
   const itemKeys = {
     dailyHadiths: ["text", "source"],
-    audio: ["title", "reciter", "category", "series", "cover", "url"],
+    audio: ["title", "reciter", "category", "series", "duration", "cover", "url"],
   };
   function read(object, path) {
     return path.split(".").reduce((value, key) => record(value) && Object.hasOwn(value, key)
@@ -177,6 +177,7 @@ const AdminSchema = (() => {
         if (!record(item)) return issue(name, "عنصر غير صالح.", item, prior);
         for (const key of itemKeys[path]) {
           const value = item[key];
+          if (key === "duration" && Number.isFinite(value) && value >= 0) continue;
           const invalid = key === "url" ? !httpsUrl(value) ||
             new URL(value).origin === globalThis.location?.origin :
             key === "title" || key === "text" ? !required(value) : value !== undefined && !text(value);

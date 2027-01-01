@@ -56,14 +56,22 @@ function renderAudioCatalog(catalog, items) {
     const normalize = text => normalizeArabicText(toWesternDigits(text));
     for (const item of items) {
         const src = readerMediaUrl(item.url);
-        const name = String(item.series || '').trim() || String(item.category || '').trim() || 'متفرقات';
-        if (!groups.has(name)) groups.set(name, { name, tracks: [] });
-        const group = groups.get(name);
+        const name = String(item.category || '').trim() || 'متفرقات';
+        const series = String(item.series || '').trim();
+        if (!groups.has(name)) groups.set(name, { name, series: new Map(), entries: [] });
+        const category = groups.get(name);
+        // The first occurrence fixes a series' place among the standalone tracks.
+        if (series && !category.series.has(series)) {
+            const folder = { name: series, entries: [] };
+            category.series.set(series, folder);
+            category.entries.push(folder);
+        }
+        const group = series ? category.series.get(series) : category;
         const id = item.id === '' ? src : item.id ?? src;
-        group.tracks.push({
-            item, group, src, positionKey: 'jal5is_audio_position:' + id,
+        group.entries.push({
+            item, src, positionKey: 'jal5is_audio_position:' + id,
             durationKey: 'jal5is_audio_duration:' + id,
-            search: normalize([item.title, item.reciter, name, item.category].join(' '))
+            search: normalize([item.title, item.reciter, item.speaker, name, series].join(' '))
         });
     }
     if (!groups.size) {
@@ -99,7 +107,7 @@ function renderAudioCatalog(catalog, items) {
     const search = node('div', 'lecture-search');
     const filter = node('input');
     filter.type = 'search';
-    filter.placeholder = 'ابحث في العناوين والقرّاء والسلاسل';
+    filter.placeholder = 'ابحث عن مقطع أو قارئ أو سلسلة أو قسم';
     filter.setAttribute('aria-label', 'تصفية الصوتيات');
     search.append(icon('M21 21l-5-5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0'), filter);
     const now = node('div', 'lecture-now');
@@ -107,13 +115,15 @@ function renderAudioCatalog(catalog, items) {
     const folders = node('div', 'lecture-folders');
     catalog.removeAttribute('aria-live');
     empty.setAttribute('role', 'status');
-    catalog.replaceChildren(audio, search, now, empty, folders);
+    const more = node('button', 'lecture-more', 'عرض المزيد');
+    catalog.replaceChildren(audio, search, now, empty, folders, more);
 
     // A new object owns every load, including retries of the same URL.
     let current = null;
     const rates = [1, 1.25, 1.5, 2];
     function savePosition() {
         if (!current?.saving || !hasMetadata() || audio.ended || audio.error || !Number.isFinite(audio.duration)
+            || !Number.isFinite(audio.currentTime) || audio.currentTime <= 0
             || !readJsonStorage('jal5is_audio_resume', true)) return;
         try {
             localStorage.setItem(current.track.positionKey, String(audio.currentTime));
@@ -184,11 +194,10 @@ function renderAudioCatalog(catalog, items) {
         savePosition();
         const previous = current?.track;
         current = { track, saving: false, loading: true, lastSave: performance.now() };
-        track.group.open = true;
         if (previous && previous !== track) renderRow(previous);
         activeAudio = audio;
         audio.title = track.item.title.trim();
-        audio.dataset.artist = track.item.reciter || '';
+        audio.dataset.artist = track.item.reciter || track.item.speaker || '';
         audio.dataset.positionKey = track.positionKey;
         if (previous === track) audio.load();
         else audio.src = track.src;
@@ -349,8 +358,8 @@ function renderAudioCatalog(catalog, items) {
         const active = track === current?.track;
         const info = node('div', 'lecture-info');
         info.append(node('h3', '', item.title));
-        const detail = [item.reciter, item.series && String(item.category || '').trim() !== track.group.name && item.category].filter(Boolean);
-        if (detail.length) info.append(node('p', '', detail.join(' · ')));
+        const speaker = item.reciter || item.speaker;
+        if (speaker) info.append(node('p', '', speaker));
         row.classList.toggle('is-loaded', active);
         row.replaceChildren(info);
         if (active) {
@@ -382,7 +391,7 @@ function renderAudioCatalog(catalog, items) {
     }
     function updateNow() {
         const track = current?.track;
-        now.hidden = !track || (!track.row.hidden && !track.group.list.hidden);
+        now.hidden = !track || folders.contains(track.row);
         now.replaceChildren();
         if (now.hidden) return;
         const info = node('div', 'lecture-info');
@@ -402,60 +411,96 @@ function renderAudioCatalog(catalog, items) {
             default: return n + ' مقطع';
         }
     }
-    function showGroup(group, open, query) {
-        let count = 0;
-        for (const track of group.tracks) {
-            const match = track.search.includes(query);
-            if (match) count++;
-            if (open && match && !track.row) {
-                track.row = node('article', 'audio-item');
-                renderRow(track);
-            }
-            if (track.row) track.row.hidden = !match;
-        }
-        const { list, section, header } = group;
-        section.hidden = !count;
-        list.hidden = !open || !count;
-        header.setAttribute('aria-expanded', String(!list.hidden));
-        if (!list.hidden) {
-            // Insert only newly matched rows, keeping catalog order and the live controls.
-            let next = list.firstChild;
-            for (const { row } of group.tracks) {
-                if (!row) continue;
-                if (row === next) next = row.nextSibling;
-                else list.insertBefore(row, next);
-            }
-        }
-        return count;
-    }
-    for (const group of groups.values()) {
-        const section = node('section');
+    const batchSize = 50;
+    let query = '', limit = batchSize, folderId = 0;
+    const searchClosed = new Set();
+
+    function makeFolder(group, nested) {
+        const section = node('section', nested ? 'lecture-series' : 'lecture-category');
         const header = node('button', 'lecture-folder');
         const list = node('div', 'lecture-list');
-        list.id = 'lecture-list-' + folders.childElementCount;
+        const count = node('small');
+        list.id = 'lecture-list-' + folderId++;
         header.setAttribute('aria-controls', list.id);
-        header.append(icon('M3 5h7l2 2h9v13H3zM3 10h18'), node('span', '', group.name),
-            node('small', '', countLabel(group.tracks.length)), icon('M6 9l6 6 6-6'));
-        const heading = node('h2');
+        header.append(icon(nested ? 'M4 6h16M4 12h9M4 18h9M17 11l5 4-5 4z' : 'M3 5h7l2 2h9v13H3zM3 10h18'),
+            node('span', '', group.name), count, icon('M6 9l6 6 6-6'));
+        const heading = node(nested ? 'h3' : 'h2');
         heading.append(header);
         section.append(heading, list);
-        folders.append(section);
-        Object.assign(group, { header, list, section, open: groups.size === 1 });
+        group.open = !nested && groups.size === 1 && !group.series.size && items.length <= batchSize;
         header.onclick = () => {
-            const query = normalize(filter.value);
             if (!query) group.open = list.hidden;
-            showGroup(group, list.hidden, query);
-            updateNow();
+            else if (list.hidden) searchClosed.delete(group);
+            else searchClosed.add(group);
+            refresh();
         };
+        Object.assign(group, { header, list, section, count });
+        for (const entry of group.entries) {
+            if (entry.entries) list.append(makeFolder(entry, true));
+        }
+        return section;
     }
-    filter.oninput = () => {
-        const query = normalize(filter.value);
+
+    function refresh() {
         let matches = 0;
-        for (const group of groups.values()) matches += showGroup(group, !!query || group.open, query);
+        function display(group, parentOpen) {
+            const { list, section, header, count } = group;
+            const open = parentOpen && (query ? !searchClosed.has(group) : group.open);
+            const start = matches;
+            let next = list.firstChild;
+            for (const entry of group.entries) {
+                if (entry.entries) {
+                    display(entry, open);
+                    next = entry.section.nextSibling;
+                    continue;
+                }
+                const match = entry.search.includes(query);
+                if (match) matches++;
+                if (!open || !match || (query && matches > limit)) {
+                    if (entry.row) {
+                        if (next === entry.row) next = next.nextSibling;
+                        entry.row.remove();
+                        // Keep live controls intact even while their track is off screen.
+                        if (entry !== current?.track) entry.row = null;
+                    }
+                    continue;
+                }
+                if (!entry.row) {
+                    entry.row = node('article', 'audio-item');
+                    renderRow(entry);
+                }
+                if (entry.row === next) next = next.nextSibling;
+                else list.insertBefore(entry.row, next);
+            }
+            section.hidden = matches === start || (!!query && start >= limit);
+            list.hidden = !open || section.hidden;
+            header.setAttribute('aria-expanded', String(!list.hidden));
+            count.textContent = countLabel(matches - start);
+        }
+        for (const group of groups.values()) display(group, true);
         empty.hidden = !!matches;
+        more.hidden = !query || matches <= limit;
         updateNow();
+    }
+    for (const group of groups.values()) folders.append(makeFolder(group, false));
+    more.onclick = () => {
+        limit += batchSize;
+        refresh();
     };
-    filter.oninput();
+    let timer;
+    filter.oninput = () => {
+        clearTimeout(timer);
+        const term = normalize(filter.value);
+        const apply = () => {
+            query = term.length >= 2 ? term : '';
+            searchClosed.clear();
+            limit = batchSize;
+            refresh();
+        };
+        if (term) timer = setTimeout(apply, 180);
+        else apply();
+    };
+    refresh();
 }
 
 async function loadAudioCatalog() {

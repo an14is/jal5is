@@ -1,7 +1,7 @@
 {
   "configVersion": 1,
   "offlineDownloads": {
-    "enabled": false,
+    "enabled": true,
     "allowAll": false
   },
   "updatedAt": "",

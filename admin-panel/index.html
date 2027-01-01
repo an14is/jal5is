@@ -190,24 +190,30 @@
           <section class="control-card" data-section="audio" id="catalog-audio-card">
             <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 13h4v7H5a2 2 0 0 1-2-2Zm18 0h-4v7h2a2 2 0 0 0 2-2Z"/></svg></div><div><p class="eyebrow">مكتبة الاستماع</p><h2>الصوتيات</h2></div></div>
             <div class="card-content">
-              <p class="field-note">أضف رابط HTTPS خارجيًا مباشرًا لكل مقطع صوتي. السلسلة / المجلد نص اختياري لتجميع المقاطع.</p>
-              <details id="archive-import">
-                <summary>استيراد سلسلة من <bdi>Archive.org</bdi></summary>
-                <div class="archive-fields">
-                  <label>رابط السلسلة أو المعرّف
-                    <input id="archive-source" type="text" dir="ltr" placeholder="https://archive.org/details/…" autocomplete="off" spellcheck="false">
-                  </label>
-                  <label>القسم<input id="archive-category" type="text" placeholder="مثلاً علوم القرآن"></label>
-                  <label>السلسلة (اختياري)<input id="archive-series" type="text" placeholder="عنوان السلسلة في الأرشيف"></label>
-                  <label>المتحدث أو القارئ (اختياري)<input id="archive-reciter" type="text" placeholder="من بيانات الأرشيف"></label>
-                  <button id="archive-fetch" type="button" class="button button-outline" disabled>معاينة المقاطع</button>
-                  <p id="archive-status" role="status" class="field-note upload-status"></p>
-                  <div id="archive-preview"></div>
-                  <button id="archive-add" type="button" class="button button-gold" hidden>إضافة المحدد إلى المسودة</button>
-                </div>
-              </details>
+              <div id="audio-actions"></div>
+              <div id="archive-import" class="audio-fields">
+                <label>رابط السلسلة أو المعرّف
+                  <input id="archive-source" type="text" dir="ltr" placeholder="https://archive.org/details/…" autocomplete="off" spellcheck="false">
+                </label>
+                <label>القسم<input id="archive-category" list="catalog-categories" placeholder="اختر قسمًا أو اكتب اسمًا جديدًا"></label>
+                <label>السلسلة (اختياري)<input id="archive-series" list="catalog-series" placeholder="اختر سلسلة أو اكتب اسمًا جديدًا"></label>
+                <label>المتحدث أو القارئ (اختياري)<input id="archive-reciter" placeholder="دون متحدث"></label>
+                <p id="archive-status" role="status" class="field-note upload-status"></p>
+                <div id="archive-preview"></div>
+              </div>
+              <button id="archive-fetch" type="button" class="button button-outline" disabled>معاينة المقاطع</button>
+              <button id="archive-add" type="button" class="button button-gold" hidden>إضافة المحدد</button>
+              <datalist id="catalog-categories"></datalist>
+              <datalist id="catalog-series"></datalist>
+              <div class="catalog-tools">
+                <input id="catalog-search" type="search" aria-label="البحث في المقاطع" placeholder="بحث في المقاطع…">
+                <input id="catalog-filter" type="search" list="catalog-categories" aria-label="تصفية حسب القسم" placeholder="كل الأقسام">
+              </div>
+              <div class="draft-status">
+                <span id="catalog-count" class="field-note"></span>
+                <output id="catalog-size" class="config-size"></output>
+              </div>
               <div id="catalog-audio-list" class="managed-list"></div>
-              <button id="catalog-add" type="button" class="button button-outline" disabled>إضافة مقطع</button>
               <p id="catalog-status" class="field-note upload-status" role="status"></p>
             </div>
           </section>
@@ -352,6 +358,7 @@
   <script src="./config-merge.js" defer></script>
   <script src="./archive-import.js" defer></script>
   <script src="./ui-editors.js" defer></script>
+  <script src="./audio-editors.js" defer></script>
   <script src="./admin.js" defer></script>
 </body>
 </html>

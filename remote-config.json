@@ -73,9 +73,9 @@
   "uiVisibility": {},
   "policiesAndAbout": {},
   "audioUiConfig": {
-    "density": "normal",
+    "density": "compact",
     "playerScale": 1,
-    "layoutStyle": "cards",
+    "layoutStyle": "folders",
     "defaultExpanded": false,
     "nowPlayingPosition": "top",
     "savedTabPosition": "top",

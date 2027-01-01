@@ -123,3 +123,61 @@ test("admin has no HTML injection sinks or blur filters, dynamic navigation is g
   assert.match(source, /const src = URL.createObjectURL\(file\);[^]*?local.origin !== location.origin[^]*?preview.src = src;/);
   assert.equal(source.match(/\.(?:href|src)\s*=/g).length, 3);
 });
+
+test("reader controls accept only bounded, typed values and plain labels", () => {
+  const defaults = S.normalize({});
+  for (const field of S.stageFields) {
+    assert.equal(defaults[field.path], field.fallback);
+    if (field.section === "uiVisibility") assert.equal(field.fallback, true);
+  }
+  const input = { designTokens: { darkAccent: "#Fa0c83" },
+    uiSizes: { cardRadiusPx: -5, uiFontScale: 1.7, sectionGapPx: 12 },
+    uiLabels: { selectionCard: " تصميم " }, uiVisibility: { assistant: false },
+    policiesAndAbout: { privacy: { title: "عنوان", body: "نص\nآخر", hidden: true } } };
+  const sections = Object.keys(input);
+  const result = plan({ base: {}, remote: {}, form: input, sections });
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.value.uiSizes, { cardRadiusPx: 6, uiFontScale: 1.2, sectionGapPx: 12 });
+  assert.equal(result.value.uiLabels.selectionCard, "تصميم");
+  assert.deepEqual(JSON.parse(S.backup(result.value)), result.value);
+  for (const bad of [
+    { designTokens: { darkAccent: "#123" } }, { designTokens: { lightCardBg: "#ffffff;" } },
+    { uiLabels: { selectionNote: "a".repeat(61) } }, { uiLabels: { selectionCard: "<img src=x onerror=alert(1)>" } },
+    { uiVisibility: { audio: "false" } }, { uiSizes: { uiFontScale: "1.2" } }, { uiSizes: { sectionGapPx: Infinity } },
+    { policiesAndAbout: { privacy: [] } }, { policiesAndAbout: { dedication: { body: "<script>" } } },
+    { policiesAndAbout: { disclaimer: { hidden: 1 } } },
+  ]) assert.ok(S.validate(bad, {}).errors.length, JSON.stringify(bad));
+  assert.deepEqual(plan({ base: {}, remote: {}, form: { designTokens: { darkAccent: "" },
+    uiLabels: { navTags: " " }, uiSizes: { cardRadiusPx: "" } }, sections }).value, {});
+});
+
+test("sheet edits merge per property, unknown remote keys survive, conflicts stay explicit", () => {
+  const remote = { policiesAndAbout: { privacy: { body: "من الموقع", future: 7 } } };
+  const form = { policiesAndAbout: { privacy: { title: "جديد" } } };
+  const job = { base: {}, remote, form, sections: ["policiesAndAbout"] };
+  assert.deepEqual(plan(job).value.policiesAndAbout.privacy, { ...remote.policiesAndAbout.privacy, title: "جديد" });
+  remote.policiesAndAbout.privacy.title = "تعديل آخر";
+  assert.equal(plan(job).conflicts[0].path, "policiesAndAbout.privacy.title");
+});
+
+test("both heads share the same validated bootstrap and all labels have DOM bindings", () => {
+  const pages = ["index.html", "settings.html"].map(file => fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  const heads = pages.map(page => page.split("</head>")[0].match(/function applyReaderDesign[^]*?<\/script>/)[0]);
+  assert.equal(heads[0], heads[1]);
+  for (const field of S.stageFields.filter(f => f.section === "uiLabels")) {
+    assert.ok(pages.some(page => page.includes('data-ui="' + field.path.split(".")[1] + '"')), field.path);
+  }
+});
+
+test("reset removes unsaved defaults and malformed sheets cannot replace remote data", () => {
+  for (const field of S.stageFields) {
+    const draft = {};
+    S.write(draft, field.path, "edited");
+    S.editField(draft, {}, field, field.fallback);
+    assert.deepEqual(draft, {});
+  }
+  const base = { policiesAndAbout: { privacy: { title: "قديم" } } };
+  const malformed = { policiesAndAbout: { privacy: "invalid" } };
+  assert.ok(plan({ base, remote: base, form: malformed, restore: true }).errors.length);
+  assert.ok(plan({ base: {}, remote: malformed, form: base, sections: ["policiesAndAbout"] }).errors.length);
+});

@@ -95,13 +95,21 @@ const AdminMerge = (() => {
       value = structuredClone(remote);
       const a = normalize(base), b = normalize(form), c = normalize(remote);
       for (const { section, path, fallback } of restore ? schema.restorable : schema.fields) {
-        const root = path.split(".")[0];
+        const [root, child, leaf] = path.split(".");
         if (restore ? !Object.hasOwn(form, root) : !sections.includes(section)) continue;
         if (path.includes(".") && restore && !record(form[root])) {
           errors.push(root + " — يجب أن يكون القسم كائنًا.");
           continue;
         }
+        if (leaf && restore && form[root][child] !== undefined && !record(form[root][child])) {
+          errors.push(root + "." + child + " — يجب أن تكون الصفحة كائنًا.");
+          continue;
+        }
         if (!restore && equal(a[path], b[path])) continue;
+        if (leaf && remote[root]?.[child] !== undefined && !record(remote[root][child])) {
+          errors.push(root + "." + child + " — بنية الصفحة في GitHub غير صالحة.");
+          continue;
+        }
         if (path.includes(".") && remote[root] !== undefined && !record(remote[root])) {
           errors.push(root + " — بنية القسم في GitHub غير صالحة.");
           continue;

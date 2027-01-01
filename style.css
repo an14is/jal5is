@@ -3,7 +3,9 @@
    ========================================================================== */
 :root {
     --bg-dark: #030705;
-    --gold-main: #D4AF37;
+    --gold-main: var(--darkAccent, #D4AF37);
+    --card-bg: var(--darkCardBg);
+    --card-border: var(--darkCardBorder);
     --gold-bright: #F5D77F;
     --gold-dim: rgba(212, 175, 55, 0.14);
     --gold-border: rgba(212, 175, 55, 0.36);
@@ -20,6 +22,22 @@
     --safe-top: env(safe-area-inset-top, 0px);
     --appearance-brightness: 1;
 }
+
+html.theme-light, html.theme-sepia {
+    --gold-main: var(--lightAccent, #D4AF37);
+    --card-bg: var(--lightCardBg);
+    --card-border: var(--lightCardBorder);
+}
+[data-ui][hidden] { display: none !important; }
+[data-ui] { overflow-wrap: anywhere; }
+.nav-item span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-inner:has(.nav-item[hidden]) { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.glass-bottom-nav:not(:has(.nav-item:not([hidden]))) { display: none; }
+.toolbar-action-btn svg {
+    width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linejoin: round; stroke-linecap: round; flex: none;
+}
+.toolbar-action-btn [data-label] { min-width: 0; }
 
 /* ==================== إعدادات القراءة وثيمات الورقة ==================== */
 .theme-royal .reader-paper-section, .reader-paper-section.theme-royal {
@@ -261,7 +279,7 @@ a {
     box-shadow: 0 2px 10px color-mix(in srgb, var(--gold-main) 30%, transparent);
 }
 .main-title {
-    font-size: 20px;
+    font-size: calc(20px * var(--uiFontScale, 1));
     font-weight: 900;
     color: var(--text-white);
     letter-spacing: -0.2px;
@@ -355,11 +373,12 @@ a {
 }
 .daily-hadith-card {
     padding: 12px 14px;
-    border: 1px solid var(--gold-border);
-    background: linear-gradient(145deg, color-mix(in srgb, var(--gold-main) 7%, var(--surface-glass-strong)), var(--surface-glass));
+    border: 1px solid var(--card-border, var(--gold-border));
+    background: var(--card-bg, linear-gradient(145deg, color-mix(in srgb, var(--gold-main) 7%, var(--surface-glass-strong)), var(--surface-glass)));
     position: relative;
     overflow: hidden;
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
+    border-radius: var(--cardRadiusPx, 16px);
 }
 .daily-hadith-top {
     display: flex;
@@ -488,9 +507,9 @@ a {
 }
 
 .book-card {
-    background: var(--surface-glass);
-    border: 1px solid var(--surface-border);
-    border-radius: 13px;
+    background: var(--card-bg, var(--surface-glass));
+    border: 1px solid var(--card-border, var(--surface-border));
+    border-radius: var(--cardRadiusPx, 13px);
     padding: 8px;
     display: flex;
     flex-direction: column;
@@ -603,7 +622,7 @@ a {
     min-width: 0;
 }
 .book-info h4 {
-    font-size: 12px;
+    font-size: calc(12px * var(--uiFontScale, 1));
     color: var(--text-white);
     margin-bottom: 3px;
     white-space: nowrap;
@@ -1608,7 +1627,7 @@ body.comparison-open .reader-paper-section {
     border: none;
     color: var(--text-white);
     font-family: var(--font-cairo);
-    font-size: 11px;
+    font-size: calc(11px * var(--uiFontScale, 1));
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -1837,7 +1856,7 @@ body.comparison-open .reader-paper-section {
     flex-direction: column;
     align-items: center;
     gap: 3px;
-    font-size: 10px;
+    font-size: calc(10px * var(--uiFontScale, 1));
     font-weight: 700;
     min-height: 44px;
     justify-content: center;
@@ -1912,10 +1931,10 @@ body.comparison-open .reader-paper-section {
 /* بانر السلايدر التلقائي */
 .hero-slider-wrap {
     height: 124px;
-    border: 1px solid var(--gold-border);
+    border: 1px solid var(--card-border, var(--gold-border));
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-    border-radius: 16px;
-    background: var(--surface-glass);
+    border-radius: var(--cardRadiusPx, 16px);
+    background: var(--card-bg, var(--surface-glass));
     overflow: hidden;
 }
 .hero-slider-track {
@@ -1958,7 +1977,7 @@ body.comparison-open .reader-paper-section {
     margin-bottom: 6px;
 }
 .hero-slide-title {
-    font-size: 14px;
+    font-size: calc(14px * var(--uiFontScale, 1));
     color: var(--text-white);
     margin-bottom: 4px;
     white-space: nowrap;
@@ -2039,7 +2058,7 @@ body.comparison-open .reader-paper-section {
 
 /* ==================== المكتبة الشخصية ومركز الأدوات ==================== */
 .v2-continue-section {
-    padding: 0 20px 16px;
+    padding: 0 20px var(--sectionGapPx, 16px);
     max-width: 1140px;
     margin: 0 auto;
 }
@@ -2053,7 +2072,7 @@ body.comparison-open .reader-paper-section {
 .v2-section-head h3 {
     margin: 2px 0 0;
     color: var(--text-white);
-    font-size: 15px;
+    font-size: calc(15px * var(--uiFontScale, 1));
 }
 .v2-link-btn {
     color: var(--gold-bright);
@@ -2067,9 +2086,9 @@ body.comparison-open .reader-paper-section {
 .continue-reading-card {
     display: block;
     padding: 0;
-    border: 1px solid var(--gold-border);
-    border-radius: 13px;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--gold-main) 9%, transparent), rgba(255, 255, 255, 0.025));
+    border: 1px solid var(--card-border, var(--gold-border));
+    border-radius: var(--cardRadiusPx, 13px);
+    background: var(--card-bg, linear-gradient(135deg, color-mix(in srgb, var(--gold-main) 9%, transparent), rgba(255, 255, 255, 0.025)));
     box-shadow: 0 5px 18px rgba(0, 0, 0, 0.18);
     max-width: 640px;
     overflow: hidden;
@@ -2640,7 +2659,7 @@ body.comparison-open .reader-paper-section {
     border: 1px solid var(--gold-border);
     background: var(--surface-glass-strong);
     color: var(--gold-bright);
-    font: 700 10.5px/1.55 var(--font-cairo);
+    font: 700 calc(10.5px * var(--uiFontScale, 1))/1.55 var(--font-cairo);
     text-wrap: balance;
     box-shadow: 0 8px 22px rgba(0, 0, 0, .45);
     user-select: none;
@@ -2702,7 +2721,7 @@ body.comparison-open .reader-paper-section {
     }
     #homeView .header-brand-wrap .main-title {
         margin: 0;
-        font-size: 16px;
+        font-size: calc(16px * var(--uiFontScale, 1));
         white-space: nowrap;
     }
     #homeView .v10-library-status {
@@ -2715,10 +2734,10 @@ body.comparison-open .reader-paper-section {
         height: 34px;
     }
     #homeView > .slider-container {
-        padding-bottom: 8px !important;
+        padding-bottom: var(--sectionGapPx, 8px) !important;
     }
     #homeView .v2-continue-section {
-        padding: 0 14px 8px;
+        padding: 0 14px var(--sectionGapPx, 8px);
     }
     #homeView .v2-section-head {
         margin-bottom: 4px;

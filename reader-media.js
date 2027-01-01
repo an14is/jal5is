@@ -155,7 +155,7 @@ function renderAudioCatalog(catalog, items, storage) {
     }
     for (const item of items) {
         const src = audioKey(item.url);
-        if (tracks.has(src)) continue;
+        if (!src || tracks.has(src)) continue;
         const track = makeTrack(item, src);
         tracks.set(src, track);
         const name = String(item.category || '').trim() || 'متفرقات';

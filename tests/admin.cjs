@@ -19,14 +19,13 @@ async function run(browser) {
       dailyHadiths: [{ text: "حديث", x: "keep" }], offlineDownloads: { enabled: false, allowAll: false } },
     [audio]: [{ title: "الدرس الأول", url: "https://example.org/01.mp3", category: "دروس", extra: true }],
   };
-  let sha = 1, badGet, stale, approve = false;
+  let sha = 1, badGet, stale;
   const latest = () => files[config];
   const meta = file => ({ sha: "v" + sha, content: encode(files[file]), encoding: "base64" });
   page.on("pageerror", error => errors.push(error.message));
   page.on("dialog", async dialog => {
     dialogs.push(dialog.message());
-    if (approve) await dialog.accept();
-    else await dialog.dismiss();
+    await dialog.dismiss();
   });
   await page.addInitScript(() => {
     const fetch = window.fetch;
@@ -242,19 +241,25 @@ async function run(browser) {
   await fill(".catalog-row input[inputmode=url]", "https://example.org/01.mp3");
   await open("books");
   await click("#featured-book-list button");
-  await save("books");
+  const removeBook = () => click(card("books") + " .card-actions .button-gold");
+  await removeBook();
+  await review();
+  await click("#cancel-publish");
+  await idle();
   assert.equal(puts.length, audioCount);
-  approve = true;
-  await save("books");
+  await removeBook();
+  await review();
+  await exactConfirm();
   assert.deepEqual(latest().featuredBooks, []);
-  assert.equal(dialogs.length, 2);
+  assert.equal(dialogs.length, 0);
   await tab("content");
   await click("#push-card .card-toggle");
   await fill("#push-title", "عنوان");
   await fill("#push-body", "نص");
   await click("#send-push");
+  await click('#action-prompt [value="accept"]');
   await page.waitForSelector("#push-status.is-success");
-  assert.equal(dialogs.length, 3);
+  assert.equal(dialogs.length, 0);
   assert.equal(posts.length, 1);
   console.log("PASS audio text, URL validation and one confirmation per delete or dispatch");
 
@@ -298,7 +303,7 @@ async function run(browser) {
   assert.deepEqual(latest().offlineDownloads, { enabled: false, allowAll: false });
   assert.deepEqual(latest().unknown, { future: true });
   assert.equal(posts.length, 1);
-  assert.equal(dialogs.length, 3);
+  assert.equal(dialogs.length, 0);
   const injection = "<img src=x onerror=alert(1)>";
   latest().bookCoverOverrides = { [injection]: "javascript:alert(1)", "صحيح": "https://example.org/ok" };
   sha++;

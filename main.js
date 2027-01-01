@@ -571,9 +571,27 @@ function getBookCategory(book) {
     return "المتون العامة";
 }
 
-// Only Settings writes downloads. Include pre-existing single-volume saves on the shelf.
+// The localStorage mirror can outlive an evicted cache. Only show verified units.
+let savedVolumes = [];
+let downloadCatalog;
+function readerCatalog() {
+    return downloadCatalog ||= OfflineStore.catalog().catch(error => {
+        downloadCatalog = null;
+        throw error;
+    });
+}
+async function refreshShelf() {
+    try {
+        if (await caches.has(OfflineStore.BOOKS)) {
+            const books = await readerCatalog();
+            const { state, present } = await OfflineStore.snapshot(books);
+            savedVolumes = OfflineStore.savedIds(books, state, present);
+        } else savedVolumes = [];
+    } catch { savedVolumes = []; }
+    if (libraryManifestReady) processAndRenderBooks(allBooksManifest);
+}
 function shelfDownloads() {
-    return [...new Set([...getOfflineBookIds(), ...readJsonStorage('jal5is_downloaded_volumes', [])])];
+    return [...new Set([...getOfflineBookIds(), ...savedVolumes])];
 }
 
 function offlineBookButton(saved) {
@@ -582,7 +600,10 @@ function offlineBookButton(saved) {
 }
 
 window.addEventListener('pageshow', event => {
-    if (event.persisted && libraryManifestReady) processAndRenderBooks(allBooksManifest);
+    if (event.persisted) {
+        downloadCatalog = null;
+        refreshShelf();
+    }
 });
 
 let usingOfflineCatalog = false;
@@ -644,32 +665,34 @@ async function loadLibraryManifest() {
     };
 
     try {
-        const results = await Promise.all(MANIFEST_FILES.map(async fileUrl => {
-            const remote = CLOUD_FALLBACK_URL + fileUrl.replace(/^\.\//, '');
-            for (const url of navigator.onLine ? [fileUrl, remote] : [fileUrl]) {
-                try {
-                    const data = await fetchWithTimeout(url, {}, 7000,
-                        response => {
-                            if (response.headers.get('X-Offline-Shell')) usingOfflineCatalog = true;
-                            return response.ok ? response.json() : null;
-                        });
-                    if (data) return data;
-                } catch { /* Fall back independently so a single lost manifest can recover. */ }
+        async function fetchCatalog(url) {
+            try {
+                return await fetchWithTimeout(url, {}, 7000, response => response.ok ? response.json() : null);
+            } catch { return null; }
+        }
+        const results = await Promise.all(MANIFEST_FILES.map(fetchCatalog));
+        if (results.some(data => !data)) {
+            const compact = await fetchCatalog('./offline-catalog.json');
+            if (Array.isArray(compact) && compact.length) {
+                usingOfflineCatalog = true;
+                allBooksManifest = Object.fromEntries(compact.map(book => [book.id, book]));
+            } else if (navigator.onLine) {
+                await Promise.all(MANIFEST_FILES.map(async (path, i) => {
+                    results[i] ||= await fetchCatalog(CLOUD_FALLBACK_URL + path.slice(2));
+                }));
             }
-            return null;
-        }));
-        results.forEach((data, i) => mergeBooks(data, MANIFEST_FILES[i]));
+        }
+        if (!usingOfflineCatalog) results.forEach((data, i) => mergeBooks(data, MANIFEST_FILES[i]));
 
         // The first visit can precede worker control. If all catalogs fail on
         // reload, keep previously saved titles reachable without precaching them.
-        if (!results.some(Boolean)) {
+        if (!Object.keys(allBooksManifest).length) {
             const recent = new Map(readJsonStorage(READING_HISTORY_KEY, []).map(book => [book.id, book.title]));
             allBooksManifest = Object.fromEntries(shelfDownloads().map(id => [id, { id, title: recent.get(id) || id }]));
         }
         if (Object.keys(allBooksManifest).length === 0) throw new Error('لم يتم العثور على أي بيانات في ملفات manifest');
 
-        // Download the library during the splash, but let the video release its
-        // decoder before building the shelves and starting the offline cache.
+        // Let the splash release the video decoder before building shelves.
         await window.readerSplashDone;
         libraryManifestReady = true;
         processAndRenderBooks(allBooksManifest);
@@ -1270,9 +1293,10 @@ function getFallbackBookUrls(cleanId) {
 }
 
 async function readBookData(id, signal) {
-    if (window.caches && isBookSavedOffline(id) && !readJsonStorage('jal5is_downloaded_volumes', []).includes(id)) {
+    if (window.caches && isBookSavedOffline(id) && !savedVolumes.includes(id)) {
         try {
-            const saved = await caches.match(getOfflineBookCacheUrl(id), { cacheName: OFFLINE_BOOKS_CACHE });
+            const cache = await caches.has(OFFLINE_BOOKS_CACHE) && await caches.open(OFFLINE_BOOKS_CACHE);
+            const saved = cache && await cache.match(getOfflineBookCacheUrl(id));
             if (saved) {
                 const data = await saved.json();
                 if (Array.isArray(data?.pages)) return data;
@@ -1308,10 +1332,119 @@ async function readBookData(id, signal) {
     throw new Error("تعذر جلب ملف الكتاب");
 }
 
+// Each refresh owns its book ID. A slow lookup or a save that finishes after
+// a volume change must not paint the previous book's state on the new one.
+const refreshOfflineButton = (() => {
+    const button = document.getElementById('saveOffline');
+    const label = button.querySelector('span');
+    const icon = button.querySelector('path');
+    const status = document.getElementById('offlineStatus');
+    const downloadIcon = icon.getAttribute('d');
+    let sequence = 0, reset, pending;
+    const failed = error => ['QuotaExceededError', 'UnknownError'].includes(error.name)
+        ? 'مساحة التخزين ممتلئة — احذف بعض الكتب المحفوظة'
+        : 'تعذّر الحفظ — تحقق من الاتصال';
+
+    async function refresh() {
+        const id = currentBookId;
+        const token = ++sequence;
+        const current = () => token === sequence && currentBookId === id;
+        clearTimeout(reset);
+        button.hidden = true;
+        button.disabled = true;
+        status.textContent = '';
+        if (!id || !OfflineStore.enabled(await window.readerConfigRequest) || !current()) return;
+        button.hidden = false;
+        button.dataset.book = id;
+        const paint = (saved, message = '') => {
+            icon.setAttribute('d', saved ? 'M4 12l5 5L20 6' : downloadIcon);
+            label.textContent = message || (saved ? 'محفوظ بدون إنترنت' : 'حفظ بدون إنترنت');
+            button.dataset.saved = String(saved);
+        };
+        paint(false);
+        if (pending?.id === id) return paint(false, 'جارٍ الحفظ...');
+        let books, book, saved = false;
+        try {
+            books = await readerCatalog();
+            book = books.find(b => b.files.some(f => f.id === id));
+            if (!current()) return;
+            if (!book) {
+                button.hidden = true;
+                return;
+            }
+            if (await caches.has(OfflineStore.BOOKS)) {
+                const { state, present } = await OfflineStore.snapshot(books);
+                saved = OfflineStore.complete(book, state, present);
+            }
+        } catch (error) {
+            if (current()) status.textContent = failed(error);
+        }
+        if (!current()) return;
+        paint(saved);
+        button.disabled = false;
+        let confirming = false;
+        button.onclick = async () => {
+            if (!current()) return;
+            if (!book) return refresh();
+            if (saved && !confirming) {
+                confirming = true;
+                paint(true, 'اضغط مجدداً للحذف');
+                reset = setTimeout(() => {
+                    confirming = false;
+                    if (current()) paint(true);
+                }, 3500);
+                return;
+            }
+            clearTimeout(reset);
+            confirming = false;
+            button.disabled = true;
+            status.textContent = '';
+            paint(saved, saved ? 'جارٍ الحذف...' : 'جارٍ الحفظ...');
+            const operation = { id, controller: new AbortController() };
+            pending = operation;
+            try {
+                await OfflineStore.exclusive(async () => {
+                    const { state, present } = await OfflineStore.snapshot(books);
+                    if (saved) {
+                        await OfflineStore.remove(book, books, state, present);
+                    } else {
+                        const { signal } = operation.controller;
+                        const cache = await OfflineStore.prepare(signal);
+                        await OfflineStore.save(book, books, state, present, cache, signal);
+                    }
+                    saved = OfflineStore.complete(book, state, present);
+                    savedVolumes = OfflineStore.savedIds(books, state, present);
+                    processAndRenderBooks(allBooksManifest);
+                }, () => {
+                    if (current()) status.textContent = 'تُدار التحميلات في صفحة أخرى.';
+                });
+            } catch (error) {
+                if (current()) status.textContent = saved ? 'تعذّر الحذف — أعد المحاولة' : failed(error);
+            } finally {
+                if (pending === operation) pending = null;
+                if (current()) {
+                    paint(saved);
+                    button.disabled = false;
+                } else if (currentBookId === id) refresh();
+            }
+        };
+    }
+    window.addEventListener('pagehide', () => pending?.controller.abort());
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('storage', event => {
+        if ([OfflineStore.SHELF, OfflineStore.UNLOCK].includes(event.key)) {
+            refresh();
+            refreshShelf();
+        }
+    });
+    return refresh;
+})();
+
 async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPageNumber = null, highlightQuery = "", targetPageIndex = null, targetOccurrence = 1) {
     showView('readerView', !document.getElementById('readerView').classList.contains('active'));
     const request = ++readerRequest;
     currentBookId = bookId;
+    refreshOfflineButton();
     currentBookPages = [];
     currentBookToc = [];
     currentPageIndex = 1;
@@ -1342,7 +1475,11 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     } catch (err) {
         if (request !== readerRequest) return;
         if (contentDiv) {
-            contentDiv.innerHTML = `<div style="text-align:center; color:#ff6b6b; padding:30px;">تعذر فتح الكتاب (${escapeHtml(bookId)}.json). تأكد من اتصال الإنترنت أو رفع الأجزاء.</div>`;
+            const enabled = OfflineStore.enabled(await window.readerConfigRequest);
+            if (request !== readerRequest) return;
+            contentDiv.innerHTML = enabled
+                ? '<div class="offline-unavailable">هذا الكتاب غير محفوظ للقراءة بدون إنترنت — يمكنك تحميله من الإعدادات<br><a href="settings.html">الإعدادات</a></div>'
+                : '<div class="offline-unavailable">هذا الكتاب غير متاح بدون إنترنت</div>';
         }
     }
 }
@@ -2385,7 +2522,7 @@ function updateBookmarkIconState() {
     if (!btn || !currentBookId) return;
     let bookmarks = getStoredBookmarks();
     const isBookmarked = bookmarks.some(b => b.pageIndex === currentPageIndex);
-    btn.innerHTML = isBookmarked ? '<i class="fas fa-bookmark" style="color:var(--gold-main);"></i>' : '<i class="far fa-bookmark"></i>';
+    btn.setAttribute('aria-pressed', String(isBookmarked));
 }
 
 function renderBookmarksList() {
@@ -4694,14 +4831,13 @@ scheduleWelcomeTour();
     }, { passive: false });
 
     const start = async () => {
+        if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+            navigator.serviceWorker.register('./sw.js', { scope: './' })
+                .catch(error => console.warn('Service worker registration failed:', error));
+        }
+        refreshShelf();
         await loadLibraryManifest();
         setLibraryStats();
-        if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-            whenReaderIdle(() => {
-                navigator.serviceWorker.register('./sw.js', { scope: './' })
-                    .catch(error => console.warn('Service worker registration failed:', error));
-            });
-        }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();

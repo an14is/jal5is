@@ -55,9 +55,7 @@ function renderAudioCatalog(catalog, items) {
     const groups = new Map();
     const normalize = text => normalizeArabicText(toWesternDigits(text));
     for (const item of items) {
-        const src = readerMediaUrl(item?.url);
-        if (!src || !/^https:\/\//i.test(item.url.trim()) || new URL(src).origin === location.origin
-            || typeof item.title !== 'string' || !item.title.trim()) continue;
+        const src = readerMediaUrl(item.url);
         const name = String(item.series || '').trim() || String(item.category || '').trim() || 'متفرقات';
         if (!groups.has(name)) groups.set(name, { name, tracks: [] });
         const group = groups.get(name);
@@ -192,7 +190,8 @@ function renderAudioCatalog(catalog, items) {
         audio.title = track.item.title.trim();
         audio.dataset.artist = track.item.reciter || '';
         audio.dataset.positionKey = track.positionKey;
-        audio.src = track.src;
+        if (previous === track) audio.load();
+        else audio.src = track.src;
         audio.playbackRate = audio.defaultPlaybackRate;
         setAudioSession(track, playbackActions);
         renderRow(track);
@@ -250,7 +249,7 @@ function renderAudioCatalog(catalog, items) {
         try { localStorage.removeItem(current.track.positionKey); } catch { /* Storage may be disabled. */ }
         unload();
     };
-    audio.onerror = () => { if (activeAudio && audio.error) failed(current); };
+    audio.onerror = () => { if (activeAudio && audio.error && audio.error.code !== MediaError.MEDIA_ERR_ABORTED) failed(current); };
     for (const event of ['play', 'playing', 'waiting', 'pause', 'durationchange', 'ratechange']) {
         audio.addEventListener(event, () => {
             if (!activeAudio || (event === 'pause' && !audio.paused)) return;
@@ -358,7 +357,9 @@ function renderAudioCatalog(catalog, items) {
             if (current.failed) {
                 const retry = node('button', 'lecture-retry', 'إعادة المحاولة');
                 retry.onclick = () => toggle(track);
-                info.append(node('p', 'lecture-status', 'تعذّر التشغيل'));
+                const message = node('p', 'lecture-status', 'يتطلب اتصالاً بالإنترنت لتشغيل الصوت');
+                message.setAttribute('role', 'status');
+                info.append(message);
                 row.append(retry);
             } else {
                 row.append(inlinePlayer(track));
@@ -463,9 +464,9 @@ async function loadAudioCatalog() {
     catalog.dataset.loaded = 'true';
     catalog.textContent = 'جارٍ تحميل الصوتيات…';
     try {
-        const response = await fetch('./data/audio.json', { cache: 'no-cache' });
-        if (!response.ok) throw Error();
-        renderAudioCatalog(catalog, await response.json());
+        const items = await OfflineStore.metadata('./data/audio.json', 'jal5is_audio_catalog', OfflineStore.validateAudioList);
+        if (!items) throw Error('Missing audio catalog');
+        renderAudioCatalog(catalog, items);
     } catch {
         delete catalog.dataset.loaded;
         const retry = document.createElement('button');

@@ -33,6 +33,12 @@ for (const file of list('MANIFEST_FILES')) {
     }
 }
 
+// Preserve shelf order and grouping without precaching covers or tables of contents.
+const compact = [...catalog.values()].map(({ id, title, series, category, volume, total_pages, pdf_url, path }) =>
+    JSON.stringify({ id, title, series, category, volume, total_pages, pdf_url, _bookPath: path }));
+await writeFile(new URL('offline-catalog.json', root), '[\n' + compact.join(',\n') + '\n]\n');
+if (process.argv.includes('--catalog-only')) process.exit(0);
+
 const groups = new Map();
 for (const book of catalog.values()) {
     if (book.pdf_url) continue;

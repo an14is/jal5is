@@ -65,6 +65,11 @@
   "tour": {
     "enabled": true
   },
+  "designTokens": {},
+  "uiSizes": {},
+  "uiLabels": {},
+  "uiVisibility": {},
+  "policiesAndAbout": {},
   "aboutPages": {
     "dedication": "",
     "disclaimer": "",

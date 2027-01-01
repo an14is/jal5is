@@ -3,11 +3,39 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <script>
+        // Kept identical in both heads so first paint never waits on a script request.
+        function applyReaderDesign(config, persist = false) {
+            const root = document.documentElement;
+            const designTokens = {}, uiSizes = {};
+            for (const mode of ['light', 'dark']) {
+                for (const key of ['Accent', 'CardBg', 'CardBorder']) {
+                    const name = mode + key, value = config?.designTokens?.[name];
+                    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) designTokens[name] = value;
+                    root.style.setProperty('--' + name, designTokens[name] || '');
+                }
+            }
+            for (const [name, min, max, unit] of [['cardRadiusPx', 6, 28, 'px'], ['uiFontScale', .9, 1.2, ''], ['sectionGapPx', 8, 28, 'px']]) {
+                const value = config?.uiSizes?.[name];
+                if (Number.isFinite(value)) uiSizes[name] = Math.max(min, Math.min(max, value));
+                root.style.setProperty('--' + name, uiSizes[name] ? uiSizes[name] + unit : '');
+            }
+            if (persist) {
+                try { localStorage.setItem('jal5is_design', JSON.stringify({ designTokens, uiSizes })); } catch {}
+            }
+        }
+        try {
+            const theme = localStorage.getItem('reading_theme');
+            if (['theme-light', 'theme-dark', 'theme-sepia'].includes(theme)) document.documentElement.classList.add(theme);
+            applyReaderDesign(JSON.parse(localStorage.getItem('jal5is_design') || localStorage.getItem('jal5is_remote_config_cache')));
+        } catch {}
+    </script>
     <meta name="theme-color" content="#07130f">
     <title>الإعدادات | مكتبة سيد الساجدين</title>
-    <link rel="stylesheet" href="settings.css?v=11">
+    <link rel="stylesheet" href="settings.css?v=13">
     <script defer src="offline-store.js?v=12"></script>
-    <script defer src="settings.js?v=12"></script>
+    <script defer src="remote-control.js?v=13"></script>
+    <script defer src="settings.js?v=13"></script>
     <script defer src="offline.js?v=12"></script>
 </head>
 <body>
@@ -17,25 +45,25 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
             </a>
             <div>
-                <small>مكتبة سيد الساجدين</small>
-                <h1>الإعدادات</h1>
+                <small data-ui="siteTitle">مكتبة سيد الساجدين</small>
+                <h1 data-ui="settingsTitle">الإعدادات</h1>
             </div>
         </header>
 
         <section>
-            <h2>
+            <h2 data-ui="guideTitle">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M6 9l2 .4M6 13l2 .4m8-4 2-.4m-2 4.4 2-.4"/></svg>
-                دليل المكتبة الشامل
+                <span data-label>دليل المكتبة الشامل</span>
             </h2>
             <button id="openGuide" aria-haspopup="dialog">فتح الدليل الشامل</button>
-            <button id="replayTour" aria-haspopup="dialog">إعادة جولة الترحيب</button>
+            <button id="replayTour" data-ui="welcomeTour" aria-haspopup="dialog">إعادة جولة الترحيب</button>
             <p id="tourError" role="status" hidden>تعذّر فتح الجولة. تحقّق من الاتصال ثم أعد المحاولة.</p>
         </section>
 
         <section>
-            <h2>
+            <h2 data-ui="aboutTitle">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.3"/></svg>
-                عن المكتبة وبراءة الذمّة
+                <span data-label>عن المكتبة وبراءة الذمّة</span>
             </h2>
             <button data-about="dedication" aria-haspopup="dialog">هديةُ العملِ وإهداؤه</button>
             <button data-about="disclaimer" aria-haspopup="dialog">براءةُ الذمّة</button>
@@ -43,9 +71,9 @@
         </section>
 
         <section>
-            <h2>
+            <h2 data-ui="audioSettingsTitle">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H6a3 3 0 0 1-3-3zm18 0h-4v7h1a3 3 0 0 0 3-3z"/></svg>
-                الصوتيات والمحاضرات الطويلة
+                <span data-label>الصوتيات والمحاضرات الطويلة</span>
             </h2>
             <label>
                 حفظ موضع الاستماع تلقائياً
@@ -54,9 +82,9 @@
             <p id="audioHint">عند تشغيل المقطع من جديد، تتابع من حيث توقّفت.</p>
         </section>
         <section id="downloads" hidden>
-            <h2>
+            <h2 data-ui="downloadsTitle">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
-                القراءة بدون إنترنت وإدارة المساحة
+                <span data-label>القراءة بدون إنترنت وإدارة المساحة</span>
             </h2>
             <p id="downloadSummary"></p>
             <p id="downloadUsage"></p>

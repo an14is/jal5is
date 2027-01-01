@@ -258,6 +258,7 @@
         </section>
 
         <section class="tab-panel" data-panel="system" aria-label="النظام" hidden>
+          <div id="ui-editors" aria-label="واجهة المكتبة"></div>
           <section class="control-card" data-section="branding">
             <div class="card-heading"><div class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4ZM8 9h8m-8 5h4"/></svg></div><div><p class="eyebrow">الهوية</p><h2>هوية الموقع والقناة</h2></div></div>
             <div class="card-content">
@@ -314,6 +315,15 @@
     </section>
   </main>
 
+  <dialog id="action-prompt" aria-labelledby="prompt-message">
+    <form method="dialog">
+      <p id="prompt-message"></p>
+      <div class="review-actions">
+        <button class="button button-quiet" value="cancel" autofocus>إلغاء</button>
+        <button class="button button-gold" value="accept">تأكيد</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="review" aria-labelledby="review-title">
     <h2 id="review-title"></h2>
     <div id="diff"></div>
@@ -341,6 +351,7 @@
   <script src="./config-schema.js" defer></script>
   <script src="./config-merge.js" defer></script>
   <script src="./archive-import.js" defer></script>
+  <script src="./ui-editors.js" defer></script>
   <script src="./admin.js" defer></script>
 </body>
 </html>

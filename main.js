@@ -242,14 +242,6 @@ function escapeJsAttr(value) {
     );
 }
 
-function handleCoverError(img) {
-    if (!img || !img.parentElement) return;
-    img.onerror = null;
-    const title = img.dataset.coverTitle || img.alt || "كتاب";
-    const isPdf = img.dataset.pdf === "true";
-    img.parentElement.innerHTML = createProceduralCover(title, isPdf, img.dataset.coverCategory || "");
-}
-
 function getCoverTheme(category) {
     const normalized = normalizeArabicText(category);
     if (normalized.includes("تفسير")) return "lapis";
@@ -259,31 +251,22 @@ function getCoverTheme(category) {
     return "obsidian";
 }
 
-function createCoverHtml(coverSrc, title, isPdf = false, category = "") {
-    if (!coverSrc) {
-        return `<div class="book-cover-wrapper">${createProceduralCover(title, isPdf, category)}</div>`;
+function fillBookCard(card, coverSrc, title, isPdf, category) {
+    card.querySelector('h4').textContent = title;
+    const wrapper = card.querySelector('.book-cover-wrapper');
+    function fallback() {
+        const cover = document.getElementById('coverTemplate').content.firstElementChild.cloneNode(true);
+        cover.classList.add('cover-' + getCoverTheme(category));
+        cover.querySelector('.royal-cover-title').textContent = String(title || 'كتاب').trim();
+        if (isPdf) cover.dataset.pdfCover = 'true';
+        else cover.querySelector('.royal-cover-edition').remove();
+        wrapper.replaceChildren(cover);
     }
-    const safeSrc = escapeHtml(String(coverSrc).trim());
-    const safeTitle = escapeHtml(title);
-    const safeCategory = escapeHtml(category);
-    return `<div class="book-cover-wrapper"><img src="${safeSrc}" class="book-cover-img" alt="${safeTitle}" loading="lazy" decoding="async" fetchpriority="low" data-cover-title="${safeTitle}" data-cover-category="${safeCategory}" data-pdf="${isPdf}" onerror="handleCoverError(this)"></div>`;
-}
-
-function createProceduralCover(title, isPdf = false, category = "") {
-    const clean = escapeHtml(String(title || "كتاب").trim());
-    const theme = getCoverTheme(category);
-    return `
-        <div class="procedural-book-cover cover-${theme}"${isPdf ? ' data-pdf-cover="true"' : ""}>
-            <svg class="royal-cover-frame" viewBox="0 0 100 140" aria-hidden="true">
-                <rect x="4" y="4" width="92" height="132" rx="3"></rect>
-                <rect x="8" y="8" width="84" height="124" rx="2"></rect>
-                <path d="M12 22h12v-8M88 22H76v-8M12 118h12v8M88 118H76v8"></path>
-                <path d="M50 24 56 34 50 44 44 34zM50 96 56 106 50 116 44 106z"></path>
-            </svg>
-            <span class="royal-cover-title">${clean}</span>
-            ${isPdf ? '<span class="royal-cover-edition">مخطوط</span>' : ""}
-        </div>
-    `;
+    if (!coverSrc) return fallback();
+    const image = new Image();
+    Object.assign(image, { className: 'book-cover-img', alt: title, loading: 'lazy', decoding: 'async',
+        fetchPriority: 'low', onerror: fallback, src: coverSrc });
+    wrapper.append(image);
 }
 
 // ==================== البيانات الافتراضية ====================
@@ -741,11 +724,11 @@ function getBookGroupDisplayTitle(groupTitle, booksInGroup = []) {
 }
 
 function getBookGroupCoverOverride(groupTitle, booksInGroup = []) {
-    return getBookOverrideValue(coverOverrides, [
+    return readerMediaUrl(getBookOverrideValue(coverOverrides, [
         groupTitle,
         ...booksInGroup.map(book => book.title),
         ...booksInGroup.map(book => book.series)
-    ]);
+    ]));
 }
 
 function getBuiltInCover(book) {
@@ -827,7 +810,6 @@ function processAndRenderBooks(data) {
         const displayTitle = getBookGroupDisplayTitle(groupTitle, booksInGroup);
         const coverSrc = getBookGroupCover(groupTitle, booksInGroup);
 
-        let coverHtml = createCoverHtml(coverSrc, displayTitle, isPdfManuscript, groupCategory);
         let subtitle = isPdfManuscript
             ? `${mainBook.total_pages || 0} لوحة (مخطوط PDF)`
             : (isSeries ? `${booksInGroup.length} أجزاء / مجلدات` : `${mainBook.total_pages || 0} صفحة`);
@@ -846,14 +828,15 @@ function processAndRenderBooks(data) {
             const slide = document.createElement('div');
             slide.className = 'hero-slide tactile-btn';
             slide.innerHTML = `
-                ${coverHtml}
+                <div class="book-cover-wrapper"></div>
                 <div class="hero-slide-content">
                     <span class="hero-slide-tag">${escapeHtml(groupCategory)}</span>
-                    <h4 class="hero-slide-title">${escapeHtml(displayTitle)}</h4>
+                    <h4 class="hero-slide-title"></h4>
                     <p class="hero-slide-desc">${escapeHtml(subtitle)}</p>
                     <button class="hero-slide-btn"><i class="fas fa-book-open" aria-hidden="true"></i> مطالعة وبحث</button>
                 </div>
             `;
+            fillBookCard(slide, coverSrc, displayTitle, isPdfManuscript, groupCategory);
             attachTactilePhysics(slide);
 
             if (isPdfManuscript) slide.onclick = () => window.open(mainBook.pdf_url, '_blank');
@@ -877,14 +860,15 @@ function processAndRenderBooks(data) {
         card.innerHTML = `
             <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)">${favoriteIcon}</button>
             ${isPdfManuscript ? '' : offlineBookButton(offline.has(mainBook.id))}
-            ${coverHtml}
+            <div class="book-cover-wrapper"></div>
             <div class="book-info">
-                <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
+                <h4 class="text-white"></h4>
                 <p class="text-muted">${escapeHtml(subtitle)}</p>
                 <div class="progress-bar v2-book-progress" style="width: 100%;"><div class="progress-fill" style="width: ${getBookProgressPercent(mainBook.id)}%;"></div></div>
             </div>
         `;
 
+        fillBookCard(card, coverSrc, displayTitle, isPdfManuscript, groupCategory);
         attachTactilePhysics(card);
         if (isPdfManuscript) {
             card.onclick = () => window.open(mainBook.pdf_url, '_blank');
@@ -1093,7 +1077,6 @@ function renderCatalogAccordion() {
 
             const coverSrc = getBookGroupCover(groupTitle, booksInGroup);
 
-            let coverHtml = createCoverHtml(coverSrc, displayTitle, isPdfManuscript, getBookCategory(mainBook));
             let subtitle = isPdfManuscript
                 ? `${mainBook.total_pages || 0} لوحة (مخطوط PDF)`
                 : (isSeries ? `${booksInGroup.length} أجزاء` : `${mainBook.total_pages || 0} صفحة`);
@@ -1106,14 +1089,15 @@ function renderCatalogAccordion() {
             card.innerHTML = `
                 <button class="book-favorite-btn tactile-btn ${favorites.has(mainBook.id) ? 'active' : ''}" title="${favorites.has(mainBook.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" onclick="toggleFavoriteBook('${escapeJsAttr(mainBook.id)}', event)">${favoriteIcon}</button>
                 ${isPdfManuscript ? '' : offlineBookButton(offline.has(mainBook.id))}
-                ${coverHtml}
+                <div class="book-cover-wrapper"></div>
                 <div class="book-info">
-                    <h4 class="text-white">${escapeHtml(displayTitle)}</h4>
+                    <h4 class="text-white"></h4>
                     <p class="text-muted">${escapeHtml(subtitle)}</p>
                     <div class="progress-bar v2-book-progress" style="width: 100%;"><div class="progress-fill" style="width: ${getBookProgressPercent(mainBook.id)}%;"></div></div>
                 </div>
             `;
 
+            fillBookCard(card, coverSrc, displayTitle, isPdfManuscript, getBookCategory(mainBook));
             attachTactilePhysics(card);
             if (isPdfManuscript) card.onclick = () => window.open(mainBook.pdf_url, '_blank');
             else if (isSeries) card.onclick = () => openVolumesModal(groupTitle, booksInGroup);
@@ -1176,7 +1160,7 @@ function openVolumesModal(seriesTitle, volumesList) {
     const container = document.getElementById('volumesListContainer');
     const searchSeriesBtn = document.getElementById('searchInSeriesBtn');
     const displayTitle = getBookGroupDisplayTitle(seriesTitle, volumesList);
-    if (modalTitle) modalTitle.innerText = displayTitle;
+    if (modalTitle) modalTitle.textContent = displayTitle;
     if (!container) return;
 
     if (searchSeriesBtn) {
@@ -1200,19 +1184,22 @@ function openVolumesModal(seriesTitle, volumesList) {
         let volNum = getVolumeNumber(vol);
         let volLabel = (volNum !== 999 && !isNaN(volNum)) ? `الجزء ${volNum} — ${displayTitle}` : displayTitle;
         const volumeCover = coverOverride || getBuiltInCover(vol) || groupCover;
-        const volumeCoverHtml = volumeCover
-            ? `<img class="volume-override-cover" src="${escapeHtml(volumeCover)}" alt="${escapeHtml(displayTitle)}" loading="lazy" decoding="async">`
-            : '<i class="fas fa-book text-gold" aria-hidden="true"></i>';
-
         const item = document.createElement('div');
         item.className = 'toc-item tactile-btn';
         item.innerHTML = `
             <div style="display: flex; align-items: center; gap: 10px; overflow: hidden;">
-                ${volumeCoverHtml}
-                <span class="toc-item-title" style="font-weight: bold; font-size: 13px;">${escapeHtml(volLabel)}</span>
+                <i class="fas fa-book text-gold" aria-hidden="true"></i>
+                <span class="toc-item-title" style="font-weight: bold; font-size: 13px;"></span>
             </div>
             <span class="toc-item-page">${vol.total_pages || 0} ص</span>
         `;
+        item.querySelector('.toc-item-title').textContent = volLabel;
+        if (volumeCover) {
+            const image = new Image();
+            Object.assign(image, { className: 'volume-override-cover', alt: displayTitle, loading: 'lazy',
+                decoding: 'async', src: volumeCover });
+            item.querySelector('i').replaceWith(image);
+        }
         attachTactilePhysics(item);
         item.onclick = () => {
             closeVolumesModal();
@@ -1476,7 +1463,7 @@ async function loadAndOpenBook(bookId, bookTitle, bookToc, totalPages, targetPag
     currentActiveSearchHighlight = "";
     currentDeepLinkQuote = highlightQuery || "";
     const titleEl = document.getElementById('readerTitle');
-    if (titleEl) titleEl.innerText = currentBookTitle;
+    if (titleEl) titleEl.textContent = currentBookTitle;
     document.title = `${currentBookTitle} | مكتبة سيد الساجدين`;
 
     const contentDiv = document.getElementById('pageContent');
@@ -2419,10 +2406,10 @@ function renderTagsView(filterTag = 'all') {
             <p class="tagged-quote-text">«${escapeHtml(item.text)}»</p>
             <div class="tagged-card-footer">
                 <div>
-                    <i class="fas fa-book-bookmark text-gold"></i> ${escapeHtml(item.bookTitle)} (صـ ${escapeHtml(item.pageNum)})
+                    <i class="fas fa-book-bookmark text-gold"></i> <span></span>
                 </div>
                 <div class="tagged-actions">
-                    <button class="tactile-btn mini-action-btn" title="انتقال للموضع في الكتاب" onclick="jumpToTaggedSnippet('${escapeJsAttr(item.bookId)}', '${escapeJsAttr(item.bookTitle)}', ${JSON.stringify(item.pageNum ?? null)}, ${JSON.stringify(item.pageIndex ?? null)})">
+                    <button class="tactile-btn mini-action-btn" title="انتقال للموضع في الكتاب">
                         <i class="fas fa-arrow-up-right-from-square"></i>
                     </button>
                     <button class="tactile-btn mini-action-btn" title="مشاركة" onclick="shareTaggedSnippet('${escapeJsAttr(item.id)}')">
@@ -2434,6 +2421,9 @@ function renderTagsView(filterTag = 'all') {
                 </div>
             </div>
         `;
+        card.querySelector('.tagged-card-footer span').textContent = item.bookTitle + ' (صـ ' + item.pageNum + ')';
+        card.querySelector('.tagged-actions button').onclick = () =>
+            jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex);
         attachTactilePhysics(card);
         listContainer.appendChild(card);
     });
@@ -2691,8 +2681,10 @@ const APPEARANCE_PRESETS = {
 function setReadingTheme(themeName) {
     const appBody = document.getElementById('appBody');
     if (!appBody) return;
-    appBody.classList.remove('theme-royal', 'theme-sepia', 'theme-dark', 'theme-light');
-    appBody.classList.add(themeName);
+    for (const element of [document.documentElement, appBody]) {
+        element.classList.remove('theme-royal', 'theme-sepia', 'theme-dark', 'theme-light');
+        element.classList.add(themeName);
+    }
     try {
         localStorage.setItem('reading_theme', themeName);
     } catch (e) {}
@@ -3104,14 +3096,14 @@ async function downloadBookAsPDF() {
     document.body.appendChild(printIframe);
 
     const doc = printIframe.contentWindow.document;
-    const safeTitle = escapeHtml(currentBookTitle || 'كتاب');
+    const printTitle = currentBookTitle || 'كتاب';
 
     let fullContent = `
         <!doctype html>
         <html dir="rtl" lang="ar">
         <head>
             <meta charset="utf-8">
-            <title>${safeTitle}</title>
+            <title></title>
             <style>
                 @page { size:A4; margin:16mm 14mm; }
                 @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap');
@@ -3127,7 +3119,7 @@ async function downloadBookAsPDF() {
         </head>
         <body>
             <section class="cover">
-                <h1>${safeTitle}</h1>
+                <h1></h1>
                 <p>تم التصدير من خزانة علوم العترة — صُحُف المطهَّرين</p>
             </section>`;
 
@@ -3147,6 +3139,8 @@ async function downloadBookAsPDF() {
     doc.open();
     doc.write(fullContent);
     doc.close();
+    doc.title = printTitle;
+    doc.querySelector('.cover h1').textContent = printTitle;
 
     setTimeout(() => {
         printIframe.contentWindow.focus();
@@ -3554,13 +3548,13 @@ function renderPersonalLibrary() {
         const row = document.createElement('div');
         row.className = 'v2-library-row';
         if (currentPersonalLibraryTab === 'quotes') {
-            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-quote-right"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml(item.text.slice(0, 150))}${item.text.length > 150 ? '…' : ''}» · صـ ${escapeHtml(item.pageNum)}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedQuote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
+            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-quote-right"></i></div><div class="v2-library-row-main"><b></b><span>«${escapeHtml(item.text.slice(0, 150))}${item.text.length > 150 ? '…' : ''}» · صـ ${escapeHtml(item.pageNum)}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedQuote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
             row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex); };
         } else if (currentPersonalLibraryTab === 'notes') {
-            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-note-sticky"></i></div><div class="v2-library-row-main"><b>${escapeHtml(item.bookTitle || 'كتاب')} · صـ ${escapeHtml(item.pageNum)}</b><span>${escapeHtml(item.note.slice(0, 150))}${item.note.length > 150 ? '…' : ''}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedNote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
+            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-note-sticky"></i></div><div class="v2-library-row-main"><b></b><span>${escapeHtml(item.note.slice(0, 150))}${item.note.length > 150 ? '…' : ''}</span></div><button class="mini-action-btn tactile-btn" title="حذف" onclick="deleteSavedNote('${escapeJsAttr(item.id)}')"><i class="fas fa-trash-can"></i></button>`;
             row.onclick = (e) => { if (e.target.closest('button')) return; closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex); };
         } else if (currentPersonalLibraryTab === 'tags') {
-            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-tag"></i></div><div class="v2-library-row-main"><b>[${escapeHtml(item.tagName || 'وسم')}] ${escapeHtml(item.bookTitle || 'كتاب')}</b><span>«${escapeHtml((item.text || '').slice(0, 120))}» · صـ ${escapeHtml(item.pageNum)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
+            row.innerHTML = `<div class="v2-library-icon"><i class="fas fa-tag"></i></div><div class="v2-library-row-main"><b></b><span>«${escapeHtml((item.text || '').slice(0, 120))}» · صـ ${escapeHtml(item.pageNum)}</span></div><i class="fas fa-chevron-left text-gold"></i>`;
             row.onclick = () => { closePersonalLibrary(); jumpToTaggedSnippet(item.bookId, item.bookTitle, item.pageNum, item.pageIndex); };
         } else {
             const id = item.id;
@@ -3574,6 +3568,11 @@ function renderPersonalLibrary() {
                 if (currentPersonalLibraryTab === 'bookmarks') jumpToTaggedSnippet(id, title, item.pageNum, item.pageIndex);
                 else if (book) loadAndOpenBook(id, title, book.toc, book.total_pages);
             };
+        }
+        if (['quotes', 'notes', 'tags'].includes(currentPersonalLibraryTab)) {
+            const prefix = currentPersonalLibraryTab === 'tags' ? '[' + (item.tagName || 'وسم') + '] ' : '';
+            const suffix = currentPersonalLibraryTab === 'notes' ? ' · صـ ' + item.pageNum : '';
+            row.querySelector('b').textContent = prefix + (item.bookTitle || 'كتاب') + suffix;
         }
         container.appendChild(row);
     });
@@ -4657,8 +4656,11 @@ function loadRandomDailyHadith() {
 
     textEl.style.opacity = '0';
     setTimeout(() => {
-        textEl.innerText = currentDailyHadith.text || "";
-        sourceEl.innerHTML = `<i class="fas fa-feather-pointed text-gold"></i> المصدر: ${escapeHtml(currentDailyHadith.source || "غير محدد")}`;
+        textEl.textContent = currentDailyHadith.text || "";
+        const icon = document.createElement('i');
+        icon.className = 'fas fa-feather-pointed text-gold';
+        sourceEl.textContent = ' المصدر: ' + (currentDailyHadith.source || 'غير محدد');
+        sourceEl.prepend(icon);
         textEl.style.transition = 'opacity 0.3s ease';
         textEl.style.opacity = '1';
     }, 150);
@@ -4797,6 +4799,7 @@ async function scheduleWelcomeTour() {
         try {
             return !localStorage.getItem('jal5is_tour_seen') && !document.hidden
                 && window.Jal5isRemoteConfig?.config?.tour?.enabled !== false
+                && window.Jal5isRemoteConfig?.config?.uiVisibility?.welcomeTour !== false
                 && document.querySelector('#homeView.active')
                 && !document.querySelector('.remote-maintenance, dialog[open]')
                 && !Array.from(document.querySelectorAll('.glass-modal')).some(modal => modal.style.display === 'flex')

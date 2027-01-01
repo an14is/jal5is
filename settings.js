@@ -54,20 +54,54 @@ const replay = document.getElementById('replayTour');
 let config = OfflineStore.cachedConfig();
 let currentPage;
 
+const aboutButtons = [...document.querySelectorAll('[data-about]')];
+const originalTitles = new Map(aboutButtons.map(button => [button.dataset.about, button.textContent]));
+const { plain, applyUi } = window.Jal5isRemoteConfig;
+
 function renderConfig() {
-    replay.hidden = config?.tour?.enabled === false;
-    if (!currentPage) return;
-    const text = config?.aboutPages?.[currentPage];
-    about.textContent = typeof text === 'string' && text.trim() ? text : aboutDefaults[currentPage];
+    applyUi(config);
+    replay.hidden ||= config?.tour?.enabled === false;
+    renderSheet();
+}
+
+function renderSheet() {
+    for (const button of aboutButtons) {
+        const key = button.dataset.about;
+        const page = config?.policiesAndAbout?.[key];
+        button.hidden = config?.uiVisibility?.[key] === false || page?.hidden === true;
+        button.textContent = plain(page?.title, 120) || originalTitles.get(key);
+        if (currentPage !== key) continue;
+        if (button.hidden) {
+            sheet.close();
+            currentPage = null;
+            continue;
+        }
+        document.getElementById('sheetTitle').textContent = button.textContent;
+        const legacy = config?.aboutPages?.[key];
+        const body = plain(page?.body, 12000, true);
+        if (!body) {
+            about.textContent = typeof legacy === 'string' && legacy.trim() ? legacy : aboutDefaults[key];
+            continue;
+        }
+        about.replaceChildren();
+        for (const line of body.split(/\r\n?|\n/)) {
+            const paragraph = document.createElement('p');
+            paragraph.textContent = line;
+            about.append(paragraph);
+        }
+    }
+    aboutButtons[0].closest('section').hidden = aboutButtons.every(button => button.hidden);
+    if (!currentPage) document.getElementById('sheetTitle').textContent =
+        document.querySelector('[data-ui="guideTitle"]').textContent.trim();
 }
 
 for (const button of document.querySelectorAll('#openGuide, [data-about]')) {
     button.onclick = () => {
+        if (button.hidden) return;
         currentPage = button.dataset.about;
-        document.getElementById('sheetTitle').textContent = currentPage ? button.textContent : 'دليل المكتبة الشامل';
         guide.hidden = !!currentPage;
         about.hidden = !currentPage;
-        renderConfig();
+        renderSheet();
         sheet.showModal();
         sheet.scrollTop = 0;
     };

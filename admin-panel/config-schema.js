@@ -47,11 +47,12 @@ const AdminSchema = (() => {
   const strings = value => Array.isArray(value) && value.every(required);
   const map = test => value => record(value) && Object.values(value).every(test);
 
-  // The reader's settings link is unconditional. No visibility controls or
-  // arbitrary feature flags can enter a patch through this allowlist.
+  // The reader's settings link stays unconditional. Only registered controls can enter a patch.
   const fields = [];
   function field(section, path, input, fallback = "", test = text, error = "أدخل نصًا صالحًا.") {
-    fields.push({ section, path, input, fallback, test, error });
+    const entry = { section, path, input, fallback, test, error };
+    fields.push(entry);
+    return entry;
   }
   const flag = (section, path, input, fallback = false) =>
     field(section, path, input, fallback, boolean, "القيمة المطلوبة true أو false.");
@@ -99,6 +100,78 @@ const AdminSchema = (() => {
   field("analytics", "analytics.firebaseDbUrl", "analytics-firebase-db-url", "",
     value => optionalUrl(value) && !/[?#]/.test(value), "أدخل رابط Firebase آمنًا بلا استعلام.");
 
+  // Stage 2 is a closed list of leaf paths. Each leaf participates separately
+  // in conflict detection, backup, restore and partial publication.
+  const selection = {
+    selectionCard: "بطاقة للمحدّد", selectionCitation: "توثيق", selectionNote: "تعليق",
+    selectionQuote: "شاهد", selectionTag: "وسم", selectionSearch: "بحث",
+  };
+  const navigation = {
+    navHome: "الرواق", navCatalog: "التصنيفات", navSearch: "البحث العلمي", navTags: "الوسوم",
+    assistant: "المساعد البحثي الذكي", audio: "الصوتيات", siteTitle: "مكتبة سيد الساجدين",
+    hadithTitle: "كلامكم نور", continueTitle: "متابعة القراءة الأخيرة", shelfTitle: "خزانة المتون والمؤلفات",
+    catalogTitle: "قائمة الكتب والتصنيفات", searchTitle: "البحث الشامل واستكشاف الأبواب",
+    tagsTitle: "مستودع الوسوم الموضوعية", settingsTitle: "الإعدادات", guideTitle: "دليل المكتبة الشامل",
+    aboutTitle: "عن المكتبة وبراءة الذمّة", audioSettingsTitle: "الصوتيات والمحاضرات الطويلة",
+    downloadsTitle: "القراءة بدون إنترنت وإدارة المساحة", welcomeTour: "إعادة جولة الترحيب",
+  };
+  const sheets = { privacy: "سياسة الاستخدام والخصوصية", dedication: "هديةُ العملِ وإهداؤه", disclaimer: "براءةُ الذمّة" };
+  const sizes = {
+    cardRadiusPx: ["استدارة البطاقات (px)", 6, 28],
+    uiFontScale: ["مقياس خط الواجهة", 0.9, 1.2],
+    sectionGapPx: ["المسافة بين الأقسام (px)", 8, 28],
+  };
+  const stageFields = [];
+  function add(path, label, group, options = {}) {
+    const section = path.split(".")[0];
+    const { fallback = "", test, error } = options;
+    const entry = field(section, path, path.replaceAll(".", "-"), fallback, test, error);
+    Object.assign(entry, { label, group }, options);
+    stageFields.push(entry);
+  }
+  function plain(path, label, group, max, multiline = false) {
+    add(path, label, group, { max, multiline,
+      test: value => text(value) && value.length <= max && !/[<>]/.test(value) && (multiline || !/[\r\n]/.test(value)),
+      error: "أدخل نصًا بلا وسوم HTML، بحد أقصى " + max + " حرفًا.",
+    });
+  }
+  const toggle = (path, label, group, fallback = true) => add(path, label, group, {
+    fallback, test: boolean, error: "القيمة المطلوبة true أو false.",
+  });
+  for (const mode of ["light", "dark"]) {
+    for (const [name, label] of Object.entries({ Accent: "لون التمييز", CardBg: "خلفية البطاقة", CardBorder: "حدود البطاقة" })) {
+      add("designTokens." + mode + name, label, mode === "light" ? "المظهر الفاتح" : "المظهر الداكن", {
+        test: value => value === "" || color(value), error: "أدخل لونًا بالصيغة #RRGGBB.",
+      });
+    }
+  }
+  for (const [key, [label, min, max]] of Object.entries(sizes)) {
+    add("uiSizes." + key, label, "الأحجام والمسافات", { min, max,
+      test: value => value === "" || range(value, min, max), error: "أدخل رقمًا بين " + min + " و" + max + ".",
+    });
+  }
+  const toolbar = "أزرار شريط تحديد النص داخل الكتاب";
+  const sections = "الشريط السفلي والأقسام الرئيسية";
+  for (const [key, label] of Object.entries({ ...selection, ...navigation })) {
+    const group = Object.hasOwn(selection, key) ? toolbar : sections;
+    plain("uiLabels." + key, label, group, 60);
+    toggle("uiVisibility." + key, label, group);
+  }
+  toggle("uiVisibility.announcement", "بانر الإعلان", sections);
+  for (const [key, label] of Object.entries(sheets)) {
+    toggle("uiVisibility." + key, label, "عن المكتبة");
+    const prefix = "policiesAndAbout." + key;
+    plain(prefix + ".title", "العنوان", label, 120);
+    plain(prefix + ".body", "النص (فقرة في كل سطر)", label, 12000, true);
+    toggle(prefix + ".hidden", "إخفاء الصفحة", label, false);
+  }
+
+  function cleanField(field, value) {
+    if (field.min !== undefined && Number.isFinite(value)) return Math.max(field.min, Math.min(field.max, value));
+    if (field.group && field.max && field.min === undefined && text(value)) return value.trim();
+    return value;
+  }
+
   const lengths = {
     "maintenance.title": 180, "maintenance.message": 500,
     "announcement.title": 180, "announcement.text": 1200, "announcement.buttonText": 100,
@@ -128,11 +201,30 @@ const AdminSchema = (() => {
     else object[key] = value;
   }
 
+  // Clearing a new override must not fill an otherwise empty draft with defaults.
+  function editField(draft, base, field, value) {
+    const { path, fallback } = field;
+    if (!field.group || value !== fallback || read(base, path) !== undefined) {
+      write(draft, path, value);
+      return;
+    }
+    if (read(draft, path) === undefined) return;
+    write(draft, path, undefined);
+    const parts = path.split(".");
+    while (parts.length > 1) {
+      parts.pop();
+      const parent = parts.join(".");
+      if (read(base, parent) !== undefined || Object.keys(read(draft, parent)).length) break;
+      write(draft, parent, undefined);
+    }
+  }
+
   function normalize(raw) {
     const values = {};
-    for (const { path, fallback } of fields) {
+    for (const field of fields) {
+      const { path, fallback } = field;
       const value = read(raw, path);
-      values[path] = value === undefined ? structuredClone(fallback) : value;
+      values[path] = value === undefined ? structuredClone(fallback) : cleanField(field, value);
     }
     return values;
   }
@@ -195,6 +287,12 @@ const AdminSchema = (() => {
           issue(root, "يجب أن يكون القسم كائنًا.", next[root], previous[root]);
         }
       }
+      for (const key of Object.keys(sheets)) {
+        const sheet = next.policiesAndAbout?.[key];
+        if (sheet !== undefined && !record(sheet)) {
+          issue("policiesAndAbout." + key, "يجب أن تكون الصفحة كائنًا.", sheet, previous.policiesAndAbout?.[key]);
+        }
+      }
       for (const f of fields) {
         const value = values[f.path], before = old[f.path];
         if (text(value) && value.length > lengths[f.path]) {
@@ -223,7 +321,7 @@ const AdminSchema = (() => {
     return JSON.stringify(copy, null, 2);
   }
 
-  return { fields, restorable, itemKeys, parse, limit, checkKeys, unsafe, httpsUrl, color, range,
+  return { fields, stageFields, cleanField, editField, restorable, itemKeys, parse, limit, checkKeys, unsafe, httpsUrl, color, range,
     normalize, read, write, record, equal, validate, identity, keyed, backup };
 })();
 if (typeof module !== "undefined") module.exports = AdminSchema;

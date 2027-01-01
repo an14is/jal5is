@@ -300,3 +300,66 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .archive-fields .button-outline { background: #fffaf0; border-color: #b99b62; }
   .archive-fields .is-error { color: #a12b20; }
 }
+
+/* Reader controls share the System draft. Only the field list scrolls. */
+#ui-editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.editor-card .card-heading {
+  width: 100%; height: 100%; min-height: 105px; flex-direction: column; align-items: start;
+  gap: 10px; text-align: start; background: transparent; border: 0; cursor: pointer;
+  font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--text);
+}
+.editor-card svg { color: var(--gold-light); width: 24px; height: 24px; }
+.editor-card .card-heading::after {
+  content: ""; position: absolute; inset-inline-end: 18px; top: 21px; width: 7px; height: 7px;
+  border: solid var(--muted); border-width: 0 0 1.5px 1.5px; transform: rotate(45deg);
+}
+.editor-card:hover { border-color: var(--gold); }
+.ui-editor, #action-prompt {
+  color: var(--text); background: var(--panel); width: min(94vw, 480px); max-width: none;
+  border: 1px solid var(--line); border-radius: 18px; padding: 0; max-height: 90vh; max-height: 90dvh;
+}
+.ui-editor[open] { display: flex; flex-direction: column; }
+.ui-editor::backdrop, #action-prompt::backdrop { background: rgba(4, 7, 11, .68); }
+body:has(.ui-editor[open]) { overflow: hidden; }
+#action-prompt { padding: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.ui-editor header { display: flex; align-items: center; padding: 10px 15px; border-bottom: 1px solid var(--line); }
+.ui-editor h2 { flex: 1; margin: 0; font-size: 16px; }
+.editor-close { width: 36px; height: 36px; border-radius: 50%; background: var(--raised); border: 0; cursor: pointer; font-size: 22px; }
+.editor-scroll { overflow: auto; overscroll-behavior: contain; }
+.editor-scroll > .field-note { padding: 12px 15px 0; }
+.ui-editor .card-content { gap: 10px; padding: 0 15px 15px; grid-template-columns: minmax(0, 1fr); }
+.ui-editor h3 { margin: 7px 0 0; font-size: 13px; color: var(--gold-light); }
+.ui-editor h3:first-child { margin-top: 15px; }
+.editor-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.editor-row label { flex: 1; color: inherit; line-height: 1.55; cursor: pointer; }
+.editor-row input:not([type=checkbox]) { width: 42%; padding: 0 8px; min-height: 40px; font-size: 14px; }
+.editor-row input.picker { width: 40px; padding: 3px; cursor: pointer; }
+.editor-row input[role=switch] {
+  appearance: none; margin: 6px 0; width: 42px; height: 24px; background: var(--line);
+  border-radius: 14px; padding: 3px; cursor: pointer;
+}
+.editor-row input[role=switch]::before { content: ""; display: block; width: 18px; height: 18px; background: white; border-radius: 50%; }
+.editor-row input:checked { background: var(--gold); }
+.editor-row input:checked::before { margin-inline-start: auto; }
+.rename-row input:not([type=checkbox]) { width: 55%; }
+.policy-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+.policy-row input:not([type=checkbox]) { width: 100%; }
+.ui-editor footer { display: grid; grid-template-columns: 3fr 2fr; padding: 10px 15px 14px; border-top: 1px solid var(--line); gap: 9px; }
+.ui-editor output { grid-column: 1/-1; }
+.ui-editor [data-confirm] { color: var(--red); border-color: currentColor; }
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light; --bg: #f6f4ee; --panel: #fff; --raised: #f3efe6; --line: #ddd7cb;
+    --text: #302b23; --muted: #645f55; --gold-light: #73541b; --gold: #856221; --red: #a12b20;
+  }
+  body, .bottom-nav { background: var(--bg); }
+  .control-card, .login-card, .managed-row, .feature-toggle { background: var(--panel); box-shadow: 0 3px 8px #50380008; }
+  label, .button-quiet { color: var(--text); }
+  input:not([type=checkbox]), select, textarea, .button-outline, .button-quiet, .section-icon {
+    background-color: var(--panel); border-color: var(--line);
+  }
+  input::placeholder, textarea::placeholder, .tab-button { color: #796f61; }
+  .validation-note.is-error, #review-status, .form-error { color: var(--red); }
+  .ui-editor .config-size.is-warning { color: #9e410d; }
+  #diff button[aria-pressed=true] { background: var(--raised); }
+}

@@ -171,15 +171,30 @@
 
   function updateDirty() {
     const draft = state.config && collectConfig();
-    if (draft) showConfigSize(element("config-size"), serialize(draft));
+    if (draft) {
+      const json = serialize(draft);
+      showConfigSize(element("config-size"), json);
+      const modalSize = form.querySelector(".ui-editor[open] .config-size");
+      if (modalSize) showConfigSize(modalSize, json);
+    }
     dirty = Boolean(state.config && (!equal(normalize(draft), normalize(state.config)) ||
       element("splash-file").files.length || catalogChanged()));
     element("unsaved").hidden = !dirty;
     publishButtons.forEach(button => button.classList.toggle("has-changes", dirty));
   }
 
+  function requestConfirmation(message) {
+    const prompt = element("action-prompt");
+    element("prompt-message").textContent = message;
+    prompt.returnValue = "";
+    prompt.showModal();
+    return new Promise(resolve => {
+      prompt.addEventListener("close", () => resolve(prompt.returnValue === "accept"), { once: true });
+    });
+  }
+
   function mayDiscard() {
-    return !dirty || window.confirm("لديك تغييرات لم تُنشر. هل تريد تجاهلها؟");
+    return !dirty || requestConfirmation("لديك تغييرات لم تُنشر. هل تريد تجاهلها؟");
   }
 
   window.confirmAdminExit = mayDiscard;
@@ -295,7 +310,7 @@
     if (new TextEncoder().encode(JSON.stringify({ message })).length > 2048) {
       return setStatus("push-status", "قلّل طول النص أو الرابط ليتّسع الإشعار.", "error");
     }
-    if (!confirm("إرسال هذا الإشعار إلى جميع المشتركين؟\n" + title)) return;
+    if (!await requestConfirmation("إرسال هذا الإشعار إلى جميع المشتركين؟\n" + title)) return;
     const [owner, repo] = repositoryParts(state.settings.repository);
     setLoading([button], true);
     try {
@@ -312,15 +327,21 @@
     }
   }
 
+  initUiEditors(element("ui-editors"));
   initAccordions();
   search.addEventListener("input", filterCards);
-  for (const { path, input } of fields) {
+  for (const field of fields) {
+    const { path, input, section } = field;
     if (!input) continue;
     const control = element(input);
-    const edit = () => {
+    const edit = event => {
       let value = control.type === "checkbox" ? control.checked : control.value;
       if (input === "splash-seconds" && value !== "") value = Number(value) * 1000;
-      write(state.draft, path, value);
+      if (section === "uiSizes" && value !== "") value = control.valueAsNumber;
+      value = AdminSchema.cleanField(field, value);
+      if (field.group && event.type === "change" && control.type !== "checkbox") control.value = value;
+      if (section === "designTokens" && event.type === "change") syncPicker(control);
+      AdminSchema.editField(state.draft, state.config, field, value);
       if (path === "branding.channelName") write(state.draft, "channel.label", value);
       if (path === "branding.channelUrl") write(state.draft, "channel.url", value);
     };
@@ -572,6 +593,10 @@
     }
   }
 
+  function syncPicker(control) {
+    control.nextElementSibling.value = AdminSchema.color(control.value) ? control.value : "#000000";
+  }
+
   function renderConfig() {
     const config = state.draft;
     const values = normalize(config);
@@ -584,6 +609,7 @@
       const control = element(input);
       if (control.type === "checkbox") control.checked = value === true;
       else setValue(input, value);
+      if (path.startsWith("designTokens.")) syncPicker(control);
     }
     element("announcement-id").textContent = config.announcement?.id || "غير محدد";
     const list = key => Array.isArray(config[key]) ? config[key] : [];
@@ -841,8 +867,8 @@
     }
   }
 
-  function logout() {
-    if (!mayDiscard()) return;
+  async function logout() {
+    if (!await mayDiscard()) return;
     statsRequest++;
     clearSettings();
     form.reset();
@@ -910,7 +936,7 @@
         note = document.createElement("p");
         note.className = "validation-note";
         note.setAttribute("role", "status");
-        card.querySelector(".card-content").prepend(note);
+        (card.querySelector(".card-content") || card).prepend(note);
       }
       note.hidden = !related.length;
       note.textContent = related.join("\n");
@@ -1050,16 +1076,12 @@
       const plans = jobs.map(buildPlan);
       pending = { plans, sections, restore, stale };
       for (const plan of plans) showValidation(plan, plan.job.sections);
-      if (plans.length && (preview || restore || stale || plans.some(plan => plan.conflicts.length))) {
+      if (plans.length && (preview || restore || stale || plans.some(plan => plan.conflicts.length || plan.deletes))) {
         showReview();
         return;
       }
       const error = plans.flatMap(plan => plan.errors)[0];
       if (error) throw Error(error);
-      if (plans.some(plan => plan.deletes) && !window.confirm("حذف العناصر المحدّدة ونشر التغييرات؟")) {
-        finish();
-        return;
-      }
       await publish();
     } catch (error) { fail(error); }
   }
@@ -1425,7 +1447,7 @@
 
   document.querySelectorAll(".tab-button").forEach(button => button.addEventListener("click", () => showTab(button.dataset.tab)));
   element("refresh-button").addEventListener("click", async () => {
-    if (!mayDiscard()) return;
+    if (!await mayDiscard()) return;
     setEditorBusy(true);
     try {
       await fetchConfig();

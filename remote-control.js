@@ -12,6 +12,34 @@
         ready: null
     };
 
+    // The same allowlisted DOM bindings run on Settings without starting reader services.
+    const originals = new WeakMap();
+    function plain(value, max = 60, multiline = false) {
+        if (typeof value !== "string") return "";
+        const trimmed = value.trim();
+        return trimmed.length <= max && !/[<>]/.test(trimmed) && (multiline || !/[\r\n]/.test(trimmed)) ? trimmed : "";
+    }
+
+    function applyUi(config) {
+        if (config) applyReaderDesign(config, true);
+        for (const item of document.querySelectorAll("[data-ui]")) {
+            const key = item.dataset.ui;
+            const iconOnly = item.id === "openAudio";
+            const label = item.querySelector("[data-label]") || item;
+            if (!originals.has(item)) originals.set(item, iconOnly ? item.title : label.textContent);
+            const text = plain(config?.uiLabels?.[key]) || originals.get(item);
+            if (iconOnly) {
+                item.title = text;
+                item.setAttribute("aria-label", text);
+            } else {
+                label.textContent = text;
+            }
+            item.hidden = config?.uiVisibility?.[key] === false;
+        }
+    }
+    Object.assign(remoteState, { applyUi, plain });
+    if (!document.getElementById("appBody")) return;
+
     function safeStorageGet(key) {
         try {
             return window.localStorage.getItem(key);
@@ -33,16 +61,6 @@
             window.localStorage.removeItem(key);
         } catch (error) {
             // Remote controls remain usable when browser storage is unavailable.
-        }
-    }
-
-    function safeUrl(value) {
-        if (typeof value !== "string" || !value.trim()) return "";
-        try {
-            var url = new URL(value.trim(), window.location.href);
-            return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
-        } catch (error) {
-            return "";
         }
     }
 
@@ -179,7 +197,7 @@
 
     function renderAnnouncement(config) {
         var announcement = config.announcement;
-        if (!announcement || announcement.enabled !== true
+        if (config.uiVisibility?.announcement === false || !announcement || announcement.enabled !== true
             || typeof announcement.text !== "string" || !announcement.text.trim()
             || safeStorageGet(ANNOUNCEMENT_DISMISSED_KEY) === String(announcement.id || "")) return;
 
@@ -194,7 +212,7 @@
         copy.appendChild(makeElement("p", "", announcement.text));
         banner.appendChild(copy);
 
-        var actionUrl = safeUrl(announcement.buttonUrl);
+        var actionUrl = readerMediaUrl(announcement.buttonUrl);
         if (announcement.buttonText && actionUrl) {
             var action = makeElement("a", "remote-control-action", announcement.buttonText);
             action.href = actionUrl;
@@ -231,15 +249,14 @@
     function applyChannel(config) {
         var branding = config.branding && typeof config.branding === "object" ? config.branding : {};
         var channel = config.channel && typeof config.channel === "object" ? config.channel : {};
-        var url = safeUrl(branding.channelUrl || channel.url);
+        var url = readerMediaUrl(branding.channelUrl || channel.url);
         var label = branding.channelName || channel.label;
         var link = document.querySelector("#homeView .telegram-pill-link");
         if (!link) return;
         if (url) link.href = url;
-        if (label) {
-            var icon = link.querySelector("i");
-            link.textContent = label + " ";
-            if (icon) link.appendChild(icon);
+        if (typeof label === "string" && label.trim()) {
+            const text = Array.from(link.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+            if (text) text.textContent = label + " ";
         }
     }
 
@@ -292,7 +309,7 @@
     function renderUpdatePrompt(config) {
         var currentVersion = window.JAL5IS_APP_VERSION;
         if (!currentVersion) currentVersion = new URLSearchParams(window.location.search).get("appVersion");
-        var updateUrl = safeUrl(config.updateUrl);
+        var updateUrl = readerMediaUrl(config.updateUrl);
         if (!currentVersion || !config.minAppVersion || !updateUrl
             || compareVersions(currentVersion, config.minAppVersion) >= 0) return;
         var home = getHomeView();
@@ -315,6 +332,9 @@
         renderMaintenance(config);
         renderAnnouncement(config);
         applyBranding(config);
+        applyUi(config);
+        const siteTitle = plain(config.uiLabels?.siteTitle);
+        if (siteTitle && !document.body.classList.contains("reader-view-active")) document.title = siteTitle;
         applyPinnedHadith(config);
         applyChannel(config);
         if (typeof window.applyRemoteDailyHadiths === "function") {

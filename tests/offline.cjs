@@ -77,8 +77,9 @@ async function coldStart() {
     await page.waitForSelector('#removeDownloads');
 }
 async function choose(id) {
-    if (!await page.isVisible('#downloadBook')) await page.click('#chooseDownload');
-    await page.selectOption('#downloadBook', id);
+    await page.click('#chooseDownload');
+    await page.click('#downloadOptions [data-field=id][value="' + id + '"]');
+    assert.ok(await page.isHidden('#downloadPicker'));
     await page.click('#downloadSelection');
 }
 async function empty() {
@@ -99,7 +100,8 @@ async function test() {
     await page.evaluate(() => configReady);
     assert.ok(await page.isHidden('#downloads'));
     await page.locator('#webVersion').click({ clickCount: 7 });
-    await page.waitForSelector('#downloadAll');
+    await page.waitForSelector('#chooseDownload');
+    assert.equal(await page.locator('#downloadAll').count(), 0);
     await empty();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.evaluate(() => {
@@ -145,7 +147,7 @@ async function test() {
     await page.evaluate(() => localStorage.removeItem('jal5is_test_downloads'));
     await page.reload();
     await page.waitForSelector('#chooseDownload');
-    assert.ok(await page.isHidden('#downloadAll'));
+    assert.equal(await page.locator('#downloadAll').count(), 0);
     await page.evaluate(() => {
         Cache.prototype.put = () => { throw new DOMException('Quota', 'QuotaExceededError'); };
     });
@@ -177,7 +179,7 @@ async function test() {
     await page.waitForSelector('#removeDownloads');
     assert.ok(await page.isHidden('#chooseDownload'));
     await coldStart();
-    assert.ok(await page.isHidden('#downloadAll'));
+    assert.equal(await page.locator('#downloadAll').count(), 0);
     await page.click('#removeDownloads');
     await page.click('#cancelRemoval');
     assert.ok(await page.evaluate(() => caches.has('offline-books-v1')));
@@ -188,22 +190,34 @@ async function test() {
     assert.deepEqual(errors, []);
     console.log('PASS update and eviction notices, re-download, flag-off reading and confirmed deletion offline');
 
-    if (process.argv.includes('--all')) {
+    {
         await listen();
         config.offlineDownloads = { enabled: true, allowAll: true };
         await page.reload();
         const start = downloads.length;
-        await page.click('#downloadAll');
+        await page.waitForSelector('#chooseDownload');
+        assert.equal(await page.locator('#downloadAll').count(), 0);
+        assert.ok(await page.isDisabled('#downloadSelection'));
+        const group = manifest.books.find(b => b.id === 'qmy_01').category;
+        const expected = manifest.books.filter(b => b.category === group).flatMap(b => b.files);
+        assert.ok(expected.length > 2 && expected.length < files.length);
+        await page.click('#chooseDownload');
+        await page.click('#downloadOptions [data-field=category][value="' + group + '"]');
+        hold = true;
+        const held = page.waitForRequest('**/qmy_02.json');
+        await page.click('#downloadSelection');
+        await held;
         await page.waitForFunction(() => document.querySelector('progress').value > 0);
         await page.click('#pauseDownload');
         await page.waitForSelector('#resumeDownload');
+        hold = false;
         await page.click('#resumeDownload');
         await page.getByText(/اكتمل التحميل/).waitFor({ timeout: 600000 });
-        assert.equal(new Set(downloads.slice(start)).size, files.length);
-        assert.equal(await page.evaluate(async () => (await (await caches.open('offline-books-v1')).keys()).length), files.length);
-        assert.equal(await page.evaluate(() => JSON.parse(localStorage.jal5is_downloaded_volumes).length), files.length);
+        assert.deepEqual([...new Set(downloads.slice(start))].sort(), expected.map(f => f.path.replace(/^\.\//, '')).sort());
+        assert.equal(await page.evaluate(async () => (await (await caches.open('offline-books-v1')).keys()).length), expected.length);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.jal5is_downloaded_volumes).length), expected.length);
         assert.deepEqual(errors, []);
-        console.log('PASS full-library download with explicit pause and resume', files.length, 'volumes');
+        console.log('PASS allowAll ignored, category download with explicit pause and resume', expected.length, 'volumes');
     }
 }
 

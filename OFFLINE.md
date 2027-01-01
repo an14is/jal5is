@@ -1,12 +1,14 @@
 # Offline reading
 
 The web release defaults to `offlineDownloads.enabled = false` and
-`offlineDownloads.allowAll = true` in `remote-config.json`. To test privately,
+`offlineDownloads.allowAll = false` in `remote-config.json`. To test privately,
 tap the web version seven times in Settings. This sets
 `jal5is_test_downloads` in localStorage for that browser profile. Remove that
-key and reload Settings to end the override. Setting `allowAll` to false
-hides the full-library action even on a test device. Existing downloads,
-manual continuation of a pending queue and deletion remain accessible.
+key and reload Settings to end the override. Choose a category or title in
+the searchable list, then confirm the download. The reader ignores `allowAll`.
+It discards full-library queues while preserving previously downloaded files.
+Existing downloads, manual continuation of a title or category and deletion
+remain accessible.
 
 ## Publishing changes
 
@@ -26,9 +28,9 @@ manual continuation of a pending queue and deletion remain accessible.
 3. With Playwright installed, run `node tests/reader.cjs` and
    `node tests/offline.cjs`. Set `CHROMIUM` to the system executable if needed.
    The offline test starts and stops a loopback server and uses a temporary
-   persistent Chromium profile. Add `--all` to the offline test for a full
-   loopback download with an explicit pause and resume. Test Android WebView
-   separately before rollout.
+   persistent Chromium profile. It verifies a category download with an
+   explicit pause and resume even when the server sends `allowAll = true`.
+   Test Android WebView separately before rollout.
 
 ## Storage and bandwidth
 

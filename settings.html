@@ -62,16 +62,20 @@
             <div id="newDownloads" hidden>
                 <p>يفضّل الاتصال بـ Wi-Fi. أبقِ هذه الصفحة مفتوحة أثناء التحميل.</p>
                 <button id="restoreDownloads" hidden>إعادة تحميل الكتب الناقصة</button>
-                <button id="downloadAll">تحميل كل المكتبة</button>
                 <button id="chooseDownload" aria-expanded="false" aria-controls="downloadPicker">اختيار قسم أو كتاب</button>
                 <div id="downloadPicker" hidden>
-                    <label for="downloadCategory">القسم</label>
-                    <select id="downloadCategory"></select>
-                    <label for="downloadBook">الكتاب بجميع أجزائه</label>
-                    <select id="downloadBook"></select>
-                    <p id="selectionSize"></p>
-                    <button id="downloadSelection">تحميل الاختيار</button>
+                    <div class="download-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+                        <input type="search" id="downloadSearch" placeholder="ابحث عن قسم أو كتاب" aria-label="البحث في الأقسام والكتب">
+                    </div>
+                    <div id="downloadOptions"></div>
+                    <p id="downloadEmpty" role="status" hidden>لا توجد نتائج</p>
+                    <template id="downloadCheck">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
+                    </template>
                 </div>
+                <p id="selectionSize"></p>
+                <button id="downloadSelection" disabled>تحميل الاختيار</button>
             </div>
             <p id="downloadStatus" role="status"></p>
             <progress id="downloadProgress" aria-label="تقدّم التحميل" hidden></progress>

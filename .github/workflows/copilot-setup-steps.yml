@@ -1,0 +1,30 @@
+name: Copilot Setup Steps
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/copilot-setup-steps.yml]
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github
+            admin-panel
+            scripts
+            tests
+      - name: Setup Node & Playwright Chromium
+        run: |
+          if [ -f tests/package-lock.json ]; then
+            npm --prefix tests ci
+            npx --prefix tests playwright install --with-deps chromium
+          elif [ -f tests/package.json ]; then
+            npm --prefix tests install
+            npx --prefix tests playwright install --with-deps chromium
+          else
+            npx -y playwright install --with-deps chromium
+          fi

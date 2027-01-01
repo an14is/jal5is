@@ -27,7 +27,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button { color: inherit; }
 [hidden] { display: none !important; }
 
-.app-shell { width: min(100%, 980px); margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 22px calc(164px + env(safe-area-inset-bottom)); }
+.app-shell { width: min(100%, 980px); margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 22px calc(178px + env(safe-area-inset-bottom)); }
 .login-screen { width: min(100%, 460px); min-height: 100svh; margin: 0 auto; padding: max(64px, 13vh) 0 40px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .brand-mark { width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 22px; border: 1px solid #a88b56; border-radius: 22px 7px 22px 7px; color: var(--gold-light); font-size: 31px; background: linear-gradient(145deg, #302a1e, #14130f 72%); box-shadow: 0 10px 36px #0008, inset 0 1px #ffffff12; }
 .brand-mark-small { width: 43px; height: 43px; flex: 0 0 43px; margin: 0; border-radius: 14px 5px 14px 5px; font-size: 22px; }
@@ -211,7 +211,15 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .catalog-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .catalog-row label { min-width: 0; }
 .catalog-row input { max-width: 100%; }
-.dirty-label { display: block; font-size: 11px; text-align: center; color: var(--gold-light); margin-bottom: 4px; }
+.draft-status { grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dirty-label { font-size: 11px; color: var(--gold-light); }
+.config-size { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.config-size.is-warning { color: #ffbd73; font-weight: 600; }
+@media (prefers-color-scheme: light) {
+  .bottom-publish { background: #faf8f3; --muted: #645f55; --gold-light: #73541b; }
+  .bottom-publish .button-outline { background: white; border-color: #b99b62; }
+  .bottom-publish .config-size.is-warning { color: #9e410d; }
+}
 .button.has-changes { box-shadow: 0 0 0 2px #ffe2a2, 0 0 15px #e7af4840; }
 @media (max-width: 640px) {
   .managed-row.catalog-row { grid-template-columns: minmax(0, 1fr); }

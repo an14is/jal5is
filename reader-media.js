@@ -29,7 +29,7 @@ function setAudioSession(track, actions) {
         mediaSession.metadata = track && window.MediaMetadata ? new MediaMetadata({
             title: activeAudio.title, artist: activeAudio.dataset.artist,
             album: track.item.series || track.item.category || document.title,
-            artwork: [{ src: readerMediaUrl(track.item.cover) || new URL('./assets/reader/icon-512.png', document.baseURI).href }]
+            artwork: navigator.onLine === false ? [] : [{ src: readerMediaUrl(track.item.cover) || new URL('./assets/reader/icon-512.png', document.baseURI).href }]
         }) : null;
     } catch { /* Metadata is optional in WebView. */ }
     for (const [action, handler] of Object.entries(actions)) {
@@ -51,11 +51,113 @@ function audioDuration(value) {
     return Number.isFinite(seconds) ? seconds : 0;
 }
 
-function renderAudioCatalog(catalog, items) {
+const AUDIO_CACHE = 'offline-audio-v1';
+
+function audioKey(value) {
+    // Cache keys ignore fragments. Keep the encoded path and query intact.
+    return readerMediaUrl(value).split('#')[0];
+}
+
+function audioDownloadUrl(src) {
+    const url = new URL(src);
+    if (url.origin === 'https://archive.org' && /^\/download\/[^/]+\/.+/.test(url.pathname)) {
+        url.pathname = url.pathname.replace(/^\/download\//, '/cors/');
+    }
+    return url.href;
+}
+
+function audioMetadata(url, item, sizeBytes, savedAt) {
+    const text = value => typeof value === 'string' ? value.trim() : '';
+    let name = new URL(url).pathname.split('/').pop();
+    try { name = decodeURIComponent(name); } catch { /* Keep the encoded filename. */ }
+    return {
+        url, title: text(item.title) || name || url, category: text(item.category), series: text(item.series),
+        speaker: text(item.reciter) || text(item.speaker), sizeBytes, savedAt
+    };
+}
+
+function writeAudioIndex(saved) {
+    localStorage.setItem(AUDIO_CACHE, JSON.stringify([...saved.values()]));
+}
+
+async function openAudioStorage() {
+    if (!('caches' in window)) return null;
+    try {
+        const cache = await caches.open(AUDIO_CACHE);
+        const keys = await cache.keys();
+        const index = readJsonStorage(AUDIO_CACHE, []);
+        const previous = new Map(index.map(item => [item?.url, item]));
+        const saved = new Map();
+        for (const { url } of keys) {
+            if (!url.startsWith('https://') || !audioKey(url)) continue;
+            const item = previous.get(url) || {};
+            // Missing metadata must never force a read of a large response body.
+            const size = Number.isSafeInteger(item.sizeBytes) && item.sizeBytes > 0 ? item.sizeBytes : 0;
+            saved.set(url, audioMetadata(url, item, size, item.savedAt || null));
+        }
+        if (keys.length || previous.size) {
+            try { writeAudioIndex(saved); } catch { /* Cache keys still support playback and removal. */ }
+        }
+        return { cache, saved };
+    } catch { return null; }
+}
+
+async function saveAudioTrack({ cache, saved }, { src, item }, signal) {
+    const response = await fetch(audioDownloadUrl(src), { mode: 'cors', signal });
+    if (!response.ok || response.type === 'opaque' || response.status !== 200 || !response.body ||
+        response.headers.has('Content-Range')) throw Error('Incomplete audio');
+    // Count bytes as they flow to Cache Storage, even without Content-Length.
+    let size = 0;
+    const body = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+            size += chunk.byteLength;
+            controller.enqueue(chunk);
+        }
+    }), { signal });
+    try {
+        await cache.put(src, new Response(body, {
+            headers: { 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream' }
+        }));
+        if (!size || signal.aborted) throw Error('Incomplete audio');
+        saved.set(src, audioMetadata(src, item, size, Date.now()));
+        writeAudioIndex(saved);
+    } catch (error) {
+        saved.delete(src);
+        await cache.delete(src).catch(() => {});
+        throw error;
+    }
+}
+
+async function cachedAudioBlob(response, src) {
+    const blob = await response.blob();
+    if (blob.type.startsWith('audio/')) return blob;
+    const extension = new URL(src).pathname.split('.').pop().toLowerCase();
+    const types = { mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac' };
+    return Object.hasOwn(types, extension) ? blob.slice(0, blob.size, types[extension]) : blob;
+}
+
+function renderAudioCatalog(catalog, items, storage) {
+    const tracks = new Map();
     const groups = new Map();
     const normalize = text => normalizeArabicText(toWesternDigits(text));
+    function makeTrack(item, src) {
+        // Older catalogs used IDs for resume. Migrate on the first safe save.
+        const legacyId = item.id !== '' && item.id != null ? item.id : src;
+        return {
+            item, src, positionKey: 'jal5is_audio_position:' + src,
+            legacyKey: 'jal5is_audio_position:' + legacyId,
+            durationKey: 'jal5is_audio_duration:' + src,
+            search: normalize([item.title, item.reciter, item.speaker, item.category || 'متفرقات', item.series].join(' '))
+        };
+    }
+    function position(track) {
+        return Number(readJsonStorage(track.positionKey, null) ?? readJsonStorage(track.legacyKey, 0));
+    }
     for (const item of items) {
-        const src = readerMediaUrl(item.url);
+        const src = audioKey(item.url);
+        if (tracks.has(src)) continue;
+        const track = makeTrack(item, src);
+        tracks.set(src, track);
         const name = String(item.category || '').trim() || 'متفرقات';
         const series = String(item.series || '').trim();
         if (!groups.has(name)) groups.set(name, { name, series: new Map(), entries: [] });
@@ -67,16 +169,7 @@ function renderAudioCatalog(catalog, items) {
             category.entries.push(folder);
         }
         const group = series ? category.series.get(series) : category;
-        const id = item.id === '' ? src : item.id ?? src;
-        group.entries.push({
-            item, src, positionKey: 'jal5is_audio_position:' + id,
-            durationKey: 'jal5is_audio_duration:' + id,
-            search: normalize([item.title, item.reciter, item.speaker, name, series].join(' '))
-        });
-    }
-    if (!groups.size) {
-        catalog.textContent = 'لا توجد مقاطع صوتية حالياً.';
-        return;
+        group.entries.push(track);
     }
 
     function node(tag, className, text) {
@@ -101,6 +194,112 @@ function renderAudioCatalog(catalog, items) {
         return el;
     }
 
+    const saved = storage?.saved || new Map();
+    for (const [src, item] of saved) {
+        if (!tracks.has(src)) tracks.set(src, { ...makeTrack(item, src), orphan: true });
+    }
+    const downloads = new Map();
+    const confirming = new Map();
+    const savedIcon = 'M5 3h14v18l-7-5-7 5zM9 9l2 2 4-4';
+    const savedToggle = node('button', 'lecture-saved');
+    const savedSize = node('bdi');
+    savedSize.dir = 'ltr';
+    const savedCount = node('span');
+    savedToggle.append(icon(savedIcon), node('strong', '', 'المحفوظة'), savedCount, savedSize);
+    savedToggle.hidden = !storage;
+    const notice = node('p', 'lecture-notice');
+    notice.setAttribute('role', 'status');
+    if (!storage) notice.textContent = 'الحفظ بدون إنترنت غير متاح في هذا المتصفح.';
+    let savedOnly = !items.length && saved.size > 0;
+    const savedList = node('section', 'lecture-saved-list');
+    savedToggle.onclick = () => {
+        savedOnly = !savedOnly;
+        filter.value = '';
+        filter.oninput();
+    };
+
+    function updateSummary() {
+        let bytes = 0, unknown = false;
+        for (const item of saved.values()) {
+            bytes += item.sizeBytes;
+            if (!item.sizeBytes) unknown = true;
+        }
+        savedCount.textContent = String(saved.size);
+        savedSize.textContent = (bytes / 1048576).toFixed(1) + ' MB' + (unknown ? ' + ?' : '');
+    }
+
+    function updateSaveButton(track) {
+        if (!track.row) return;
+        const el = track.row.querySelector('.lecture-save');
+        if (!el) return;
+        const info = track.row.querySelector('.lecture-info');
+        info.querySelector('.lecture-notice')?.remove();
+        if (track.saveError) {
+            const error = node('p', 'lecture-notice', track.saveError);
+            error.setAttribute('role', 'status');
+            info.append(error);
+        }
+        const { src } = track;
+        const busy = downloads.has(src);
+        const stored = saved.has(src);
+        const confirm = confirming.has(src);
+        el.dataset.state = busy ? 'downloading' : stored ? 'saved' : 'unsaved';
+        el.setAttribute('aria-label', confirm ? 'تأكيد الحذف' : busy ? 'إلغاء الحفظ' :
+            stored ? 'حذف من المحفوظة' : 'حفظ بدون إنترنت');
+        if (confirm) el.textContent = 'حذف؟';
+        else el.replaceChildren(icon(busy ? 'M6 6h12v12H6z' : stored ? savedIcon :
+            'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'));
+    }
+
+    async function changeSaved(track) {
+        const { src } = track;
+        if (track.deleting) return;
+        track.saveError = '';
+        if (downloads.has(src)) {
+            downloads.get(src).abort();
+            return;
+        }
+        if (saved.has(src)) {
+            if (!confirming.has(src)) {
+                confirming.set(src, setTimeout(() => {
+                    confirming.delete(src);
+                    updateSaveButton(track);
+                }, 4000));
+                updateSaveButton(track);
+                return;
+            }
+            clearTimeout(confirming.get(src));
+            confirming.delete(src);
+            track.deleting = true;
+            try {
+                await storage.cache.delete(src);
+                saved.delete(src);
+                try { writeAudioIndex(saved); } catch { /* Reconcile on the next visit. */ }
+                if (track.orphan) {
+                    if (current?.track === track) unload();
+                    tracks.delete(src);
+                }
+            } catch { track.saveError = 'تعذّر حذف المقطع المحفوظ.'; }
+            finally { track.deleting = false; }
+        } else {
+            const controller = new AbortController();
+            downloads.set(src, controller);
+            updateSaveButton(track);
+            try {
+                await saveAudioTrack(storage, track, controller.signal);
+            } catch (error) {
+                if (!controller.signal.aborted) track.saveError = error.name === 'QuotaExceededError'
+                    ? 'مساحة التخزين ممتلئة. احذف بعض المقاطع ثم أعد المحاولة.'
+                    : 'هذا الرابط لا يدعم الحفظ بدون إنترنت';
+            } finally {
+                downloads.delete(src);
+            }
+        }
+        updateSaveButton(track);
+        updateSummary();
+        if (savedOnly) refresh();
+    }
+
     const audio = node('audio');
     audio.hidden = true;
     audio.preload = 'none';
@@ -116,10 +315,22 @@ function renderAudioCatalog(catalog, items) {
     catalog.removeAttribute('aria-live');
     empty.setAttribute('role', 'status');
     const more = node('button', 'lecture-more', 'عرض المزيد');
-    catalog.replaceChildren(audio, search, now, empty, folders, more);
+    catalog.replaceChildren(audio, search, savedToggle, notice, now, empty, folders, more);
+    updateSummary();
 
     // A new object owns every load, including retries of the same URL.
-    let current = null;
+    let current = null, loadToken = 0, objectUrl = null;
+
+    function replaceSource(src, blob = null) {
+        const previous = objectUrl;
+        objectUrl = blob ? URL.createObjectURL(blob) : null;
+        if (src) audio.src = objectUrl || src;
+        else {
+            audio.removeAttribute('src');
+            audio.load();
+        }
+        if (previous) URL.revokeObjectURL(previous);
+    }
     const rates = [1, 1.25, 1.5, 2];
     function savePosition() {
         if (!current?.saving || !hasMetadata() || audio.ended || audio.error || !Number.isFinite(audio.duration)
@@ -127,6 +338,7 @@ function renderAudioCatalog(catalog, items) {
             || !readJsonStorage('jal5is_audio_resume', true)) return;
         try {
             localStorage.setItem(current.track.positionKey, String(audio.currentTime));
+            if (current.track.legacyKey !== current.track.positionKey) localStorage.removeItem(current.track.legacyKey);
             current.lastSave = performance.now();
         } catch { /* Storage may be disabled. */ }
     }
@@ -136,16 +348,17 @@ function renderAudioCatalog(catalog, items) {
         }
     }
     function releasePlayback() {
-        if (!activeAudio) return;
         audio.pause();
         activeAudio = null;
         setAudioSession(null, playbackActions);
         reportPlayback();
     }
     function unload() {
+        ++loadToken;
         const track = current?.track;
         current = null;
         releasePlayback();
+        replaceSource(null);
         if (track) renderRow(track);
         updateNow();
     }
@@ -154,6 +367,7 @@ function renderAudioCatalog(catalog, items) {
         load.saving = false;
         load.failed = true;
         releasePlayback();
+        if (objectUrl) replaceSource(null);
         renderRow(load.track);
         updateNow();
     }
@@ -162,7 +376,7 @@ function renderAudioCatalog(catalog, items) {
         try {
             await audio.play();
         } catch (error) {
-            if (error.name !== 'AbortError') failed(load);
+            if (error?.name !== 'AbortError') failed(load);
             else if (load === current && activeAudio && audio.paused) {
                 current.loading = false;
                 updateControls();
@@ -185,33 +399,48 @@ function renderAudioCatalog(catalog, items) {
     window.addEventListener('pagehide', () => { savePosition(); unload(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) savePosition(); });
 
-    function toggle(track) {
+    async function toggle(track) {
         if (current?.track === track && !current.failed) {
+            if (!activeAudio) return;
             if (audio.paused) play();
             else audio.pause();
             return;
         }
         savePosition();
+        const token = ++loadToken;
         const previous = current?.track;
+        // Ignore notifications from the old source while a cache read is pending.
+        audio.pause();
+        activeAudio = null;
         current = { track, saving: false, loading: true, lastSave: performance.now() };
         if (previous && previous !== track) renderRow(previous);
+        renderRow(track);
+        updateNow();
+        let blob = null;
+        if (saved.has(track.src)) {
+            try {
+                const response = await storage.cache.match(track.src);
+                if (token !== loadToken) return;
+                if (response) blob = await cachedAudioBlob(response, track.src);
+            } catch { /* Fall back to the canonical stream. */ }
+            if (token !== loadToken) return;
+        }
         activeAudio = audio;
         audio.title = track.item.title.trim();
         audio.dataset.artist = track.item.reciter || track.item.speaker || '';
         audio.dataset.positionKey = track.positionKey;
-        if (previous === track) audio.load();
-        else audio.src = track.src;
+        if (previous === track && !blob && !objectUrl && audio.hasAttribute('src')) audio.load();
+        else replaceSource(track.src, blob);
         audio.playbackRate = audio.defaultPlaybackRate;
         setAudioSession(track, playbackActions);
-        renderRow(track);
-        updateNow();
+        updateControls();
         play();
     }
 
     // load() resets readyState. Never interpret queued notifications from the
     // previous source as metadata, a completed seek or a failure of this load.
     function hasMetadata() {
-        return activeAudio && audio.currentSrc === current.track.src && audio.readyState >= 1;
+        return activeAudio && audio.readyState >= 1;
     }
     audio.onemptied = () => {
         if (!activeAudio || audio.readyState !== 0) return;
@@ -227,7 +456,7 @@ function renderAudioCatalog(catalog, items) {
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
             try { localStorage.setItem(track.durationKey, String(audio.duration)); } catch { /* Optional. */ }
         }
-        const saved = Number(readJsonStorage(track.positionKey, 0));
+        const saved = position(track);
         if (saved > 0 && saved < audio.duration && readJsonStorage('jal5is_audio_resume', true)) {
             current.resume = saved;
             audio.currentTime = saved;
@@ -255,7 +484,10 @@ function renderAudioCatalog(catalog, items) {
     };
     audio.onended = () => {
         if (!hasMetadata() || !audio.ended) return;
-        try { localStorage.removeItem(current.track.positionKey); } catch { /* Storage may be disabled. */ }
+        try {
+            localStorage.removeItem(current.track.positionKey);
+            localStorage.removeItem(current.track.legacyKey);
+        } catch { /* Storage may be disabled. */ }
         unload();
     };
     audio.onerror = () => { if (activeAudio && audio.error && audio.error.code !== MediaError.MEDIA_ERR_ABORTED) failed(current); };
@@ -284,13 +516,13 @@ function renderAudioCatalog(catalog, items) {
         el.replaceChildren(icon(playing ? 'M8 5v14M16 5v14' : 'M7 4l13 8-13 8z'));
     }
     function updateTime(value) {
-        const known = Number.isFinite(audio.duration) && audio.duration > 0;
+        const known = hasMetadata() && Number.isFinite(audio.duration) && audio.duration > 0;
         current.slider.value = value;
         current.time.textContent = audioTime(value) + ' / ' + (known ? audioTime(audio.duration) : '–:––');
     }
     function updateControls() {
         const { slider, status, speed, jumps, toggleButton } = current;
-        const known = Number.isFinite(audio.duration) && audio.duration > 0;
+        const known = hasMetadata() && Number.isFinite(audio.duration) && audio.duration > 0;
         slider.max = known ? audio.duration : 0;
         slider.disabled = !current.saving || !known;
         jumps.forEach(el => { el.disabled = slider.disabled; });
@@ -298,7 +530,7 @@ function renderAudioCatalog(catalog, items) {
         status.textContent = current.loading ? 'جارٍ التحميل...' : '';
         setPlaying(toggleButton, !audio.paused);
         if (!now.hidden) setPlaying(now.querySelector('button'), !audio.paused);
-        if (!current.dragging) updateTime(audio.currentTime);
+        if (!current.dragging) updateTime(known ? audio.currentTime : 0);
     }
     function inlinePlayer(track) {
         const panel = node('div', 'lecture-panel');
@@ -362,6 +594,10 @@ function renderAudioCatalog(catalog, items) {
         if (speaker) info.append(node('p', '', speaker));
         row.classList.toggle('is-loaded', active);
         row.replaceChildren(info);
+        if (storage) {
+            row.append(button('lecture-save', '', () => changeSaved(track)));
+            updateSaveButton(track);
+        }
         if (active) {
             if (current.failed) {
                 const retry = node('button', 'lecture-retry', 'إعادة المحاولة');
@@ -380,8 +616,8 @@ function renderAudioCatalog(catalog, items) {
         if (duration) {
             const label = node('span', 'lecture-duration', audioTime(duration));
             label.dir = 'ltr';
-            row.append(label);
-            const saved = Number(readJsonStorage(track.positionKey, 0));
+            info.after(label);
+            const saved = position(track);
             if (saved > 0 && saved < duration) {
                 const progress = node('span', 'lecture-progress');
                 progress.style.width = (100 * saved / duration) + '%';
@@ -441,6 +677,14 @@ function renderAudioCatalog(catalog, items) {
         return section;
     }
 
+    function rowFor(entry) {
+        if (!entry.row) {
+            entry.row = node('article', 'audio-item');
+            renderRow(entry);
+        }
+        return entry.row;
+    }
+
     function refresh() {
         let matches = 0;
         function display(group, parentOpen) {
@@ -465,21 +709,33 @@ function renderAudioCatalog(catalog, items) {
                     }
                     continue;
                 }
-                if (!entry.row) {
-                    entry.row = node('article', 'audio-item');
-                    renderRow(entry);
-                }
-                if (entry.row === next) next = next.nextSibling;
-                else list.insertBefore(entry.row, next);
+                const row = rowFor(entry);
+                if (row === next) next = next.nextSibling;
+                else list.insertBefore(row, next);
             }
             section.hidden = matches === start || (!!query && start >= limit);
             list.hidden = !open || section.hidden;
             header.setAttribute('aria-expanded', String(!list.hidden));
             count.textContent = countLabel(matches - start);
         }
-        for (const group of groups.values()) display(group, true);
+        savedToggle.setAttribute('aria-pressed', String(savedOnly));
+        if (savedOnly) {
+            const rows = [];
+            for (const src of saved.keys()) {
+                const entry = tracks.get(src);
+                if (!entry.search.includes(query) || ++matches > limit) continue;
+                rows.push(rowFor(entry));
+            }
+            savedList.replaceChildren(...rows);
+            folders.replaceChildren(savedList);
+            savedList.hidden = !matches;
+        } else {
+            if (folders.contains(savedList)) folders.replaceChildren(...Array.from(groups.values(), group => group.section));
+            for (const group of groups.values()) display(group, true);
+        }
+        empty.textContent = query ? 'لا توجد نتائج' : savedOnly ? 'لا توجد مقاطع محفوظة.' : 'لا توجد مقاطع صوتية حالياً.';
         empty.hidden = !!matches;
-        more.hidden = !query || matches <= limit;
+        more.hidden = !(query || savedOnly) || matches <= limit;
         updateNow();
     }
     for (const group of groups.values()) folders.append(makeFolder(group, false));
@@ -509,9 +765,12 @@ async function loadAudioCatalog() {
     catalog.dataset.loaded = 'true';
     catalog.textContent = 'جارٍ تحميل الصوتيات…';
     try {
-        const items = await OfflineStore.metadata('./data/audio.json', 'jal5is_audio_catalog', OfflineStore.validateAudioList);
-        if (!items) throw Error('Missing audio catalog');
-        renderAudioCatalog(catalog, items);
+        const [items, storage] = await Promise.all([
+            OfflineStore.metadata('./data/audio.json', 'jal5is_audio_catalog', OfflineStore.validateAudioList),
+            openAudioStorage()
+        ]);
+        if (!items && !storage?.saved.size) throw Error('Missing audio catalog');
+        renderAudioCatalog(catalog, items || [], storage);
     } catch {
         delete catalog.dataset.loaded;
         const retry = document.createElement('button');

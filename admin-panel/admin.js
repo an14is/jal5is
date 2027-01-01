@@ -132,7 +132,8 @@
     }
     element("search-count").textContent = query ? count.toLocaleString("ar") : "";
     element("active-tab-title").textContent = query ? "نتائج البحث" : tabs[active.dataset.panel];
-    screens.bottom.hidden = !!query;
+    element("preview-changes").hidden = !!query;
+    element("publish-bottom").hidden = !!query;
     element("publish-top").hidden = !!query;
     document.querySelector(".dashboard-footer").hidden = !!query;
   }
@@ -154,8 +155,24 @@
     return draft;
   }
 
+  const serialize = value => JSON.stringify(value, null, 2) + "\n";
+  const utf8Bytes = text => new TextEncoder().encode(text).byteLength;
+
+  function showConfigSize(target, json) {
+    const bytes = utf8Bytes(json);
+    const warning = bytes >= 800 * 1024;
+    const value = document.createElement("bdi");
+    value.dir = "ltr";
+    value.textContent = (bytes / 1024).toFixed(2) + " KB / 900 KB";
+    target.replaceChildren("حجم الإعدادات: ", value);
+    target.classList.toggle("is-warning", warning);
+    if (warning) target.append(bytes > 900 * 1024 ? " · تجاوز الحد" : " · اقتربت من الحد");
+  }
+
   function updateDirty() {
-    dirty = Boolean(state.config && (!equal(normalize(collectConfig()), normalize(state.config)) ||
+    const draft = state.config && collectConfig();
+    if (draft) showConfigSize(element("config-size"), serialize(draft));
+    dirty = Boolean(state.config && (!equal(normalize(draft), normalize(state.config)) ||
       element("splash-file").files.length || catalogChanged()));
     element("unsaved").hidden = !dirty;
     publishButtons.forEach(button => button.classList.toggle("has-changes", dirty));
@@ -907,9 +924,9 @@
 
   function buildPlan(job) {
     const result = AdminMerge.plan(job, job.decisions);
-    const json = JSON.stringify(result.value, null, 2) + "\n";
+    const json = serialize(result.value);
     // Check the exact reviewed payload, including indentation and trailing newline.
-    if (result.changes.length && new TextEncoder().encode(json).byteLength > 900 * 1024) {
+    if (result.changes.length && utf8Bytes(json) > 900 * 1024) {
       result.errors.push("يتجاوز حجم " + job.path + " الحد المسموح للنشر (900 كيلوبايت). قلّل المحتوى ثم أعد المحاولة.");
       return { ...result, json, job };
     }
@@ -941,6 +958,12 @@
     for (const [i, plan] of plans.entries()) {
       const { job, changes, conflicts } = plan;
       host.append(node("h3", job.path));
+      if (!job.audio) {
+        const size = node("p", "");
+        size.className = "config-size";
+        showConfigSize(size, plan.json);
+        host.append(size);
+      }
       const byPath = new Set(conflicts.map(entry => entry.path));
       for (const entry of [...conflicts, ...changes.filter(entry => !byPath.has(entry.path))]) {
         const article = node("article", "");

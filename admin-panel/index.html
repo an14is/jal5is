@@ -325,7 +325,10 @@
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="bottom-publish" class="bottom-publish" hidden>
-    <span id="unsaved" class="dirty-label" role="status" hidden>تغييرات لم تُنشر</span>
+    <div class="draft-status">
+      <output id="config-size" class="config-size"></output>
+      <span id="unsaved" class="dirty-label" role="status" hidden>تغييرات لم تُنشر</span>
+    </div>
     <button id="preview-changes" type="button" class="button button-outline">معاينة التغييرات</button>
     <button id="publish-bottom" class="button button-gold button-wide" type="button"><span class="button-label">حفظ التبويب</span><span class="spinner"></span></button>
   </div>

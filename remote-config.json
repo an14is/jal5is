@@ -75,7 +75,7 @@
   "audioUiConfig": {
     "density": "normal",
     "playerScale": 1,
-    "layoutStyle": "folders",
+    "layoutStyle": "cards",
     "defaultExpanded": false,
     "nowPlayingPosition": "top",
     "savedTabPosition": "top",

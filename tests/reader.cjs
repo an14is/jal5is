@@ -154,7 +154,7 @@ function serveAudio(page, requests = []) {
 }
 
 async function audio(browser) {
-    const page = await makePage(browser);
+    const page = await audioPage(browser);
     await page.route('**/data/books/**', route => route.fulfill({ json: {
         pages: [{ page_number: 1, content: 'صفحة تجريبية' }]
     } }));
@@ -176,6 +176,7 @@ async function audio(browser) {
     await page.goto(base);
     await page.click('#openAudio');
     await page.click('#audioCatalog button');
+    await page.click('.lecture-folder');
     await page.waitForSelector('.audio-item');
     assert.equal(await page.locator('.audio-item').count(), 2);
     assert.equal(await page.locator('audio').count(), 1);
@@ -375,8 +376,17 @@ async function capture(page, name) {
     });
 }
 
-async function catalogPage(browser) {
+async function audioPage(browser) {
     const page = await makePage(browser);
+    // Audio checks need a ready shelf but no library data or book payloads.
+    await page.route(/\/manifest(_\d+)?\.json$/, route => route.fulfill({
+        json: { qmy_01: { id: 'qmy_01', title: 'كتاب تجريبي' } }
+    }));
+    return page;
+}
+
+async function catalogPage(browser) {
+    const page = await audioPage(browser);
     page.on('console', msg => {
         if (msg.type() === 'error') errors.push(msg.text() + ' ' + msg.location().url);
     });
@@ -393,6 +403,9 @@ async function catalogPage(browser) {
 
 async function offlineAudio(browser) {
     const page = await catalogPage(browser);
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: {
+        ...fixture, audioUiConfig: { defaultExpanded: true }
+    } }));
     await page.route('**/assets/covers/**', route => route.fulfill({
         contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>'
     }));
@@ -592,8 +605,152 @@ async function offlineAudio(browser) {
     console.log('PASS offline audio, CORS, cancel, quota, reconciliation, MIME, stale reads, resume and removal');
 }
 
+async function audioUi(browser) {
+    const page = await catalogPage(browser);
+    await serveAudio(page);
+    let ui;
+    const titles = ['مدخل إلى علوم القرآن', 'التدبّر في آيات الكتاب', 'المحكم والمتشابه', 'الوقف والابتداء', 'أسباب النزول'];
+    const tracks = titles.map((title, i) => ({
+        title, reciter: i ? 'الشيخ علي' : 'أَحْمَد', category: 'دروس في التفسير',
+        series: i < 3 ? 'علوم القرآن' : '', duration: ['01:36', '32:18', '46:09', '1:34:30', '28:05'][i],
+        url: trackUrl + '?' + i
+    }));
+    await page.route('**/audio.json', route => route.fulfill({ json: tracks }));
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: {
+        ...fixture, audioUiConfig: ui, uiLabels: { audio: 'الصوتيات والمحاضرات' }, uiVisibility: { assistant: false }
+    } }));
+    const catalog = page.locator('#audioCatalog');
+    const rows = catalog.locator('article');
+    const search = catalog.getByRole('searchbox');
+    const top = catalog.locator(':scope > .lecture-now');
+    const saved = catalog.locator('.lecture-saved');
+    const open = async options => {
+        ui = options;
+        await page.goto(base);
+        await page.click('#openAudio');
+        await search.waitFor();
+        assert.equal(await page.locator('#audioView h1').textContent(), 'الصوتيات والمحاضرات');
+        assert.equal(await page.locator('[data-ui=assistant]:visible').count(), 0);
+    };
+    const start = async () => {
+        await rows.first().locator('.lecture-play').click();
+        await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.paused);
+        return page.locator('audio').elementHandle();
+    };
+    const continuous = async audio => {
+        assert.equal(await page.locator('audio[preload=none]:not([controls])').count(), 1);
+        assert.ok(await audio.evaluate(el => el === activeAudio && el.isConnected && !el.paused && el.currentTime > 0));
+        assert.ok(await catalog.locator('.lecture-now').evaluate(el =>
+            !['fixed', 'sticky', 'absolute'].includes(getComputedStyle(el).position)));
+    };
+    for (const layoutStyle of ['folders', 'cards', 'list']) {
+        for (const [density, playerScale] of [['compact', .5], ['normal', 1], ['large', 2]]) {
+            await open({ layoutStyle, density, playerScale, defaultExpanded: true,
+                savedTabPosition: 'belowSearch', nowPlayingPosition: 'inline' });
+            assert.equal(await catalog.getAttribute('data-layout'), layoutStyle);
+            assert.equal(await catalog.getAttribute('data-density'), density);
+            assert.equal(await catalog.locator('.lecture-search + .lecture-saved').count(), 1);
+            assert.equal(await rows.count(), titles.length);
+            assert.equal(await catalog.locator('.lecture-folder').count(), layoutStyle === 'folders' ? 2 : 0);
+            const audio = await start();
+            await rows.first().locator('.lecture-now').waitFor();
+            assert.equal(await catalog.locator('.lecture-jump').count(), 2);
+            assert.equal(await catalog.locator('.lecture-speed').count(), 1);
+            assert.equal(await catalog.locator('.lecture-duration').count(), titles.length - 1);
+            assert.equal(await catalog.locator('.lecture-save').count(), titles.length);
+            assert.equal(await catalog.locator('.lecture-info p').count(), titles.length);
+            const scale = Math.min(1.2, Math.max(.9, playerScale));
+            const size = await catalog.locator('.lecture-controls .lecture-play').evaluate(b => b.offsetWidth);
+            assert.equal(size, Math.round(Math.max(44, 48 * scale)));
+            for (const theme of ['light', 'dark']) {
+                await page.evaluate(theme => {
+                    setReadingTheme('theme-' + theme);
+                    applyPalettePreset(theme === 'light' ? 'paper' : 'royal');
+                }, theme);
+                assert.deepEqual(await catalog.evaluate(el => [document.documentElement, el, ...el.querySelectorAll('*')]
+                    .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth + 1)
+                    .map(n => n.className)), [], layoutStyle + ' ' + density + ' ' + theme);
+                assert.ok(await catalog.locator('.lecture-controls button').evaluateAll(buttons =>
+                    buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44) &&
+                    buttons.every(b => Math.abs(b.offsetTop + b.offsetHeight / 2 -
+                        (buttons[0].offsetTop + buttons[0].offsetHeight / 2)) <= 1)));
+                if ((layoutStyle === 'cards' && density === 'large') || (layoutStyle === 'list' && density === 'compact')) {
+                    await audio.evaluate(el => { el.currentTime = 35; });
+                    await page.waitForFunction(() => activeAudio.currentTime >= 35 && !activeAudio.seeking);
+                    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+                    await capture(page, 'audio-' + layoutStyle + '-' + theme);
+                }
+            }
+            if (density !== 'large') continue;
+            if (layoutStyle === 'folders') {
+                const series = catalog.locator('.lecture-series .lecture-folder');
+                await series.click();
+                await top.locator('.lecture-scrub').waitFor();
+                await continuous(audio);
+                await series.click();
+            }
+            await search.fill('المحكم');
+            await top.locator('.lecture-scrub').waitFor();
+            await continuous(audio);
+            await search.fill('');
+            await rows.first().locator('.lecture-now').waitFor();
+            await saved.click();
+            await top.locator('.lecture-scrub').waitFor();
+            await saved.click();
+            await rows.first().locator('.lecture-scrub').waitFor();
+            await continuous(audio);
+        }
+    }
+    await open({ layoutStyle: 'unknown', density: [], defaultExpanded: 'true', playerScale: '1.2' });
+    assert.equal(await catalog.getAttribute('data-layout'), 'folders');
+    assert.equal(await catalog.getAttribute('data-density'), 'normal');
+    assert.equal(await rows.count(), 0);
+    assert.equal(await catalog.locator('.lecture-saved + .lecture-search').count(), 1);
+    await page.evaluate(async url => {
+        const cache = await caches.open('offline-audio-v1');
+        await cache.put(url, new Response('cached'));
+        await cache.put('https://audio.test/orphan.mp3', new Response('orphan'));
+    }, tracks[1].url);
+    for (const layoutStyle of ['folders', 'cards', 'list']) {
+        await open({ layoutStyle, defaultExpanded: true, showOfflineSave: false, showSpeedControl: false,
+            showSeekButtons: false, showSpeaker: false, showDuration: false });
+        await start();
+        await top.waitFor();
+        assert.equal(await rows.locator('.lecture-save:visible, .lecture-jump, .lecture-speed, .lecture-info p, .lecture-duration').count(), 0);
+        assert.doesNotMatch(await catalog.locator('.lecture-time').textContent(), /\//);
+        await search.fill('احمد');
+        await page.waitForFunction(() => document.querySelectorAll('.audio-item').length === 1);
+        assert.equal(await rows.locator('h3').textContent(), titles[0]);
+        await saved.click();
+        assert.equal(await rows.count(), 2);
+        assert.equal(await rows.locator('.lecture-save:visible').count(), 2);
+        await saved.click();
+        assert.equal(await rows.locator('.lecture-save:visible').count(), 0);
+    }
+    // The last valid snapshot is reused even when the network returns invalid JSON data.
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: {} }));
+    await open(undefined);
+    assert.equal(await catalog.getAttribute('data-layout'), 'list');
+    await saved.click();
+    for (const title of ['orphan.mp3', titles[1]]) {
+        const remove = rows.filter({ hasText: title }).locator('.lecture-save');
+        await remove.click();
+        assert.equal(await remove.textContent(), 'حذف؟');
+        await remove.click();
+        await remove.waitFor({ state: 'hidden' });
+    }
+    assert.ok(await saved.isHidden());
+    assert.equal(await rows.count(), titles.length);
+    assert.equal(await page.evaluate(async () => (await (await caches.open('offline-audio-v1')).keys()).length), 0);
+    await page.close();
+    console.log('PASS audio layouts, density, scale, inline fallback, cache, visibility and two-tap deletion at 360px');
+}
+
 async function audioFolders(browser) {
     const page = await catalogPage(browser);
+    await page.route('**/remote-config.json*', route => route.fulfill({ json: {
+        ...fixture, audioUiConfig: { nowPlayingPosition: 'inline' }
+    } }));
     const requests = [];
     await serveAudio(page, requests);
     const titles = ['مدخل إلى علوم القرآن', 'التدبّر في آيات الكتاب', 'أسباب النزول', 'المحكم والمتشابه', 'الوقف والابتداء'];
@@ -655,19 +812,19 @@ async function audioFolders(browser) {
         b.offsetHeight >= 44 && b.offsetWidth >= 44 && /[أ-ي]/.test(b.ariaLabel))));
     await active.locator('.lecture-speed').click();
     await folder.nth(1).click();
-    const now = view.locator('.lecture-now');
+    const now = view.locator('#audioCatalog > .lecture-now');
     await now.getByText('يُشغَّل الآن').waitFor();
     await folder.nth(1).click();
     assert.ok(await now.isHidden());
     await folder.first().click();
     assert.ok(await now.isVisible());
     assert.ok((await now.textContent()).includes(titles[1]));
-    assert.equal(await now.locator('button').getAttribute('aria-label'), 'إيقاف مؤقت');
-    await now.locator('button').click();
+    assert.equal(await now.locator('.lecture-play').getAttribute('aria-label'), 'إيقاف مؤقت');
+    await now.locator('.lecture-play').click();
     await page.waitForFunction(() => activeAudio.paused);
     await filter.fill('السيرة');
     await rows.nth(11).waitFor();
-    assert.equal(await now.locator('button').getAttribute('aria-label'), 'تشغيل');
+    assert.equal(await now.locator('.lecture-play').getAttribute('aria-label'), 'تشغيل');
     assert.equal(await view.locator('article:visible').count(), 12);
     assert.ok(await view.locator('*').evaluateAll(nodes => nodes.every(n =>
         !['fixed', 'sticky'].includes(getComputedStyle(n).position))));
@@ -774,7 +931,7 @@ async function audioSeries(browser) {
 }
 
 async function resumeSafety(browser) {
-    const page = await makePage(browser);
+    const page = await audioPage(browser);
     checkConsole(page);
     await serveAudio(page);
     await page.addInitScript(() => {
@@ -792,6 +949,7 @@ async function resumeSafety(browser) {
     await page.goto(base);
     await page.click('#openAudio');
     const rows = page.locator('.audio-item');
+    await page.click('.lecture-folder');
     await rows.first().waitFor();
     // Interrupt the resume seek before seeked. Simulate a player that still reports zero.
     await page.evaluate(() => {
@@ -800,7 +958,7 @@ async function resumeSafety(browser) {
             Object.defineProperty(audio, 'currentTime', { configurable: true, value: 0 });
             audio.pause();
             audio.dispatchEvent(new Event('pause'));
-            document.querySelectorAll('.lecture-play')[1].click();
+            document.querySelectorAll('.audio-item .lecture-play')[1].click();
             delete audio.currentTime;
         }, { once: true });
     });
@@ -860,7 +1018,7 @@ async function resumeSafety(browser) {
 }
 
 async function lectures(browser) {
-    const page = await makePage(browser);
+    const page = await audioPage(browser);
     const checkStorage = await watchStorage(page, ['offline-audio-v1']);
     await serveAudio(page);
     await page.route('**/audio.json', route => route.fulfill({ json: [
@@ -883,7 +1041,7 @@ async function lectures(browser) {
         await page.waitForFunction(() => activeAudio?.readyState >= 2 && !activeAudio.seeking);
     };
     await startFirst();
-    const controls = page.locator('.lecture-controls');
+    const controls = page.locator('.audio-item .lecture-controls');
     const speed = controls.locator('.lecture-speed');
     for (const rate of ['1x', '1.25x', '1.5x', '2x', '1x', '1.25x']) {
         assert.equal(await speed.textContent(), rate);
@@ -904,7 +1062,7 @@ async function lectures(browser) {
     await first.evaluate(a => a.play());
     const filter = page.getByRole('searchbox', { name: 'تصفية الصوتيات' });
     await filter.fill('تفسير');
-    await page.locator('.lecture-now:visible [aria-label="إيقاف مؤقت"]').waitFor();
+    await page.locator('.lecture-now .lecture-controls [aria-label="إيقاف مؤقت"]').waitFor();
     assert.equal(await page.locator('.audio-item:visible').count(), 1);
     assert.equal(await first.evaluate(a => a.paused), false);
     await filter.fill('احمد');
@@ -1810,7 +1968,7 @@ async function main() {
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         base = 'http://127.0.0.1:' + server.address().port + '/jal5is/';
-        for (const test of [splash, launchGuards, settings, tour, audio, lectures, offlineAudio, audioFolders, audioSeries, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
+        for (const test of [splash, launchGuards, settings, tour, audio, lectures, offlineAudio, audioUi, audioFolders, audioSeries, resumeSafety, offlinePicker, metadataFallback, reader, navigation, lazyAssistant, assistantRetry,
             assistant, classicalResearch, researchFallback, admin, studio]) {
             if (!process.argv[2] || process.argv.includes(test.name)) await test(browser);
         }

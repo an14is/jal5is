@@ -70,6 +70,19 @@
   "uiLabels": {},
   "uiVisibility": {},
   "policiesAndAbout": {},
+  "audioUiConfig": {
+    "density": "normal",
+    "playerScale": 1,
+    "layoutStyle": "folders",
+    "defaultExpanded": false,
+    "nowPlayingPosition": "top",
+    "savedTabPosition": "top",
+    "showOfflineSave": true,
+    "showSpeedControl": true,
+    "showSeekButtons": true,
+    "showSpeaker": true,
+    "showDuration": true
+  },
   "aboutPages": {
     "dedication": "",
     "disclaimer": "",

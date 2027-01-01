@@ -166,6 +166,24 @@ const AdminSchema = (() => {
     toggle(prefix + ".hidden", "إخفاء الصفحة", label, false);
   }
 
+  // Registered independently of the Stage 2 editors. Backups and merges use
+  // these paths even when there are no form controls for them.
+  function audioChoice(key, fallback, choices) {
+    field("audioUiConfig", "audioUiConfig." + key, null, fallback,
+      value => choices.includes(value), "اختر قيمة صالحة لإعداد الصوتيات.");
+  }
+  audioChoice("density", "normal", ["compact", "normal", "large"]);
+  audioChoice("layoutStyle", "folders", ["folders", "cards", "list"]);
+  audioChoice("nowPlayingPosition", "top", ["top", "inline"]);
+  audioChoice("savedTabPosition", "top", ["top", "belowSearch"]);
+  const scale = field("audioUiConfig", "audioUiConfig.playerScale", null, 1,
+    value => range(value, 0.9, 1.2), "أدخل مقياسًا بين 0.9 و1.2.");
+  Object.assign(scale, { min: 0.9, max: 1.2 });
+  flag("audioUiConfig", "audioUiConfig.defaultExpanded", null);
+  for (const key of ["showOfflineSave", "showSpeedControl", "showSeekButtons", "showSpeaker", "showDuration"]) {
+    flag("audioUiConfig", "audioUiConfig." + key, null, true);
+  }
+
   function cleanField(field, value) {
     if (field.min !== undefined && Number.isFinite(value)) return Math.max(field.min, Math.min(field.max, value));
     if (field.group && field.max && field.min === undefined && text(value)) return value.trim();
@@ -204,7 +222,7 @@ const AdminSchema = (() => {
   // Clearing a new override must not fill an otherwise empty draft with defaults.
   function editField(draft, base, field, value) {
     const { path, fallback } = field;
-    if (!field.group || value !== fallback || read(base, path) !== undefined) {
+    if ((!field.group && field.section !== "audioUiConfig") || value !== fallback || read(base, path) !== undefined) {
       write(draft, path, value);
       return;
     }
@@ -219,12 +237,15 @@ const AdminSchema = (() => {
     }
   }
 
-  function normalize(raw) {
+  function normalize(raw, { strict = false } = {}) {
     const values = {};
     for (const field of fields) {
       const { path, fallback } = field;
       const value = read(raw, path);
-      values[path] = value === undefined ? structuredClone(fallback) : cleanField(field, value);
+      const cleaned = cleanField(field, value);
+      // Use safe reader defaults for comparisons, but report invalid imports.
+      const invalid = !strict && field.section === "audioUiConfig" && !field.test(cleaned);
+      values[path] = value === undefined || invalid ? structuredClone(fallback) : cleaned;
     }
     return values;
   }
@@ -280,7 +301,7 @@ const AdminSchema = (() => {
     }
     if (audio) items("audio", next, previous);
     else {
-      const values = normalize(next), old = normalize(previous);
+      const values = normalize(next, { strict: true }), old = normalize(previous, { strict: true });
       const groups = new Set(fields.filter(f => f.path.includes(".")).map(f => f.path.split(".")[0]));
       for (const root of groups) {
         if (next[root] !== undefined && !record(next[root])) {
